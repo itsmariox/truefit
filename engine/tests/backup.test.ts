@@ -196,6 +196,8 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   const old = openDb(":memory:"); migrate(old, MIGRATIONS); old.run("INSERT INTO settings(key, value, updated_at) VALUES ('showRightToWork', 'false', 't')");
   const g = getSettings(old), w = setSettings(old, { tone: "concise" }, at(0));
   ok("removed setting: a stored showRightToWork is ignored when settings are read (no error, nothing repaired) and is not offered back", !("showRightToWork" in g.settings) && g.repaired.length === 0 && w.ok && getSettings(old).settings.tone === "concise");
+  { const od = openDb(":memory:"); migrate(od, MIGRATIONS.slice(0, 5)); od.run("INSERT INTO settings(key, value, updated_at) VALUES ('showRightToWork', 'false', 't'), ('tone', '\"neutral\"', 't'), ('someOtherKey', '1', 't')"); migrate(od, MIGRATIONS);
+    ok("removed setting: the stored showRightToWork row is physically deleted by the upgrade (absent from the table); other rows are untouched", od.all("SELECT * FROM settings WHERE key = 'showRightToWork'").length === 0 && od.all("SELECT key FROM settings").map((r) => r.key).sort().join() === "someOtherKey,tone"); }
   ok("removed setting: trying to set it is refused like any unknown setting", (() => { const r = setSettings(old, { showRightToWork: true } as never, at(0)); return !r.ok; })());
 }
 for (const r of roots) rmSync(r, { recursive: true, force: true });

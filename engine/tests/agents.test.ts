@@ -100,6 +100,16 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
   const q1 = mkQuery({}), q2 = mkQuery({}); const d2 = job();
   await runner(q1, { profile: r })(d, "writer"); await runner(q2, { profile: r })(d2, "writer");
   ok("runner: the Writer's limits are computed for the focus the pipeline says the selection will be judged against (writer-focus.json), not the Analyst's, and an invalid focus falls back safely", q1.seen[0].prompt.includes(renderLimits(r, 2, NOW)) && q1.seen[0].prompt.includes("pn4") && q2.seen[0].prompt.includes(renderLimits(r, 1, NOW)) && !q2.seen[0].prompt.includes("usable ids: pn1, pn2, pn3, pn4") && (() => { const d3 = job(); writeFileSync(path.join(d3, "writer-focus.json"), JSON.stringify({ focus: 99 })); const q3 = mkQuery({}); return runner(q3, { profile: r })(d3, "writer").then(() => q3.seen[0].prompt.includes(renderLimits(r, 1, NOW))); })() instanceof Promise); }
+{ // the person's own GitHub and website links are in the CV the Checker reads back from the PDF: they must never reach any model prompt
+  const own = clone(priya); own.identity.github = "github.com/example-person"; own.identity.website = "https://portfolio.example.test/";
+  const cvText = "PRIYA NAIR\npriya.nair@example.com | github.com/example-person | portfolio.example.test | https://github.com/example-person/repo | WWW.Portfolio.Example.Test/about\nSome CV text";
+  const hit = (t: string) => /example-person|portfolio\.example\.test/i.test(t);
+  for (const [role, mode] of [["checker", undefined], ["checker", "text"], ["coach", "cover-note"], ["writer", undefined]] as const) {
+    const d = job(); writeFileSync(path.join(d, "cv-text.txt"), cvText); writeFileSync(path.join(d, "check-text.txt"), cvText); writeFileSync(path.join(d, "ad.md"), AD + "\nSee github.com/example-person");
+    const q = mkQuery({}); await runner(q, { profile: own })(d, role, mode);
+    ok(`privacy: the ${role}${mode ? ":" + mode : ""} prompt contains neither of the person's own links (any form)${role === "checker" ? ", but still has the rest of the text" : ""}`, q.seen.length === 1 && !hit(q.seen[0].prompt) && (role !== "checker" || (q.seen[0].prompt.includes("Some CV text") && q.seen[0].prompt.includes("[link]"))));
+  }
+}
 { const d = job(), q = mkQuery({}, { init: { mcp_servers: [{ name: "computer-use", status: "connected" }] } }), r = await runner(q)(d, "analyst");
   ok("runner: a session that is not isolated (here an MCP server) is stopped, returns the isolation code, and writes nothing", r.code === X.isolation && /computer-use/.test(r.log) && readFileSync(path.join(d, "analysis.json"), "utf8") === ANALYSIS && !existsSync(path.join(d, "usage.jsonl"))); } // analysis.json is the pre-existing input file: unchanged, nothing was written
 for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_failed", X.auth], ["overloaded", X.unavailable], ["billing_error", X.account]] as const) {

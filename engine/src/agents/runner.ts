@@ -4,6 +4,7 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { redact } from "../checks.ts";
+import { maskOwnLinks } from "../persona.ts";
 import { profileToPersona } from "../profile.ts";
 import type { Profile, ProfilePersona } from "../profile.ts";
 import { EXIT, exitCodeFor } from "./errors.ts";
@@ -51,7 +52,10 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const chosenMode: Mode | undefined = d.mode ?? (d.apiKey ? "apiKey" : undefined);
   const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
 
-  async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> {
+  // Whatever any prompt is built from, the person's own GitHub and website links never reach a model (they are printed on the CV by code; the CV text read back from the PDF carries them).
+  const ownLinks = [d.profile.identity.github, d.profile.identity.website];
+  async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> { const s = await spec0(dir, role, mode); return { ...s, prompt: maskOwnLinks(s.prompt, ownLinks) }; }
+  async function spec0(dir: string, role: string, mode?: string): Promise<PromptSpec> {
     const skillsDir = d.skillsDir;
     const ad = async () => (await read(dir, "ad.md"));
     if (role === "importer") return importerPrompt({ skillsDir, cvText: await read(dir, "cv-source.txt") });

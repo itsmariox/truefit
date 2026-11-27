@@ -26,6 +26,18 @@ export function minimise(markdown: string): string {
 // Masks contact details inside a line (for text that must keep the rest of the line, like the CV's header).
 export const maskContacts = (s: string) => s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]").replace(/(https?:\/\/)?(www\.)?linkedin\.com\/[^\s|]*/gi, "[linkedin]").replace(PHONE, "[phone]");
 
+// The person's OWN links (GitHub, website) are printed on the CV by code and never go to a model: wherever they appear (with or without https://, www. or a trailing slash, any case), they become [link].
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function maskOwnLinks(text: string, links: (string | undefined)[]): string {
+  let out = text;
+  for (const l of links) {
+    const core = (l ?? "").trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/\s]+$/, "");
+    if (core.length < 4) continue;
+    out = out.replace(new RegExp(`(?:https?://)?(?:www\\.)?${esc(core)}(?:/[^\\s|)]*)?`, "gi"), "[link]");
+  }
+  return out;
+}
+
 export const unescapeMd = (s: string) => s.replace(/\\([$*_#&%])/g, "$1");
 export const BULLET_LINE = /^- \[([A-Za-z0-9_]+)\] \[([^\]]+)\] (.+) \[(confirmed|cv|unverified|retired)\](?: \(.*\))?$/;
 

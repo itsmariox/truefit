@@ -21,23 +21,26 @@ const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);
 const str = (x: unknown): string => (typeof x === "string" ? x : "");
 
 // ---------- right to work text -> countries ----------
-// Words that make a statement NOT a plain "I may work in X": sponsorship, visas, permits, conditions, negatives. One of them anywhere and nothing is mapped.
-const BLOCK = /\b(?:sponsor\w*|visas?|permits?|needs?|needed|requir\w*|not|no|never|without|unless|until|pending|apply\w*|expir\w*|limited|temporar\w*|restrict\w*|condition\w*|subject|depend\w*|student|graduate|dependants?|tier|skilled|cannot|can't|don't|won't|if|but|only)\b|n['’]t\b|[()]/i;
-const RIGHT = /\b(?:right to work|(?:eligible|authori[sz]ed|permitted|entitled|allowed|able) to work(?: legally)?)\s+(?:in|within)\s+(.+)$/i;
-const CITIZEN_OF = /\b(?:citizen|national) of\s+(.+)$/i;
-const CITIZEN = /^(?:(?:i am|i'm)\s+)?(?:an?\s+)?(.+?)\s+(?:citizen|national)$/i;
+// Only a clear, CURRENT statement about the person themself maps. Every sentence must be one of the whole-sentence forms below ("I have the right to work in the UK", "Authorised to work in
+// Spain", "British citizen" only when the nationality is a country name we know, such as "UK citizen"). Anything else that talks about work, rights or citizenship (someone else, the past,
+// a maybe, a plan, a visa, a condition, a negative) makes the whole answer EMPTY, and the person is asked. A sentence that says nothing about any of that is ignored.
+const BLOCK = /\b(?:sponsor\w*|visas?|permits?|needs?|needed|requir\w*|not|no|never|without|unless|until|pending|apply\w*|expir\w*|limited|temporar\w*|restrict\w*|condition\w*|subject|depend\w*|student|graduate|dependants?|tier|skilled|cannot|can't|don't|won't|if|but|only|previously|formerly|used|had|was|were|may|might|will|would|could|should|hope\w*|plan\w*|expect\w*|soon|future|partner|spouse|wife|husband|family|friend|colleague|employer|he|she|they|his|her|their|my\s+\w+)\b|n['\u2019]t\b|[()]/i;
+const SUBJ = "(?:(?:i|i'm|i am)\\s+)?(?:(?:currently|fully|legally)\\s+)*";
+const RIGHT = new RegExp(`^${SUBJ}(?:(?:have|hold)\\s+)?(?:the\\s+|full\\s+|unrestricted\\s+)*right to work\\s+(?:legally\\s+)?(?:in|within)\\s+(.+)$`, "i");
+const ELIGIBLE = new RegExp(`^${SUBJ}(?:eligible|authori[sz]ed|permitted|entitled|allowed|able) to work\\s+(?:legally\\s+)?(?:in|within)\\s+(.+)$`, "i");
+const CITIZEN_OF = new RegExp(`^${SUBJ}(?:an?\\s+)?(?:citizen|national) of\\s+(.+)$`, "i");
+const CITIZEN = new RegExp(`^${SUBJ}(?:an?\\s+)?(.+?)\\s+(?:citizen|national)$`, "i");
+const TOPIC = /\b(?:work\w*|rights?|eligib\w+|authori[sz]\w+|citizen\w*|nationals?|permitted|allowed|entitled)\b/i;
 const NOISE = /^(?:(?:the|and|also)\s+)+/i;
 export function parseWorkAuthorisation(statement: string, needsSponsorship = false): string[] {
   if (needsSponsorship || !statement.trim()) return [];
   const found: string[] = [];
   for (const raw of statement.split(/[.;!\n]+/).map((s) => s.trim()).filter(Boolean)) {
     if (BLOCK.test(raw)) return [];
-    const m = raw.match(RIGHT) ?? raw.match(CITIZEN_OF);
-    const cit = m ? null : raw.match(CITIZEN);
-    const names = m ? m[1] : cit ? cit[1] : null;
-    if (names === null) continue; // a sentence that says nothing about authorisation and holds no blocking word (for example "Happy to relocate"): ignored
+    const m = raw.match(RIGHT) ?? raw.match(ELIGIBLE) ?? raw.match(CITIZEN_OF) ?? raw.match(CITIZEN);
+    if (!m) { if (TOPIC.test(raw)) return []; continue; } // unclear talk about work or rights: map nothing. A sentence on another subject (for example "Happy to relocate") is ignored.
     const codes: string[] = [];
-    for (const part of names.split(/\s*(?:,|&|\band\b|\bplus\b)\s*/i).map((x) => x.replace(NOISE, "").trim()).filter(Boolean)) {
+    for (const part of m[1].split(/\s*(?:,|&|\band\b|\bplus\b)\s*/i).map((x) => x.replace(NOISE, "").trim()).filter(Boolean)) {
       const code = resolveCountry(part);
       if (!code) return []; // a part we cannot tell: map nothing
       codes.push(code);

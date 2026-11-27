@@ -82,6 +82,7 @@ export const MIGRATIONS: Migration[] = [
     // document is rewritten once, in this migration's own transaction; the app takes a backup first (openStore), and a v0.0.1 app now sees format 3 and refuses it as too new instead of misreading it.
     version: 6, name: "profile for v0.0.2",
     up(db) {
+      db.run("DELETE FROM settings WHERE key = 'showRightToWork'"); // the "show my right to work" setting is gone (the CV line is always printed); its stored row is removed, nothing else
       const row = db.get<{ doc: string; profile_format: number; updated_at: string }>("SELECT doc, profile_format, updated_at FROM profile WHERE id = 1");
       if (!row || row.profile_format >= PROFILE_V2_VERSION) return;
       const { profile } = upgradeProfileDoc(JSON.parse(row.doc), row.updated_at); // the time of the last save, never the clock: the same data always upgrades to the same document
