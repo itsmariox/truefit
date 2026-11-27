@@ -276,7 +276,7 @@ async function createCore(d: CoreDeps, db: Db) {
         // Is it a job ad at all? A free local check first, then one small call on the cheapest model. "Try anyway" (force) skips both. Only a confident "no" ever stops anything.
         if (!opts.force) {
           if (source === "text" && !localAdCheck(text).ok) return { ok: false, reason: "too_short" };
-          if ((await runtime.checkAd(text)).verdict === "not_job") return { ok: false, reason: "not_a_job" };
+          if ((await runtime.checkAd(text, [profile?.identity.github, profile?.identity.website])).verdict === "not_job") return { ok: false, reason: "not_a_job" };
         }
         return { ok: true, job: await pipeline!.createJob(text, source, url) };
       },

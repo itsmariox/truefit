@@ -4,7 +4,6 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { redact } from "../checks.ts";
-import { maskOwnLinks } from "../persona.ts";
 import { profileToPersona } from "../profile.ts";
 import type { Profile, ProfilePersona } from "../profile.ts";
 import { EXIT, exitCodeFor } from "./errors.ts";
@@ -15,6 +14,7 @@ import type { UsageRecord } from "../access/ledger.ts";
 import type { LastError } from "../access/state.ts";
 import type { ClaudeCall } from "./options.ts";
 import { createClaudeProvider } from "./claude-provider.ts";
+import { withLinkMasking } from "./provider.ts";
 import type { ModelProvider, ProviderOutcome } from "./provider.ts";
 import { analystPrompt, checkerPrompt, checkerTextPrompt, coachPrompt, importerPrompt, writerPrompt } from "./prompts.ts";
 import type { CoachMode, PromptSpec, Tone } from "./prompts.ts";
@@ -47,15 +47,13 @@ const need = <T>(v: T | undefined): T => { if (v === undefined) throw new Error(
 
 export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const ctx = d.ctx ?? profileToPersona(d.profile, d.now?.());
-  const provider: ModelProvider = d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { apiKey: d.apiKey, configDir: d.configDir }), tmpRoot: d.tmpRoot });
+  const provider: ModelProvider = withLinkMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { apiKey: d.apiKey, configDir: d.configDir }), tmpRoot: d.tmpRoot }), [d.profile.identity.github, d.profile.identity.website]); // every call: the person's own links never reach a model
   // The chosen way to connect: given by the shell, or inferred from the key (a key means API-key mode). Checked BEFORE the program is started (below) and again at its first message.
   const chosenMode: Mode | undefined = d.mode ?? (d.apiKey ? "apiKey" : undefined);
   const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
 
   // Whatever any prompt is built from, the person's own GitHub and website links never reach a model (they are printed on the CV by code; the CV text read back from the PDF carries them).
-  const ownLinks = [d.profile.identity.github, d.profile.identity.website];
-  async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> { const s = await spec0(dir, role, mode); return { ...s, prompt: maskOwnLinks(s.prompt, ownLinks) }; }
-  async function spec0(dir: string, role: string, mode?: string): Promise<PromptSpec> {
+  async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> {
     const skillsDir = d.skillsDir;
     const ad = async () => (await read(dir, "ad.md"));
     if (role === "importer") return importerPrompt({ skillsDir, cvText: await read(dir, "cv-source.txt") });

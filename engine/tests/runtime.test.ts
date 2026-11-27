@@ -36,7 +36,7 @@ async function rig(o: { mode: "subscription" | "apiKey" | null; notice?: boolean
   const clock = () => new Date(T0 + ft.t);
   const st = { out: o.status ?? { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro", loginExpiresAt: new Date(T0 + 30 * 86400_000).toISOString() } as object };
   const calls: { role: string; env: Record<string, string>; model: string }[] = []; let source = (m: "subscription" | "apiKey" | null) => (m === "apiKey" ? "ANTHROPIC_API_KEY" : "none"); const state = { forceSource: null as string | null };
-  const query = (a: { options: any }) => { const system = String(a.options.systemPrompt), role = /# Fit analysis/.test(system) ? "analyst" : "coach", idx = calls.length; calls.push({ role, env: a.options.env, model: a.options.model });
+  const query = (a: { options: any }) => { const system = String(a.options.systemPrompt), role = /# Fit analysis/.test(system) ? "analyst" : "coach", idx = calls.length; calls.push({ role, env: a.options.env, model: a.options.model, prompt: String(a.prompt) + "\n" + String(a.options.systemPrompt) } as never);
     const out = o.script?.(idx, role) ?? "ok", mode = a.options.env.ANTHROPIC_API_KEY ? "apiKey" : "subscription";
     return (async function* () {
       yield { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [], plugins: [], skills: [], cwd: a.options.cwd, permissionMode: "default", apiKeySource: state.forceSource ?? source(mode) };
@@ -190,6 +190,12 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   const rr = await rig({ mode: "subscription" }); await rr.analyse();
   ok("kinds that cannot be watched (setup, isolation, other) give no watcher; a failing handler in the screen never breaks the watcher", rr.rt.watchPause("setup", () => undefined) === null && rr.rt.watchPause("isolation", () => undefined) === null && rr.rt.watchPause("other", () => undefined) === null);
   const bad = await rr.rt.watchPause("account", () => { throw new Error("UI exploded"); })!; bad.stop(); rr.cleanup();
+}
+{ // the job-ad check is a model call too: the person's own links never reach it
+  const r = await rig({ mode: "apiKey", key: "sk-ant-RUNTIMEKEY-0000000000000" }), ad = "We are hiring a marketing lead. Apply via github.com/example-person or https://portfolio.example.test/jobs. " + "More text. ".repeat(30);
+  await r.rt.checkAd(ad, ["github.com/example-person", "https://portfolio.example.test/"]);
+  const sent = (r.calls as unknown as { prompt: string }[]).map((c) => c.prompt).join("\n");
+  ok("privacy: the job-ad check sends the ad but not the person's saved GitHub or website link", r.calls.length >= 1 && sent.includes("We are hiring a marketing lead") && !/example-person|portfolio\.example\.test/.test(sent) && sent.includes("[link]")); r.cleanup();
 }
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

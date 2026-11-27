@@ -9,7 +9,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url)), root = path.join(dir, 
 const { profileToPersona } = await import("../src/profile.ts");
 const { renderLimits } = await import("../src/cv/limits.ts");
 const { SCHEMAS } = await import("../src/agents/schemas.ts");
-const P = await import("../src/agents/prompts.ts");
+const P = await import("../src/agents/prompts.ts"); const C = P;
 const O = await import("../src/agents/options.ts");
 const E = await import("../src/agents/errors.ts");
 const { createSdkRunner } = await import("../src/agents/runner.ts");
@@ -100,14 +100,19 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
   const q1 = mkQuery({}), q2 = mkQuery({}); const d2 = job();
   await runner(q1, { profile: r })(d, "writer"); await runner(q2, { profile: r })(d2, "writer");
   ok("runner: the Writer's limits are computed for the focus the pipeline says the selection will be judged against (writer-focus.json), not the Analyst's, and an invalid focus falls back safely", q1.seen[0].prompt.includes(renderLimits(r, 2, NOW)) && q1.seen[0].prompt.includes("pn4") && q2.seen[0].prompt.includes(renderLimits(r, 1, NOW)) && !q2.seen[0].prompt.includes("usable ids: pn1, pn2, pn3, pn4") && (() => { const d3 = job(); writeFileSync(path.join(d3, "writer-focus.json"), JSON.stringify({ focus: 99 })); const q3 = mkQuery({}); return runner(q3, { profile: r })(d3, "writer").then(() => q3.seen[0].prompt.includes(renderLimits(r, 1, NOW))); })() instanceof Promise); }
+{ const { maskOwnLinks } = await import("../src/persona.ts"), m = (t: string) => maskOwnLinks(t, ["github.com/alex", "https://alex.example.dev/"]);
+  ok("own links: github.com/alex is masked in every form (scheme, www, slash, path, punctuation, case)", [m("see github.com/alex"), m("https://github.com/alex/"), m("WWW.GitHub.com/alex."), m("(github.com/alex)"), m("github.com/alex/repo | x"), m("alex.example.dev, hi")].every((t) => /\[link\]/.test(t) && !/alex/i.test(t.replace("[link]", ""))));
+  ok("own links: a different account or a longer handle is NOT touched (github.com/alexander, github.com/alex-two, github.com/alex_2, notgithub.com/alex), nor a company URL", ["github.com/alexander", "https://github.com/alex-two/x", "github.com/alex_2", "notgithub.com/alex", "https://jobs.acme.example/careers", "xalex.example.dev"].every((t) => m(`x ${t} y`) === `x ${t} y`));
+}
 { // the person's own GitHub and website links are in the CV the Checker reads back from the PDF: they must never reach any model prompt
   const own = clone(priya); own.identity.github = "github.com/example-person"; own.identity.website = "https://portfolio.example.test/";
   const cvText = "PRIYA NAIR\npriya.nair@example.com | github.com/example-person | portfolio.example.test | https://github.com/example-person/repo | WWW.Portfolio.Example.Test/about\nSome CV text";
   const hit = (t: string) => /example-person|portfolio\.example\.test/i.test(t);
-  for (const [role, mode] of [["checker", undefined], ["checker", "text"], ["coach", "cover-note"], ["writer", undefined]] as const) {
-    const d = job(); writeFileSync(path.join(d, "cv-text.txt"), cvText); writeFileSync(path.join(d, "check-text.txt"), cvText); writeFileSync(path.join(d, "ad.md"), AD + "\nSee github.com/example-person");
+  const ALL = [["analyst", undefined], ["importer", undefined], ["writer", undefined], ["checker", undefined], ["checker", "text"], ...[...C.COACH_MODES].map((m) => ["coach", m] as const)] as const;
+  for (const [role, mode] of ALL) {
+    const d = job(); writeFileSync(path.join(d, "cv-text.txt"), cvText); writeFileSync(path.join(d, "check-text.txt"), cvText); writeFileSync(path.join(d, "ad.md"), AD + "\nSee github.com/example-person"); writeFileSync(path.join(d, "cv-source.txt"), "My CV. " + cvText); writeFileSync(path.join(d, "extra-problems.json"), JSON.stringify([cvText]));
     const q = mkQuery({}); await runner(q, { profile: own })(d, role, mode);
-    ok(`privacy: the ${role}${mode ? ":" + mode : ""} prompt contains neither of the person's own links (any form)${role === "checker" ? ", but still has the rest of the text" : ""}`, q.seen.length === 1 && !hit(q.seen[0].prompt) && (role !== "checker" || (q.seen[0].prompt.includes("Some CV text") && q.seen[0].prompt.includes("[link]"))));
+    ok(`privacy: the ${role}${mode ? ":" + mode : ""} call (system and prompt) contains neither of the person's own links (any form)${role === "checker" ? ", but still has the rest of the text" : ""}`, q.seen.length === 1 && !hit(q.seen[0].prompt + JSON.stringify(q.seen[0].options.systemPrompt ?? "")) && (role !== "checker" || (q.seen[0].prompt.includes("Some CV text") && q.seen[0].prompt.includes("[link]"))));
   }
 }
 { const d = job(), q = mkQuery({}, { init: { mcp_servers: [{ name: "computer-use", status: "connected" }] } }), r = await runner(q)(d, "analyst");

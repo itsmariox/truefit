@@ -3,6 +3,7 @@
 // Nothing here is Claude- or OpenAI-specific. The Claude implementation is claude-provider.ts; a fake provider for tests is in tests/ (and the app's test build).
 import type { ClaudeCall } from "./options.ts";
 import type { Mode } from "../access/state.ts";
+import { maskOwnLinks } from "../persona.ts";
 
 export type ProviderCall = ClaudeCall;                       // role label, model, system prompt, prompt, schema name, web search allowed, timeout
 export type Usage = { inTokens: number; outTokens: number; costUsd: number };
@@ -14,6 +15,11 @@ export type ProviderOutcome =
   | { type: "finished"; usage: Usage | null; answer: unknown | null; failure?: ProviderFailure }; // usage is null when the service never reported a result; answer is the structured answer
 export type ProviderRun = { abort: AbortController; timedOut: () => boolean }; // the runner owns the timer; the provider must stop when `abort` fires
 
+// The ONE place every model call passes through: the person's own links (GitHub, website) are masked in the system and user text of EVERY call (analyst, writer, checker, coach, importer, the job-ad check,
+// anything added later), whichever service answers. The prompt builders need not remember.
+export function withLinkMasking(inner: ModelProvider, links: (string | undefined)[]): ModelProvider {
+  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => inner.run({ ...call, system: maskOwnLinks(call.system, links), prompt: maskOwnLinks(call.prompt, links) }, o, mode) };
+}
 export interface ModelProvider {
   readonly id: string;                                       // "claude", later "openai"
   // The guard that acts BEFORE anything is sent: the chosen way to connect and the credentials this provider would use must agree. Returns the problems (empty = fine).
