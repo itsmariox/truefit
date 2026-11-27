@@ -8,7 +8,7 @@ const { openDb } = await import("../src/store/db.ts");
 const { migrate } = await import("../src/store/migrate.ts");
 const { MIGRATIONS } = await import("../src/store/schema.ts");
 const { saveProfile, loadProfile } = await import("../src/store/profile-store.ts");
-const { getSettings, setSettings, defaultSettings, SETTINGS } = await import("../src/store/settings-store.ts");
+const { getSettings, setSettings, defaultSettings, dropRemovedSettings, SETTINGS } = await import("../src/store/settings-store.ts");
 const { loadFonts } = await import("../src/cv/render.ts");
 type Prof = import("../src/profile.ts").Profile;
 const canon = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v)); // content equality, key order ignored (the stored document is re-serialised through schema v2)
@@ -78,6 +78,11 @@ ok("a second fixture profile (no focus types, different shape) saves and loads i
   const g3 = getSettings(db);
   ok("a stored value that is no longer valid (or broken) falls back to its default and is listed in `repaired`, never an error; a key from another version is ignored and kept", g3.settings.tone === "friendly" && g3.settings.accent === "oxford" && g3.repaired.sort().join() === "accent,tone" && db.all("SELECT * FROM settings WHERE key = 'futureThing'").length === 1);
   ok("an empty patch is fine and writes nothing", setSettings(db, {}, T1).ok);
+  db.run("INSERT INTO settings VALUES ('updateCheck', 'false', 'x')"); // the retired "update check" switch, as an older version stored it
+  const g4 = getSettings(db);
+  ok("the retired updateCheck setting: an old stored value is ignored when reading, without error or repair, and is no longer a setting that can be changed", !("updateCheck" in g4.settings) && !("updateCheck" in defaultSettings()) && !g4.repaired.includes("updateCheck") && !setSettings(db, { updateCheck: true } as never, T1).ok);
+  const dropped = dropRemovedSettings(db);
+  ok("the shared start-up cleanup (dropRemovedSettings) physically deletes the updateCheck row from the table and reports it; another unknown key (futureThing) and real settings stay", dropped.includes("updateCheck") && db.all("SELECT key FROM settings WHERE key = 'updateCheck'").length === 0 && db.all("SELECT key FROM settings WHERE key = 'futureThing'").length === 1 && getSettings(db).settings.tone === "friendly");
 }
 db.close(); rmSync(tmp, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall store tests passed" : `\n${failures} store test(s) FAILED`);

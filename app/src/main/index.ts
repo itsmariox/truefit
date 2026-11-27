@@ -95,8 +95,8 @@ const host = createHost({
 });
 const startCore = () => host.start();
 
-// The update check (always on): one GET to GitHub when the app starts and once a day. The test build never makes it, except against a pretend server named by CVAPP_UPDATE_API (the check's own tests).
-const updater = createUpdater({ current: app.getVersion(), fetch: (url, init) => fetch(url, init), log, openExternal: (u) => shell.openExternal(u), apiUrl: TEST_BUILD ? process.env.CVAPP_UPDATE_API : undefined });
+// The update check (always on): one GET to GitHub when the app starts and once a day. The test build never makes it, except against a pretend server (a base address) named by CVAPP_UPDATE_API (the check's own tests).
+const updater = createUpdater({ current: app.getVersion(), fetch: (url, init) => fetch(url, init), log, openExternal: (u) => shell.openExternal(u), apiBase: TEST_BUILD ? process.env.CVAPP_UPDATE_API : undefined });
 const updatesOn = app.isPackaged && (!TEST_BUILD || !!process.env.CVAPP_UPDATE_API); // not while developing
 
 const handlers: Handlers = {

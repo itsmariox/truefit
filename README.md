@@ -171,7 +171,7 @@ then try again. Only do this for a copy you got from the place you trust. The sa
 
 ### Updating
 
-When a newer version is out, Truefit shows **Update available** at the top of the window. **Download** opens the new disk image in your browser. Install it the same way as the first time. macOS will ask you to approve Truefit again (**Open Anyway**), because each build is unsigned. Your profile and jobs stay. macOS may also ask for your Mac password to let the new version use "Truefit Safe Storage" in your Keychain (where your API key is kept encrypted); choose **Always Allow**. If you say no, Truefit cannot read your saved key and you will need to enter it again. Settings → About shows the last check.
+When a newer version is out, Truefit shows **Update available** at the top of the window. **Download** opens the new disk image in your browser. Install it the same way as the first time. macOS will ask you to approve Truefit again (**Open Anyway**), because each build is unsigned. Your profile and jobs stay. macOS may also ask permission to use Truefit's saved sign-in after an update. If access is refused, you may need to connect again. Settings → About shows the last check.
 
 ### Run from source
 

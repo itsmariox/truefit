@@ -77,7 +77,11 @@ try {
   ok("14. after a restart the half-done job is 'interrupted', is NOT run by itself, and the queue is free", j6?.status === "interrupted" && second.core.needsAttention().some((j) => j.id === c6.job.id) && live.script.calls === callsBefore && !second.core.queue.snapshot().blocked);
   const rj = second.core.jobs.resume(j6!); await settle();
   ok("15. the user's Resume then runs it from its kept steps", rj.ok && (await second.core.jobs.get(c6.job.id))?.status === "analysed");
+  second.core.db.run("INSERT INTO settings(key, value, updated_at) VALUES ('updateCheck', 'false', 'x')"); // the retired update-check switch, as an old version stored it
   await second.core.shutdown({ finalBackup: false });
+  const third = await ready(await startApp(live.deps()));
+  ok("15b. at start-up the retired updateCheck row is physically deleted from the settings table (no error), other settings are untouched", third.core.db.all("SELECT key FROM settings WHERE key = 'updateCheck'").length === 0 && !("updateCheck" in third.core.settings.get().settings));
+  await third.core.shutdown({ finalBackup: false });
 
   // 16. a paused job from before the restart blocks again, and is shown
   const L = rig(root, R.secrets); const s3 = await ready(await startApp(L.deps())); L.script.next = "auth";
