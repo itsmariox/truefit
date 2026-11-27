@@ -1,12 +1,12 @@
 // The gate in front of "New job": is what the user pasted a job ad at all? Two steps, cheapest first.
 //   1. localAdCheck: free, no network. Text that is far too short to be an ad is turned back with a plain sentence.
 //   2. checkJobAd: ONE small call to the cheapest model of the chosen service (Claude or OpenAI), asked only "is this a job ad?", answering in a fixed shape.
-// The promise that matters most: the gate must NEVER stop a real job. Only a confident "no" blocks; any failure (not connected, spend cap, timeout, a model the plan cannot use,
+// The promise that matters most: the gate must NEVER stop a real job. Only a confident "no" blocks; any failure (not connected, timeout, a model the plan cannot use,
 // a strange answer) lets the job through, and the normal analysis then deals with it (and pauses with its usual words if there is an access problem). "Try anyway" in the app skips the gate.
 import type { ModelProvider, ProviderCall } from "../agents/provider.ts";
 import { exitCodeFor } from "../agents/errors.ts";
 import type { Db } from "../store/db.ts";
-import { capGate, recordUsage } from "./ledger.ts";
+import { recordUsage } from "./ledger.ts";
 import { isAccessError, type LastError, type Mode } from "./state.ts";
 
 export const MIN_AD_CHARS = 300, MIN_AD_WORDS = 30;
@@ -35,7 +35,6 @@ const SYSTEM = [
 export async function checkJobAd(text: string, d: AdGateDeps): Promise<AdGateResult> {
   const now = () => d.now?.() ?? new Date();
   const pre = d.provider.preflight(d.mode); if (pre.length) return { verdict: "unsure", why: pre.join("; ") };
-  const gate = d.db && d.mode ? capGate(d.db, now(), d.mode) : null; if (gate) return { verdict: "unsure", why: "spend cap" };
   let lastWhy = "no answer";
   for (const model of d.models) {
     const call: ProviderCall = { role: "adcheck", model, system: SYSTEM, prompt: `<<<AD TEXT\n${text.slice(0, SAMPLE_CHARS)}\nAD TEXT>>>`, schema: "adcheck", web: false, timeoutSeconds: Math.ceil((d.timeoutMs ?? 20_000) / 1000) };

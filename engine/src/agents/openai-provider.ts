@@ -1,14 +1,13 @@
 // The OpenAI implementation of the provider seam: ONE direct call to the Responses API (POST /v1/responses), so what is sent is exactly what we built: the skill as `instructions`, the
-// prompt as one user message, our JSON schema in strict mode, no tools (the company brief alone gets web search), nothing stored. It works with an OpenAI API key or with a ChatGPT-plan
-// access token (Sign in with ChatGPT, "ChatGPT plan usage"); both use the same endpoint and request, which satisfies the plan path's rules (store:false, stream:true, no system-role
+// prompt as one user message, our JSON schema in strict mode, no tools (the company brief alone gets web search), nothing stored. It works with a ChatGPT-plan
+// access token (Sign in with ChatGPT, "ChatGPT plan usage"), which satisfies the plan path's rules (store:false, stream:true, no system-role
 // message, no temperature). Nothing is bundled and no program is run. Written from OpenAI's published docs (read 2026-11-19); never run against the real service.
 import { redact } from "../checks.ts";
 import { SCHEMAS } from "./schemas.ts";
-import { openaiCostUsd } from "./openai-prices.ts";
 import type { Mode } from "../access/state.ts";
 import type { ModelProvider, ProviderCall, ProviderFailure, ProviderOutcome, ProviderRun } from "./provider.ts";
 
-export type OpenAIAuth = { kind: "apiKey" | "plan"; token: string };
+export type OpenAIAuth = { kind: "plan"; token: string };
 // Thrown by `getAuth` when there is no usable credential (nothing saved, the saved one cannot be read, the sign-in must be redone). It becomes a pause, never a crash.
 export class OpenAIAuthError extends Error { type: "authentication_failed" | "oauth_org_not_allowed"; constructor(msg: string, type: "authentication_failed" | "oauth_org_not_allowed" = "authentication_failed") { super(msg); this.type = type; } }
 export type OpenAIProviderDeps = { getAuth: (mode: Mode | undefined) => Promise<OpenAIAuth>; fetch?: typeof fetch; baseUrl?: string };
@@ -50,14 +49,12 @@ export function createOpenAIProvider(d: OpenAIProviderDeps): ModelProvider {
   const fail = (call: ProviderCall, f: Partial<ProviderFailure> & { text: string }, kind: string): ProviderOutcome => ({ type: "finished", usage: null, answer: null, failure: { msg: `${call.role} failed: ${f.text}`, type: f.type, status: f.status ?? null, text: f.text, apiKeySource: kind, resetsAt: f.resetsAt ?? null } });
   return {
     id: "openai",
-    preflight: (mode: Mode | undefined) => (mode === "subscription" || mode === "apiKey" || mode === undefined ? [] : [`unknown way to connect: ${String(mode)}`]),
+    preflight: (mode: Mode | undefined) => (mode === "subscription" || mode === undefined ? [] : [`unknown way to connect: ${String(mode)}`]),
     async run(call: ProviderCall, o: ProviderRun, mode: Mode | undefined): Promise<ProviderOutcome> {
       let auth: OpenAIAuth;
-      try { auth = await d.getAuth(mode); } catch (e) { if (!(e instanceof OpenAIAuthError)) throw e; /* a network failure while renewing: the runner pauses it as "unavailable" */ return fail(call, { text: redact(e.message, 200), type: e.type }, mode === "apiKey" ? "OPENAI_API_KEY" : "chatgpt_plan"); }
-      const source = auth.kind === "apiKey" ? "OPENAI_API_KEY" : "chatgpt_plan";
+      try { auth = await d.getAuth(mode); } catch (e) { if (!(e instanceof OpenAIAuthError)) throw e; /* a network failure while renewing: the runner pauses it as "unavailable" */ return fail(call, { text: redact(e.message, 200), type: e.type }, "chatgpt_plan"); }
+      const source = "chatgpt_plan";
       const scrub = (t: string, max = 200) => redact(auth.token ? t.split(auth.token).join("[redacted]") : t, max); // the exact credential is removed from anything we keep, whatever its shape
-      // never switch silently: the credential must be the kind the user chose (PRD 09). Nothing has been sent yet.
-      if (mode && (mode === "apiKey") !== (auth.kind === "apiKey")) return { type: "breach", problems: [`this call would use "${source}" but the chosen way to connect is "${mode}"`] };
       const body: Record<string, unknown> = {
         model: call.model, instructions: call.system, input: [{ role: "user", content: call.prompt }],
         text: { format: { type: "json_schema", name: call.schema, strict: true, schema: SCHEMAS[call.schema] } },
@@ -68,8 +65,7 @@ export function createOpenAIProvider(d: OpenAIProviderDeps): ModelProvider {
       try {
         res = await doFetch(`${base}/responses`, { method: "POST", headers: { Authorization: `Bearer ${auth.token}`, "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal: o.abort.signal });
       } catch (e) { if (o.timedOut()) return { type: "timeout" }; throw e; } // a dropped connection with nothing said: the runner turns it into an "unavailable" pause
-      const headerRetry = Number(res.headers.get("retry-after"));
-      const resetsAt = auth.kind === "apiKey" && Number.isFinite(headerRetry) && headerRetry > 0 ? new Date(Date.now() + headerRetry * 1000).toISOString() : null; // a plan limit never gets a guessed reset time (OpenAI says not to infer one)
+      const resetsAt: string | null = null; // a plan limit never gets a guessed reset time (OpenAI says not to infer one)
       if (!res.ok) {
         let raw = ""; try { raw = (await res.text()).slice(0, MAX_ERROR_BYTES); } catch { /* ignore */ }
         let code: string | undefined, message = raw; try { const j = JSON.parse(raw); code = j?.error?.code ?? j?.error?.type; message = j?.error?.message ?? j?.detail ?? raw; } catch { /* a non-JSON body is only diagnostic text */ }
@@ -101,7 +97,7 @@ export function createOpenAIProvider(d: OpenAIProviderDeps): ModelProvider {
       if (o.timedOut() && !completed) return { type: "timeout" };
       const u = (completed ?? failed ?? incomplete)?.usage;
       const tokens = u ? { input: Number(u.input_tokens) || 0, cachedInput: Number(u.input_tokens_details?.cached_tokens) || 0, cacheWrite: Number(u.input_tokens_details?.cache_write_tokens) || 0, output: Number(u.output_tokens) || 0 } : null;
-      const usage = tokens ? { inTokens: tokens.input, outTokens: tokens.output, costUsd: openaiCostUsd(call.model, tokens) ?? 0 } : null;
+      const usage = tokens ? { inTokens: tokens.input, outTokens: tokens.output, costUsd: 0 } : null;
       // success only on response.completed (OpenAI: "Treat inference as successful only after receiving response.completed")
       if (!completed) {
         const e = failed?.error ?? errEvent?.error ?? errEvent ?? null, code: string | undefined = typeof e === "object" && e && e.code ? String(e.code) : incomplete ? "incomplete" : undefined;

@@ -93,7 +93,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
   ok("only one sign-in runs at a time: a second start gets 'already_running' and does not disturb the first; afterwards a new one can start", ra.ok && !rb.ok && (rb as { reason: string }).reason === "already_running" && !s.isActive() && (await s.start().done).ok);
   const db = openDb(":memory:"); migrate(db, MIGRATIONS);
   const acc = createAccess({ db, secrets: new MemorySecretStore(), now: () => new Date("2026-11-17T12:00:00Z"), run: async () => ({ code: 0, stdout: JSON.stringify({ loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro", loginExpiresAt: "2026-12-30T00:00:00Z" }), timedOut: false, failedToStart: false }) });
-  acc.chooseMode("subscription"); acc.acceptNotice(); acc.recordError({ type: "authentication_failed", message: "Not logged in" });
+  acc.chooseMode("subscription"); acc.recordError({ type: "authentication_failed", message: "Not logged in" });
   const before = (await acc.state()).kind;
   const out = await run(prog("ok.sh", `echo "${LINK}"; exit 0\n`), { onSignedIn: () => acc.signedIn() });
   ok("end to end with the access service: after an 'expired' error (Reconnect), a finished sign-in clears it at once and the state is connected", before === "expired" && out.r.ok && (await acc.state()).kind === "connected");

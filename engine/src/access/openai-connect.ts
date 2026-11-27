@@ -1,10 +1,10 @@
-// "Test connection" and API-key validation for OpenAI: the same promises as connect.ts. ONE tiny call proves the chosen way to connect works; nothing is called at launch; a new key is
-// proven BEFORE it is saved; the call goes through the same guards (spend cap, credential-kind check) and is written to the usage ledger. No key or token leaves this module.
+// "Test connection" for ChatGPT: the same promises as connect.ts. ONE tiny call proves the plan sign-in works; nothing is called at launch; the call goes through the same guards
+// (credential-kind check) and is written to the usage ledger. No token leaves this module.
 import { redact } from "../checks.ts";
 import { exitCodeFor } from "../agents/errors.ts";
 import type { ModelProvider } from "../agents/provider.ts";
 import type { Db } from "../store/db.ts";
-import { capGate, recordUsage } from "./ledger.ts";
+import { recordUsage } from "./ledger.ts";
 import { isAccessError, stateFromError, type LastError, type Mode } from "./state.ts";
 import type { TestResult } from "./connect.ts";
 
@@ -14,7 +14,6 @@ export type OpenAITestDeps = { provider: ModelProvider; mode: Mode; db?: Db; now
 export async function testOpenAIConnection(d: OpenAITestDeps): Promise<TestResult> {
   const now = () => d.now?.() ?? new Date(), model = d.model ?? OPENAI_VALIDATION_MODEL;
   const pre = d.provider.preflight(d.mode); if (pre.length) return { ok: false, kind: "not_started", why: pre.join("; ") };
-  const gate = d.db ? capGate(d.db, now(), d.mode) : null; if (gate) return { ok: false, kind: "cap", why: gate.log };
   const ac = new AbortController(), t0 = Date.now(); let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ac.abort(); }, d.timeoutMs ?? 30_000);
   let out: Awaited<ReturnType<ModelProvider["run"]>> | null = null, thrown: string | null = null;
@@ -31,16 +30,4 @@ export async function testOpenAIConnection(d: OpenAITestDeps): Promise<TestResul
   const code = exitCodeFor(error.type, error.message ?? ""); record(false, code, out.usage);
   if (isAccessError(error)) return { ok: false, kind: "access", error, state: stateFromError(error, d.mode) };
   return { ok: false, kind: code === 5 ? "unreachable" : "other", error, why: error.message };
-}
-
-// A key the user pasted: a light shape check, then ONE call to prove it, and only a proven key is saved (and the way to connect set to the API key). A refused or unproven key changes
-// nothing: the old key and the old state stay, and no error is remembered for a key that was never saved.
-export type OpenAIConnectDeps = Omit<OpenAITestDeps, "mode" | "provider"> & { makeProvider: (apiKey: string) => ModelProvider; access: { saveApiKey(key: string): Promise<void>; chooseMode(m: Mode | null): unknown; recordSuccess(): void } };
-export async function connectWithOpenAIKey(key: string, d: OpenAIConnectDeps): Promise<{ ok: true } | { ok: false; kind: "malformed" | Extract<TestResult, { ok: false }>["kind"]; state?: import("./state.ts").AccessState }> {
-  const k = typeof key === "string" ? key.trim() : "";
-  if (k.length < 20 || k.length > 500 || /\s/.test(k)) return { ok: false, kind: "malformed" };
-  const r = await testOpenAIConnection({ ...d, mode: "apiKey", provider: d.makeProvider(k) });
-  if (!r.ok) return { ok: false, kind: r.kind, state: r.state };
-  await d.access.saveApiKey(k); d.access.chooseMode("apiKey"); d.access.recordSuccess();
-  return { ok: true };
 }

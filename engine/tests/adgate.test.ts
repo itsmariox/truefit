@@ -25,7 +25,7 @@ function prov(script: Script, pre: string[] = []) {
   } };
   return { p, seen };
 }
-const run = (s: Script, o: { models?: string[]; pre?: string[]; timeoutMs?: number } = {}, text = AD) => { const { p, seen } = prov(s, o.pre); return checkJobAd(text, { provider: p, mode: "apiKey", provider_id: "claude", models: o.models ?? [CLAUDE_GATE_MODEL, "main"], timeoutMs: o.timeoutMs }).then((r) => ({ r, seen })); };
+const run = (s: Script, o: { models?: string[]; pre?: string[]; timeoutMs?: number } = {}, text = AD) => { const { p, seen } = prov(s, o.pre); return checkJobAd(text, { provider: p, mode: "subscription", provider_id: "claude", models: o.models ?? [CLAUDE_GATE_MODEL, "main"], timeoutMs: o.timeoutMs }).then((r) => ({ r, seen })); };
 
 { const { r, seen } = await run(() => answer({ is_job_ad: true, confidence: "high", kind: "job_ad", reason: "ok" }));
   ok("a job ad: verdict job, ONE call, on the cheap model", r.verdict === "job" && seen.length === 1 && seen[0].model === CLAUDE_GATE_MODEL && seen[0].schema === "adcheck" && seen[0].web === false); }

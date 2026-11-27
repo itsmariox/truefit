@@ -1,4 +1,4 @@
-// The seam between the agent runner and whichever AI service answers (phase 1 of the OpenAI option). The runner builds the prompt, asks the spend-cap gate, writes the
+// The seam between the agent runner and whichever AI service answers (phase 1 of the OpenAI option). The runner builds the prompt, writes the
 // answer file and reports usage; a PROVIDER does the one vendor-specific thing: send one call and say what came back, in the same plain shape whatever the vendor.
 // Nothing here is Claude- or OpenAI-specific. The Claude implementation is claude-provider.ts; a fake provider for tests is in tests/ (and the app's test build).
 import type { ClaudeCall } from "./options.ts";

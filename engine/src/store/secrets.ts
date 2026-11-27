@@ -1,6 +1,8 @@
-// Where secrets live (phase 2g, PRD 11 / 15). The API keys, the ChatGPT sign-in and the Telegram bot token are NEVER in the database, a backup, an export or a log: only in the macOS Keychain.
+// Where secrets live (phase 2g, PRD 11 / 15). The ChatGPT sign-in and the Telegram bot token are NEVER in the database, a backup, an export or a log: only in the macOS Keychain.
 // The real Keychain implementation arrives with the app shell (phase 4: it needs Electron or a native call). Everything here works against this interface.
-export const SECRET_NAMES = { claudeApiKey: "claude-api-key", telegramBotToken: "telegram-bot-token", openaiApiKey: "openai-api-key", openaiPlan: "openai-plan-signin", openaiHostId: "openai-host-id", openaiRegistration: "openai-registration" } as const;
+export const SECRET_NAMES = { telegramBotToken: "telegram-bot-token", openaiPlan: "openai-plan-signin", openaiHostId: "openai-host-id", openaiRegistration: "openai-registration" } as const;
+// The files of the removed API-key way to connect. Nothing reads or writes them any more; the app deletes just these two files once at start-up (never the Keychain key that protects the other secrets).
+export const LEGACY_SECRET_NAMES = ["claude-api-key", "openai-api-key"] as const;
 // A secret is short, except the ChatGPT-plan sign-in record (three tokens and their details as one JSON text).
 export const MAX_SECRET_LENGTH: Record<string, number> = { [SECRET_NAMES.openaiPlan]: 24_000 };
 export const DEFAULT_MAX_SECRET_LENGTH = 2000;

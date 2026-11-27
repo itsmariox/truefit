@@ -63,7 +63,7 @@ setSettings(b.db, { "telegram.chatId": 777 }, at(5));
 const imp = await importExport({ zipFile: zip, db: b.db, jobsDir: path.join(macB, JOBS_DIR), backupsDir: path.join(macB, BACKUPS_DIR), now: at(6), confirmReplace: false });
 ok("7. a second Mac imports the export: the profile (as exported, with the edit), the settings and both jobs arrive, History works, and the second Mac keeps its OWN Telegram pairing", imp.ok && imp.jobs === 2 && (loadProfile(b.db) as { profile: Prof }).profile.roles[0].bullets[0].text.endsWith("(edited)") && getSettings(b.db).settings.tone === "concise" && getSettings(b.db).settings["telegram.chatId"] === 777 && searchJobs(b.db, { text: "larkfield" }).total === 1);
 // 8. delete everything on both
-const secrets = new MemorySecretStore(); await secrets.set(SECRET_NAMES.claudeApiKey, "sk-ant-LIFECYCLE-CANARY"); await secrets.set(SECRET_NAMES.telegramBotToken, "999:LIFECYCLE-CANARY");
+const secrets = new MemorySecretStore(); await secrets.set(SECRET_NAMES.openaiPlan, "sk-ant-LIFECYCLE-CANARY"); await secrets.set(SECRET_NAMES.telegramBotToken, "999:LIFECYCLE-CANARY");
 const openA = await openStore(macA, { now: at(7) }); if (openA.status !== "ok") throw new Error("reopen A");
 const delA = await deleteEverything({ dataDir: macA, db: openA.db, secrets, confirmed: true, tmpDir: path.join(root, "tmp") });
 const delB = await deleteEverything({ dataDir: macB, db: b.db, secrets, confirmed: true, tmpDir: path.join(root, "tmp") });

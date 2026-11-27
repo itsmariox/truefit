@@ -18,11 +18,6 @@ const { ChromeCliRenderer, loadFonts } = await import("../src/cv/render.ts");
 const profile = JSON.parse(readFileSync(path.join(dir, "fixtures", "profile-priya.json"), "utf8"));
 let cfg = await loadConfig();
 let provider: import("../src/agents/provider.ts").ModelProvider | undefined;
-if (process.env.CVAPP_PROVIDER === "openai") {
-  const key = process.env.OPENAI_API_KEY; if (!key) { console.error("set OPENAI_API_KEY"); process.exit(2); }
-  const { createOpenAIProvider } = await import("../src/agents/openai-provider.ts");
-  provider = createOpenAIProvider({ getAuth: async () => ({ kind: "apiKey", token: key }) }); cfg = { ...cfg, models: cfg.openaiModels ?? cfg.models };
-}
 const AD = `Marketing Executive, Brightwell Home (fictional company)
 Location: Manchester (hybrid, 3 days in the office). Salary: £32,000 to £36,000.
 Brightwell Home sells kitchenware online and through 12 shops. We are looking for a Marketing Executive to run our email and social channels and to report on what works.

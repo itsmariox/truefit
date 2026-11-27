@@ -42,7 +42,7 @@ async function world(jobs = 3): Promise<World> {
   }
   await rebuildIndex(db, jobsDir);
   await createBackup(db, path.join(dataDir, "Backups"), { reason: "daily", now: NOW });
-  const secrets = new MemorySecretStore(); await secrets.set(SECRET_NAMES.claudeApiKey, CANARY_API); await secrets.set(SECRET_NAMES.telegramBotToken, CANARY_BOT);
+  const secrets = new MemorySecretStore(); await secrets.set(SECRET_NAMES.openaiPlan, CANARY_API); await secrets.set(SECRET_NAMES.telegramBotToken, CANARY_BOT);
   return { root, dataDir, jobsDir, db, secrets, tmp };
 }
 const filesUnder = (d: string): string[] => { const out: string[] = []; const walk = (x: string) => { for (const n of readdirSync(x)) { const p = path.join(x, n); const st = lstatSync(p); if (st.isDirectory()) walk(p); else out.push(p); } }; if (existsSync(d)) walk(d); return out; };
@@ -98,7 +98,7 @@ const snapshot = (d: string) => filesUnder(d).map((f) => path.relative(d, f) + "
   const r = await D.deleteJobsAndCvs(W.db, W.jobsDir, { confirmed: true, tmpDir: W.tmp });
   ok("all job folders and records are removed, with import leftovers and this app's temporary folders (other people's temp folders are not touched)", r.ok && r.jobs === 3 && r.tempRemoved === 2 && readdirSync(W.jobsDir).sort().join() === "linked,notes.txt" && !existsSync(path.join(W.dataDir, "jobs.import-2026-11-17T00-00-00-000Z")) && !existsSync(path.join(W.dataDir, "jobs.replaced-x")) && existsSync(path.join(W.tmp, "someone-elses")) && !existsSync(path.join(W.tmp, "cvapp-agent-abc")));
   ok("files that are not jobs (the user's own note) and a link out of the folder are left alone and reported; the link's target is never followed", r.ok && r.left.sort().join() === "linked,notes.txt" && existsSync(path.join(outside, "precious.txt")) && lstatSync(path.join(W.jobsDir, "linked")).isSymbolicLink());
-  ok("History is empty, the deleted ad and company names are gone from every file of the data folder, and the profile, settings, backups and secrets are untouched", searchJobs(W.db).total === 0 && historySummary(W.db).jobs === 0 && ![1, 2, 3].some((i) => anyFileHas(W.dataDir, canary(i))) && loadProfile(W.db).status === "ok" && getSettings(W.db).settings.tone === "concise" && (await listBackups(path.join(W.dataDir, "Backups"))).length === 1 && (await W.secrets.get(SECRET_NAMES.claudeApiKey)) === CANARY_API);
+  ok("History is empty, the deleted ad and company names are gone from every file of the data folder, and the profile, settings, backups and secrets are untouched", searchJobs(W.db).total === 0 && historySummary(W.db).jobs === 0 && ![1, 2, 3].some((i) => anyFileHas(W.dataDir, canary(i))) && loadProfile(W.db).status === "ok" && getSettings(W.db).settings.tone === "concise" && (await listBackups(path.join(W.dataDir, "Backups"))).length === 1 && (await W.secrets.get(SECRET_NAMES.openaiPlan)) === CANARY_API);
   W.db.close();
 }
 

@@ -19,13 +19,12 @@ const KEEP = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_
 // "connected" while a call says "not logged in"). Step 3a found that the login lookup needs `USER` (the exact macOS user name, the Keychain account) and nothing else;
 // an app started from Finder may not have it, so it is ALWAYS set from the operating system, never inherited. `configDir` (CLAUDE_CONFIG_DIR) gives a fully separate
 // login, used by tests and live checks so the user's own login is never touched.
-export function minimalEnv(src: Record<string, string | undefined> = process.env, o: { apiKey?: string; userName?: string; configDir?: string } = {}): Record<string, string> {
+export function minimalEnv(src: Record<string, string | undefined> = process.env, o: { userName?: string; configDir?: string } = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const k of KEEP) if (src[k] !== undefined) env[k] = src[k]!;
   env.USER = o.userName ?? os.userInfo().username;
   env.CLAUDE_AGENT_SDK_CLIENT_APP = "cv-app"; // identifies the app in the User-Agent, nothing personal
   if (o.configDir) env.CLAUDE_CONFIG_DIR = o.configDir;
-  if (o.apiKey) env.ANTHROPIC_API_KEY = o.apiKey; // only in API-key mode, and only the key the user gave the app
   return env;
 }
 export const claudeEnv = minimalEnv;

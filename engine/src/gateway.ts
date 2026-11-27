@@ -115,7 +115,6 @@ export function createBot(d: Deps) {
         : err.kind === "rate_limit" ? "Your Claude usage limit was hit. Nothing is lost: press Resume later."
         : err.kind === "unavailable" ? "Claude could not be reached (an outage or no internet). Nothing is lost: press Resume when it is back."
         : err.kind === "account" ? "There is a problem with your Claude account or billing. Fix it, then press Resume."
-        : err.kind === "cap" ? "Your monthly spend limit for the API key has been reached. Raise the limit in the app (or wait for next month), then press Resume."
         : err.kind === "timeout" ? "Claude took too long to answer. Nothing is lost: press Resume to try again."
         : err.kind === "setup" || err.kind === "isolation" ? "A setup problem stopped it. Details are in the app's log."
         : `Something broke: ${oneLine(err.message, 300)}`;

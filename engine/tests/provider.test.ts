@@ -37,13 +37,10 @@ const make = (p: Provider, over: object = {}) => createSdkRunner({ profile: priy
 }
 { const f = fake({ type: "finished", usage: null, answer: { message: "x" } }), d = job(); writeFileSync(path.join(d, "team.json"), "{}"); const r = await make(f.provider)(d, "coach", "company-brief");
   ok("provider: the company brief is the one call that asks for web search, and it is passed on", r.code === EXIT.ok && f.seen[0].web === true && existsSync(path.join(d, "coach-company-brief.json"))); }
-{ // preflight: a provider that refuses stops the call before anything is sent or the cap is asked
-  const f = fake({ type: "finished", usage: null, answer: {} }, { preflight: ["no credential for this provider"] }); let gateAsked = false;
-  const d = job(), r = await make(f.provider, { mode: "subscription", beforeCall: () => { gateAsked = true; return null; } })(d, "analyst");
-  ok("provider: a preflight problem is an isolation failure, nothing is sent, the spend gate is not asked, the preflight saw the chosen mode", r.code === EXIT.isolation && /call not started: no credential/.test(r.log) && f.seen.length === 0 && !gateAsked && f.pre[0] === "subscription"); }
-{ let sent = false; const f = fake({ type: "finished", usage: null, answer: {} }), d = job(), recs: any[] = [];
-  const r = await make(f.provider, { beforeCall: () => ({ code: EXIT.cap, log: "cap reached" }), onUsage: (u: unknown) => recs.push(u) })(d, "analyst"); sent = f.seen.length > 0;
-  ok("provider: the spend-cap gate still comes before the provider and a refused call is not written to the ledger", r.code === EXIT.cap && !sent && recs.length === 0); }
+{ // preflight: a provider that refuses stops the call before anything is sent
+  const f = fake({ type: "finished", usage: null, answer: {} }, { preflight: ["no credential for this provider"] }); 
+  const d = job(), r = await make(f.provider, { mode: "subscription" })(d, "analyst");
+  ok("provider: a preflight problem is an isolation failure, nothing is sent, the preflight saw the chosen mode", r.code === EXIT.isolation && /call not started: no credential/.test(r.log) && f.seen.length === 0 && f.pre[0] === "subscription"); }
 { const f = fake({ type: "breach", problems: ["unexpected tools: Bash"] }), d = job(), recs: any[] = [];
   const r = await make(f.provider, { onUsage: (u: unknown) => recs.push(u) })(d, "analyst");
   ok("provider: a breach is reported as an isolation failure, no answer file, and the started call is still in the ledger as failed", r.code === EXIT.isolation && /isolation check failed.*Bash/.test(r.log) && !existsSync(path.join(d, "analysis.json")) && recs.length === 1 && recs[0].ok === false); }

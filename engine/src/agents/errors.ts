@@ -3,10 +3,10 @@
 // pattern is only the fallback.
 import { classifyError } from "../checks.ts";
 
-export const EXIT = { ok: 0, other: 1, setup: 2, auth: 3, rate_limit: 4, unavailable: 5, account: 6, isolation: 7, timeout: 8, cap: 9 } as const;
+export const EXIT = { ok: 0, other: 1, setup: 2, auth: 3, rate_limit: 4, unavailable: 5, account: 6, isolation: 7, timeout: 8 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
 // Pausable: the job should pause with its finished steps kept, and offer Resume (PRD 10). The others fail or need a fix first.
-export const PAUSABLE: ExitCode[] = [EXIT.auth, EXIT.rate_limit, EXIT.unavailable, EXIT.account, EXIT.timeout, EXIT.cap]; // cap: the user's own monthly spend cap (API-key mode) was reached: pause, raise the cap or wait for next month, Resume
+export const PAUSABLE: ExitCode[] = [EXIT.auth, EXIT.rate_limit, EXIT.unavailable, EXIT.account, EXIT.timeout];
 
 const BY_TYPE: Record<string, ExitCode> = {
   authentication_failed: EXIT.auth, oauth_org_not_allowed: EXIT.auth, verification_required: EXIT.auth,

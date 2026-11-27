@@ -29,9 +29,8 @@ export type RunnerDeps = {
   query?: QueryFn;                    // the Claude SDK's `query` in the app; a fake in tests (the real one is imported only where a live call is intended). Not needed when `provider` is given
   provider?: ModelProvider;           // the AI service behind the runner (provider.ts); default: Claude through `query`
   configDir?: string;                 // a separate Claude login folder (tests and live checks); never set in the product
-  apiKey?: string; env?: Record<string, string | undefined>; tmpRoot?: string; now?: () => Date;
+  env?: Record<string, string | undefined>; tmpRoot?: string; now?: () => Date;
   ctx?: ProfilePersona;               // computed once per runner if not given
-  beforeCall?: () => { code: ExitCode; log: string } | null; // asked before every call (the app shell passes the spend-cap gate): a refusal pauses the job and nothing is started
   onUsage?: (r: UsageRecord) => void; // told after every call that was started, including failed and timed-out ones (the app shell writes the usage ledger)
   mode?: Mode;                        // the chosen way to connect: when given, a session whose credential source does not match is stopped at its first message (PRD 09: never switch silently; the prompt may already have been sent, see PHASE3.md). The app shell always passes it.
   writerMode?: "choose-and-order" | "reword"; // must equal the pipeline's mode: the runner picks the Writer skill and schema, the pipeline validates the answer
@@ -47,9 +46,9 @@ const need = <T>(v: T | undefined): T => { if (v === undefined) throw new Error(
 
 export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const ctx = d.ctx ?? profileToPersona(d.profile, d.now?.());
-  const provider: ModelProvider = withLinkMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { apiKey: d.apiKey, configDir: d.configDir }), tmpRoot: d.tmpRoot }), [d.profile.identity.github, d.profile.identity.website]); // every call: the person's own links never reach a model
-  // The chosen way to connect: given by the shell, or inferred from the key (a key means API-key mode). Checked BEFORE the program is started (below) and again at its first message.
-  const chosenMode: Mode | undefined = d.mode ?? (d.apiKey ? "apiKey" : undefined);
+  const provider: ModelProvider = withLinkMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { configDir: d.configDir }), tmpRoot: d.tmpRoot }), [d.profile.identity.github, d.profile.identity.website]); // every call: the person's own links never reach a model
+  // The chosen way to connect: given by the shell. Checked BEFORE the program is started (below) and again at its first message.
+  const chosenMode: Mode | undefined = d.mode;
   const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
 
   // Whatever any prompt is built from, the person's own GitHub and website links never reach a model (they are printed on the CV by code; the CV text read back from the PDF carries them).
@@ -84,7 +83,6 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
     // PREFLIGHT: the one guard that acts before anything is sent. The first-message check cannot: the program has already sent the prompt by then (phase 3 review).
     const pre = provider.preflight(chosenMode);
     if (pre.length) return { code: EXIT.isolation, log: `call not started: ${pre.join("; ")}` };
-    const gate = d.beforeCall?.(); if (gate) return gate; // for example the monthly spend cap: the job pauses, nothing is started
     let timedOut = false;
     const started = Date.now();
     try {
@@ -113,7 +111,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
       return { code: exitCodeFor(undefined, msg) as ExitCode, log: msg };
     }
   };
-  // Every call that was actually started is reported to the ledger, whatever its outcome; a call refused before it started (preflight, spend cap) is not.
+  // Every call that was actually started is reported to the ledger, whatever its outcome; a call refused before it started (preflight) is not.
   return async (dir, role, mode) => {
     const meter: Meter = { started: false, model: null, costUsd: 0, inTokens: 0, outTokens: 0 }, t0 = Date.now();
     const res = await exec(dir, role, mode, meter);

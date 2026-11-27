@@ -1,4 +1,4 @@
-// App settings in the database (phase 2c, PRD 14). Typed, with defaults. NEVER holds a secret: the API key and the Telegram bot token live in the macOS Keychain.
+// App settings in the database (phase 2c, PRD 14). Typed, with defaults. NEVER holds a secret: the sign-ins and the Telegram bot token live in encrypted files protected by the macOS Keychain.
 import type { Db } from "./db.ts";
 import { TONES } from "../agents/prompts.ts";
 import { ACCENTS } from "../cv/html.ts";
@@ -10,20 +10,16 @@ export const SETTINGS = {
   tone: oneOf(TONES, "friendly"),
   accent: oneOf(Object.keys(ACCENTS), "oxford"),
   appearance: oneOf(["light", "dark", "system"], "light"),                                          // how the app window looks: light (the default), dark, or follow the Mac
-  "notify.analysed": bool, "notify.cvReady": bool, "notify.needsInput": bool, "notify.failed": bool,
   "onboarding.done": { default: false, ok: (v) => typeof v === "boolean" } as Rule,                       // the first-run guide was finished or skipped
   updateCheck: bool,                                                                                  // the daily GitHub check (PRD 11); a manual check is always available
   startAtLogin: { default: false, ok: (v) => typeof v === "boolean" } as Rule,
   "telegram.enabled": { default: false, ok: (v) => typeof v === "boolean" } as Rule,
-  "claude.mode": { default: null, ok: (v) => v === null || v === "subscription" || v === "apiKey" } as Rule,                              // how this Mac connects to Claude (PRD 09)
+  "claude.mode": { default: null, ok: (v) => v === null || v === "subscription" } as Rule,                              // how this Mac connects (PRD 09): only "subscription" (your own plan) now; an old "apiKey" is dropped at start-up
   "ai.provider": { default: "claude", ok: (v) => v === "claude" || v === "openai" } as Rule,                                                          // which AI service answers: Claude or OpenAI (this Mac only: never exported)
-  "openai.noticeAcceptedAt": { default: null, ok: (v) => v === null || (typeof v === "string" && Number.isFinite(Date.parse(v))) } as Rule, // when the ChatGPT-plan notice was ticked
-  "claude.noticeAcceptedAt": { default: null, ok: (v) => v === null || (typeof v === "string" && Number.isFinite(Date.parse(v))) } as Rule, // when the subscription risk notice was ticked
-  "spend.monthlyCapUsd": { default: null, ok: (v) => v === null || (typeof v === "number" && Number.isFinite(v) && v > 0 && v <= 100000) } as Rule, // optional monthly spend cap for the API-key mode (PRD 09); a preference, so it IS exported
   "telegram.chatId": { default: null, ok: (v) => v === null || (typeof v === "number" && Number.isSafeInteger(v)) } as Rule, // the pairing only; the bot token is a secret
 } as const satisfies Record<string, Rule>;
 export type SettingKey = keyof typeof SETTINGS;
-export type Settings = { "onboarding.done": boolean; tone: string; accent: string; appearance: string; "notify.analysed": boolean; "notify.cvReady": boolean; "notify.needsInput": boolean; "notify.failed": boolean; updateCheck: boolean; startAtLogin: boolean; "telegram.enabled": boolean; "telegram.chatId": number | null; "claude.mode": "subscription" | "apiKey" | null; "claude.noticeAcceptedAt": string | null; "ai.provider": "claude" | "openai"; "openai.noticeAcceptedAt": string | null; "spend.monthlyCapUsd": number | null };
+export type Settings = { "onboarding.done": boolean; tone: string; accent: string; appearance: string; updateCheck: boolean; startAtLogin: boolean; "telegram.enabled": boolean; "telegram.chatId": number | null; "claude.mode": "subscription" | null; "ai.provider": "claude" | "openai" };
 const SECRETISH = /token|secret|password|api[-_.]?key|credential/i;
 
 export const defaultSettings = (): Settings => Object.fromEntries(Object.entries(SETTINGS).map(([k, r]) => [k, r.default])) as Settings;
@@ -50,4 +46,17 @@ export function setSettings(db: Db, patch: Partial<Settings>, now: Date): { ok: 
   if (errors.length) return { ok: false, errors };
   db.transaction(() => { for (const [k, v] of Object.entries(patch)) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", k, JSON.stringify(v), now.toISOString()); });
   return { ok: true };
+}
+
+// Settings that earlier versions stored and this one no longer has (notifications, the subscription notices, the monthly spend limit), and the removed API-key way to connect.
+// At start-up they are deleted from the database, without error: an old value never blocks anything, and the "apiKey" connection falls back to "not connected".
+const REMOVED_SETTINGS = ["notify.analysed", "notify.cvReady", "notify.needsInput", "notify.failed", "claude.noticeAcceptedAt", "openai.noticeAcceptedAt", "spend.monthlyCapUsd"];
+export function dropRemovedSettings(db: Db): string[] {
+  const dropped: string[] = [];
+  db.transaction(() => {
+    for (const k of REMOVED_SETTINGS) if (db.get("SELECT 1 AS x FROM settings WHERE key = ?", k)) { db.run("DELETE FROM settings WHERE key = ?", k); dropped.push(k); }
+    const m = db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'claude.mode'");
+    if (m && m.value !== "null" && m.value !== '"subscription"') { db.run("DELETE FROM settings WHERE key = 'claude.mode'"); dropped.push("claude.mode"); }
+  });
+  return dropped;
 }

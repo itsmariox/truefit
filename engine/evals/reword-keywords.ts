@@ -94,14 +94,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { loadConfig } = await import("../src/config.ts");
   const { ChromeCliRenderer, loadFonts } = await import("../src/cv/render.ts");
   const profile = JSON.parse(await readFile(path.join(root, "tests", "fixtures", "profile-priya.json"), "utf8"));
-  // CVAPP_PROVIDER=openai (with OPENAI_API_KEY in the environment) runs the same test through the OpenAI provider and the config's OpenAI models: the like-for-like run in docs/EVAL-OPENAI-LOGIN.md section 4.
-  // Never run by the test suite; it makes real, billed calls.
+  // Never run by the test suite; it makes real calls.
   let provider: Deps["provider"], config = await loadConfig();
-  if (process.env.CVAPP_PROVIDER === "openai") {
-    const key = process.env.OPENAI_API_KEY; if (!key) { console.error("set OPENAI_API_KEY"); process.exit(2); }
-    const { createOpenAIProvider } = await import("../src/agents/openai-provider.ts");
-    provider = createOpenAIProvider({ getAuth: async () => ({ kind: "apiKey", token: key }) }); config = { ...config, models: config.openaiModels ?? config.models };
-  }
   const { summary } = await runTest1({ query: provider ? undefined : (query as never), provider, renderer: new ChromeCliRenderer(), fonts: await loadFonts(), profile, config, outDir: out, reps: Number(process.argv[3] ?? 2) });
   console.log(JSON.stringify(summary, null, 1)); console.log("report:", path.join(out, "report.md"));
 }

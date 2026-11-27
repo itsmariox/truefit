@@ -1,21 +1,19 @@
 // Watching for recovery after a job paused (phase 3g, PRD 09 and 10). The watcher only TELLS the user ("you can resume"); it never resumes a job itself and has no way to: it holds
 // no reference to the pipeline. What it can honestly know depends on why the job paused:
-//   auth         the free status check: a real change from "not signed in" to "signed in" (or a new end date) proves a new login; a replaced key or a finished sign-in clears the
+//   auth         the free status check: a real change from "not signed in" to "signed in" (or a new end date) proves a new login; a finished sign-in clears the
 //                remembered error by itself. A login revoked elsewhere that the free check still shows as signed in can only be cleared by Test connection (the check cannot know).
 //   rate_limit   waits until the reset time (or 15 minutes when unknown), then says so; no polling.
-//   cap          the spend cap being raised, or a new month; checked on a slow poll and on recheck().
 //   unavailable, timeout   nothing can detect an outage ending without a network call, so after a short wait it says "you can try again" (can_try), not "recovered".
 //   account      nothing can be detected: it waits for the user to try again.
 import type { Db } from "../store/db.ts";
-import { capStatus } from "./ledger.ts";
 import type { StatusResult } from "./status.ts";
 import { LIMIT_LAPSE_MS, usable, type AccessState, type LastError } from "./state.ts";
 
-export type WatchKind = "auth" | "rate_limit" | "cap" | "unavailable" | "timeout" | "account";
+export type WatchKind = "auth" | "rate_limit" | "unavailable" | "timeout" | "account";
 export type WatchEvent = { type: "waiting"; nextCheckAt: string | null } | { type: "recovered" } | { type: "can_try" };
 export type Timers = { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(h: unknown): void };
 export type WatchDeps = {
-  access: { state(): Promise<AccessState>; lastError(): LastError | null; signedIn(): void; mode(): "subscription" | "apiKey" | null };
+  access: { state(): Promise<AccessState>; lastError(): LastError | null; signedIn(): void; mode(): "subscription" | null };
   db: Db; checkStatus: () => Promise<StatusResult>; now?: () => Date; timers?: Timers;
   fastMs?: number; slowMs?: number; outageMs?: number;   // 3 s while the sign-in screen is open, 60 s otherwise, 60 s before "try again" after an outage
 };
@@ -63,18 +61,13 @@ export function createRecoveryWatcher(d: WatchDeps) {
             if (now().getTime() >= at) { const s = await d.access.state(); return done({ type: usable(s) ? "recovered" : "can_try" }); }
             return schedule(at - now().getTime() + 2000, check);
           }
-          if (kind === "cap") {
-            if (!capStatus(d.db, now()).reached) return done({ type: "recovered" });
-            const n = now(), next = new Date(n.getFullYear(), n.getMonth() + 1, 1).getTime();
-            return schedule(Math.min(slow, Math.max(1000, next - n.getTime())), check);
-          }
           if (kind === "unavailable" || kind === "timeout") return done({ type: "can_try" });
           emit({ type: "waiting", nextCheckAt: null }); // account: nothing can be detected; the user fixes it and tries again
         } finally { busy = false; }
       };
 
-      // first look: auth and cap may already be fine; limits and outages wait first
-      if (kind === "auth" || kind === "cap") await check();
+      // first look: auth may already be fine; limits and outages wait first
+      if (kind === "auth") await check();
       else if (kind === "rate_limit") await check();
       else if (kind === "unavailable" || kind === "timeout") schedule(outage, async () => done({ type: "can_try" }));
       else emit({ type: "waiting", nextCheckAt: null });

@@ -37,7 +37,7 @@ async function makeApp(withData: boolean, jobs = 3): Promise<App> {
   const root = fresh(), db = openDb(":memory:"); migrate(db, MIGRATIONS);
   const jobsDir = path.join(root, "jobs"), backupsDir = path.join(root, "Backups");
   if (withData) {
-    saveProfile(db, priya, NOW); setSettings(db, { tone: "concise", accent: "plum", "notify.failed": false, "telegram.enabled": true, "telegram.chatId": 555 }, NOW);
+    saveProfile(db, priya, NOW); setSettings(db, { tone: "concise", accent: "plum", "onboarding.done": true, "telegram.enabled": true, "telegram.chatId": 555 }, NOW);
     mkdirSync(jobsDir);
     for (let i = 1; i <= jobs; i++) {
       const folder = `company-${i}-role-2026-11-1${i % 10}`, d = path.join(jobsDir, folder); mkdirSync(d);
@@ -61,7 +61,7 @@ const names = Object.keys(zip).sort();
 ok("export writes ONE zip (private to the user, 0600) with a manifest, the profile as data and as a readable copy, settings, the History CSV and every job file", e1.ok && statSync(ez).mode % 0o1000 === 0o600 && ["cvapp-export.json", "profile.json", "profile.md", "settings.json", "history.csv"].every((n) => names.includes(n)) && e1.jobs === 3 && names.length === 17 && names.filter((n) => n.startsWith("jobs/")).length === 12);
 ok("job files are byte for byte the originals (status.json only loses its `dir` field, the folder path of this Mac), including binary PDFs and non-English text; dot files and temporary files are left out", e1.ok && (() => { const f1 = path.join(A.jobsDir, "company-1-role-2026-11-11"); return hash(zip["jobs/company-1-role-2026-11-11/cv.pdf"]) === hash(readFileSync(path.join(f1, "cv.pdf"))) && strFromU8(zip["jobs/company-1-role-2026-11-11/ad.md"]) === readFileSync(path.join(f1, "ad.md"), "utf8") && !names.some((n) => /\.DS_Store|\.tmp/.test(n)); })());
 ok("the profile is exported exactly, and the readable copy names every employer, shows Draft/Verified marks and the Do-not-use list", e1.ok && canon(toV1View(JSON.parse(strFromU8(zip["profile.json"])))) === canon(priya) && priya.roles.every((r) => strFromU8(zip["profile.md"]).includes(r.company)) && /\[verified\]/.test(strFromU8(zip["profile.md"])) && /Do not use/.test(strFromU8(zip["profile.md"])));
-setSettings(A.db, { "claude.mode": "subscription", "claude.noticeAcceptedAt": NOW.toISOString() }, NOW);
+setSettings(A.db, { "claude.mode": "subscription" }, NOW);
 const e1b = await X.exportAll(A.db, A.jobsDir, outZip(A, "export2.zip"), { now: NOW }), zip2 = e1b.ok ? unzipSync(new Uint8Array(readFileSync(outZip(A, "export2.zip")))) : {};
 ok("how THIS Mac connects to Claude (mode, notice date) is never exported", e1b.ok && !/claude\./i.test(strFromU8(zip2["settings.json"])));
 ok("settings are exported WITHOUT the Telegram pairing and without anything secret; the History CSV has a header and one line per job", e1.ok && (() => { const s = JSON.parse(strFromU8(zip["settings.json"])); return s.tone === "concise" && s["notify.failed"] === false && !Object.keys(s).some((k) => /telegram|token|key|secret|password/i.test(k)); })() && strFromU8(zip["history.csv"]).trim().split("\r\n").length === 4);

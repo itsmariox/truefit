@@ -44,8 +44,8 @@ export type PipelineDeps = {
 };
 
 // ---- errors ----
-export type StepKind = "auth" | "rate_limit" | "unavailable" | "account" | "timeout" | "cap" | "setup" | "isolation" | "other";
-const KIND_BY_CODE: Record<number, StepKind> = { [EXIT.setup]: "setup", [EXIT.auth]: "auth", [EXIT.rate_limit]: "rate_limit", [EXIT.unavailable]: "unavailable", [EXIT.account]: "account", [EXIT.isolation]: "isolation", [EXIT.timeout]: "timeout", [EXIT.cap]: "cap" };
+export type StepKind = "auth" | "rate_limit" | "unavailable" | "account" | "timeout" | "setup" | "isolation" | "other";
+const KIND_BY_CODE: Record<number, StepKind> = { [EXIT.setup]: "setup", [EXIT.auth]: "auth", [EXIT.rate_limit]: "rate_limit", [EXIT.unavailable]: "unavailable", [EXIT.account]: "account", [EXIT.isolation]: "isolation", [EXIT.timeout]: "timeout" };
 export class StepError extends Error {
   kind: StepKind; pausable: boolean; job?: JobState;
   constructor(kind: StepKind, message: string, pausable = false) { super(message); this.kind = kind; this.pausable = pausable; }
@@ -71,7 +71,7 @@ export function snapshotBlock(jobDir: string): SnapshotBlock | null {
 }
 export const snapshotIsHeld = (jobDir: string): boolean => snapshotBlock(jobDir) !== null;
 // The note on a paused job is the TITLE of the matching message in the access catalogue (src/access/messages.ts): one set of words for the whole app.
-const PLAIN: Record<string, string> = Object.fromEntries((["auth", "rate_limit", "unavailable", "account", "timeout", "cap"] as const).map((k) => [k, describePause(k, { now: new Date(0) }).title + "."]));
+const PLAIN: Record<string, string> = Object.fromEntries((["auth", "rate_limit", "unavailable", "account", "timeout"] as const).map((k) => [k, describePause(k, { now: new Date(0) }).title + "."]));
 
 // ---- job folders, status, progress ----
 const readJson = async (f: string) => JSON.parse(await readFile(f, "utf8"));
