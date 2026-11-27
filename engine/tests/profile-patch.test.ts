@@ -3,7 +3,7 @@ import { emptyProfile2, type Profile2 } from "../src/profile-v2.ts";
 import { applyPatch, type PatchOp } from "../src/profile-patch.ts";
 let failures = 0; const ok = (n: string, c: boolean) => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n); };
 const T = "2026-01-01T00:00:00.000Z", T1 = "2026-02-02T00:00:00.000Z";
-const base = (): Profile2 => { const p = emptyProfile2(T); p.locked.identity = { name: "Sam Example", city: "Leeds", country: "UK" }; p.locked.contact.email = "sam@example.org"; p.locked.work.rightToWork = "Right to work in the UK";
+const base = (): Profile2 => { const p = emptyProfile2(T); p.locked.identity = { name: "Sam Example", city: "Leeds", country: "UK" }; p.locked.contact.email = "sam@example.org";
   p.facts.roles = [{ id: "r1", title: "Executive", company: "Acme", location: "Leeds", start: { y: 2020, m: 1 }, end: "present", bullets: [{ id: "b1", text: "Grew the list by 40%", tags: [], meta: { origin: "typed", trust: "trusted", addedAt: T } }], meta: { origin: "typed", trust: "trusted", addedAt: T } }]; return p; };
 const C = { quote: "I cut report time in half", at: T1 };
 const add: PatchOp[] = [{ op: "addBullet", roleId: "r1", text: "Cut report time by half" }];
@@ -13,7 +13,7 @@ const add: PatchOp[] = [{ op: "addBullet", roleId: "r1", text: "Cut report time 
 { const r = applyPatch(base(), add, "interviewer", { now: T1, confirmation: C });
   const m = r.ok ? r.profile.facts.roles[0].bullets[1].meta : null;
   ok("interviewer + confirmation: trusted, origin said, confirmedIn conversation, the user's own words kept as the quote", !!m && m.trust === "trusted" && m.confirmedIn === "conversation" && m.quote === C.quote && m.acceptedBy === "user"); }
-for (const f of ["name", "city", "country", "email", "phone", "linkedin", "rightToWork"] as const) {
+for (const f of ["name", "city", "country", "email", "phone", "linkedin", "github", "website"] as const) {
   const r = applyPatch(base(), [{ op: "setLocked", field: f, value: "x" }], "interviewer", { now: T1, confirmation: C });
   ok(`locked: the interviewer can never write ${f}, even with a confirmation`, !r.ok && r.reason === "locked");
 }

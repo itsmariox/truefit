@@ -7,8 +7,9 @@
 import { createHash } from "node:crypto";
 import { PHONE, maskContacts, minimise, numberTokens } from "./persona.ts";
 import type { Archetype, Bullet, Persona } from "./persona.ts";
+import { countryName, isCountryCode, isCurrencyCode } from "./profile-countries.ts";
 
-export const PROFILE_SCHEMA_VERSION = 1;
+export const PROFILE_SCHEMA_VERSION = 3; // 3: work authorisation as countries, github and website, one level list, own-venture roles (v0.0.2). Older documents are upgraded by profile-upgrade.ts.
 export type Status = "draft" | "verified";
 export type YearMonth = { y: number; m: number }; // m is 1 to 12
 export type Item = { text: string; status: Status };
@@ -18,6 +19,7 @@ export type Role = {
   id: string; title: string; company: string; location: string;
   start: YearMonth | null; end: YearMonth | "present" | null; // null only for imported, undated roles (validation flags it)
   status: Status; bullets: ProfileBullet[]; story?: Item;
+  ownVenture?: boolean; // the whole role was the person's own venture: CVs for an employer do not lead with it (replaces the old per-bullet "venture-only" tag; a mixed role keeps that tag on its bullets internally)
 };
 export type Skill = { name: string; status: Status; group?: string };
 // Extras: languages, certifications and projects. Printed by CODE word for word on the CV (like education), never rewritten. Absent when there are none.
@@ -34,13 +36,15 @@ export const extraLines = (x: Extras | undefined) => ({
 export type FocusType = { id: number; name: string; headline: string; leadTags: string[]; status: Status };
 // kind: "phrase" = a wording or claim that must never appear; "skill" = a skill that must never be listed; "gap" = something the user lacks.
 export type DoNotUse = { id: string; kind: "phrase" | "skill" | "gap"; text: string; note: string };
-export type Identity = { name: string; email?: string; phone?: string; linkedin?: string; city: string; country: string };
+// github and website are typed fields (not the free `links` list of the stored profile): they can be checked, masked and printed in a fixed place in the CV header.
+export type Identity = { name: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string; city: string; country: string };
+export const LEVELS = ["entry", "junior", "mid", "senior", "lead", "executive"] as const;
 export type Rules = {
   salaryFloor: { amount: number; currency: string } | null;
   location: { current: string; targets: string[]; workModes: ("onsite" | "hybrid" | "remote")[]; cvLocationLines: string[] };
-  seniority: { levels: string[]; avoid: string[] };
-  rightToWork: { statement: string; needsSponsorship: boolean };
-  avoidRoles: string[];
+  seniority: { levels: string[] };                   // the levels the person would take (at least one)
+  workAuthorisedCountries: string[];                // ISO 3166-1 alpha-2 codes (and the group token "EU/EEA"): where the person can work with no visa or sponsorship. Anywhere else needs sponsorship.
+  sponsorshipEverywhere: boolean;                   // "I need sponsorship in every country" (then the list above is empty)
   availability?: string; // optional, free text such as "available immediately" or "one month notice"; used by cover notes, recruiter messages and the verdict
 };
 export type Profile = {
@@ -54,6 +58,10 @@ export type Profile = {
   doNotUse: DoNotUse[];
   rules: Rules;
 };
+
+// A profile with nothing in it (the start gate is not met). One place for the empty shape, so a new field cannot be forgotten in a copy.
+export const emptyProfile = (): Profile => ({ schemaVersion: PROFILE_SCHEMA_VERSION, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [],
+  rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
 
 const STATUSES = new Set(["draft", "verified"]);
 const CONTACT = new RegExp(`@[A-Za-z0-9-]+\\.[A-Za-z]{2,}|linkedin\\.com|${PHONE.source}`, "i");
@@ -108,11 +116,26 @@ export function validateProfile(p: Profile, o: { requireDates?: boolean } = {}):
     status(`focus type ${f.id}`, f.status); free(`focus type ${f.id}`, f.headline);
   }
   if (p.rules?.availability) free("rules.availability", p.rules.availability);
+  const ru = p.rules;
+  if (ru) {
+    if (!Array.isArray(ru.workAuthorisedCountries)) e.push("rules.workAuthorisedCountries must be a list");
+    else {
+      for (const c of ru.workAuthorisedCountries) if (!isCountryCode(c)) e.push(`rules.workAuthorisedCountries has "${c}", which is not a country code`);
+      if (new Set(ru.workAuthorisedCountries).size !== ru.workAuthorisedCountries.length) e.push("rules.workAuthorisedCountries has a repeated country");
+      if (ru.sponsorshipEverywhere && ru.workAuthorisedCountries.length) e.push("rules: a list of countries you can work in and \"I need sponsorship everywhere\" cannot both be set");
+    }
+    if (typeof ru.sponsorshipEverywhere !== "boolean") e.push("rules.sponsorshipEverywhere must be true or false");
+    if (!Array.isArray(ru.seniority?.levels)) e.push("rules.seniority.levels must be a list");
+    const f = ru.salaryFloor;
+    if (f) { if (!(typeof f.amount === "number" && Number.isFinite(f.amount) && f.amount >= 0)) e.push("rules.salaryFloor.amount must be a number"); if (!isCurrencyCode(f.currency)) e.push(`rules.salaryFloor.currency "${f.currency}" is not a currency code (ISO 4217, for example GBP)`); }
+  }
+  for (const k of ["github", "website"] as const) { const v = p.identity?.[k]; if (v !== undefined && typeof v !== "string") e.push(`identity.${k} must be text`); }
   for (const d of p.doNotUse ?? []) if (!["phrase", "skill", "gap"].includes(d.kind) || !d.text?.trim()) e.push(`do-not-use item ${d.id} is invalid`);
   return e;
 }
 
-// The start gate (PRD 02): identity (name, city, email, country), one role with at least 3 verified bullets, and the Rules page filled in.
+// The start gate (PRD 02): identity (name, city, email, country), one role with at least 3 verified bullets, and What I want filled in
+// (where you are and work, at least one level you would take, and either a country you can work in without sponsorship or "I need sponsorship everywhere").
 export function meetsStartGate(p: Profile): { ok: boolean; missing: string[] } {
   const missing: string[] = [];
   if (!p.identity?.name?.trim() || !p.identity.city?.trim()) missing.push("your name and city");
@@ -120,7 +143,8 @@ export function meetsStartGate(p: Profile): { ok: boolean; missing: string[] } {
   if (!(p.roles ?? []).some((r) => r.bullets.filter((b) => b.status === "verified").length >= 3)) missing.push("one role with at least 3 verified bullets");
   const l = p.rules?.location;
   if (!l?.current?.trim() || !l.workModes?.length || !l.cvLocationLines?.some((x) => x.trim())) missing.push("where you are and where you want to work");
-  if (!p.rules?.rightToWork?.statement?.trim()) missing.push("your right to work");
+  if (!p.rules?.seniority?.levels?.length) missing.push("at least one level you'd take");
+  if (!p.rules?.workAuthorisedCountries?.length && !p.rules?.sponsorshipEverywhere) missing.push("a country you can work in without sponsorship, or \"I need sponsorship in every country\"");
   return { ok: missing.length === 0, missing };
 }
 
@@ -167,7 +191,7 @@ export type ProfilePersona = Persona & {
 export function profileToPersona(p: Profile, now = new Date()): ProfilePersona {
   const roles = p.roles.filter((r) => r.status === "verified");
   const bullets: Bullet[] = roles.flatMap((r) => r.bullets.filter((b) => b.status === "verified").map((b) => ({
-    id: b.id, tags: b.tags, text: clean(b.text), status: "confirmed", employer: r.id, ventureOnly: b.tags.includes("venture-only"),
+    id: b.id, tags: b.tags, text: clean(b.text), status: "confirmed", employer: r.id, ventureOnly: !!r.ownVenture || b.tags.includes("venture-only"),
   })));
   const verifiedSkills = p.skills.filter((s) => s.status === "verified");
   const archetypes: Archetype[] = p.focusTypes.filter((f) => f.status === "verified").sort((a, b) => a.id - b.id)
@@ -194,9 +218,8 @@ export function profileToPersona(p: Profile, now = new Date()): ProfilePersona {
     `- Salary floor: ${floor ? `${floor.currency} ${floor.amount.toLocaleString("en-GB")}` : "none set"}`,
     `- Based in: ${ru.location.current}. Wants: ${ru.location.targets.join("; ") || "not stated"}. Work modes: ${ru.location.workModes.join(", ")}`,
     `- Allowed CV location lines: ${ru.location.cvLocationLines.map((x) => `"${x}"`).join(" or ")}`,
-    `- Seniority: ${ru.seniority.levels.join(", ") || "not stated"}. Avoid: ${ru.seniority.avoid.join(", ") || "none"}`,
-    `- Right to work: ${ru.rightToWork.statement}${ru.rightToWork.needsSponsorship ? " (needs sponsorship)" : " (no sponsorship needed)"}`,
-    `- Roles to avoid: ${ru.avoidRoles.join("; ") || "none"}`,
+    `- Seniority: ${ru.seniority.levels.join(", ") || "not stated"}`,
+    `- Right to work: ${ru.sponsorshipEverywhere ? "needs sponsorship in every country" : ru.workAuthorisedCountries.length ? `can work without a visa or sponsorship in ${ru.workAuthorisedCountries.map(countryName).join(", ")}; anywhere else needs sponsorship` : "not stated"}`,
     ...(ru.availability?.trim() ? [`- Availability: ${clean(ru.availability)}`] : []));
   const text = `<profile>\n${minimise(lines.join("\n"))}\n</profile>`; // Do-not-use items and drafts are deliberately absent: the code enforces them
   const stories = roles.filter((r) => r.story?.status === "verified").map((r) => `${r.title}, ${r.company}: ${clean(r.story!.text)}`).join("\n\n");

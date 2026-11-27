@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "identity": { "name": "Sam Okafor", "email": "sam.okafor@example.com", "phone": "07700 900456", "city": "Bristol", "country": "UK" },
   "roles": [
     {
@@ -31,8 +31,8 @@
   "rules": {
     "salaryFloor": { "amount": 31000, "currency": "GBP" },
     "location": { "current": "Bristol", "targets": ["Bristol", "remote UK"], "workModes": ["hybrid", "remote", "onsite"], "cvLocationLines": ["Bristol, UK"] },
-    "seniority": { "levels": ["entry", "mid"], "avoid": ["head of"] },
-    "rightToWork": { "statement": "Irish citizen (Common Travel Area)", "needsSponsorship": false },
-    "avoidRoles": []
+    "seniority": { "levels": ["entry", "mid"] },
+    "workAuthorisedCountries": ["IE", "GB"],
+    "sponsorshipEverywhere": false
   }
 }

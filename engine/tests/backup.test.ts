@@ -183,6 +183,21 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   ok("after recovery the folder opens normally", again.status === "ok" && again.profile === "ok");
   if (again.status === "ok") again.db.close();
 }
+{ // a real v0.0.1 backup file (made by the old code) restores into the new app
+  const d = mkdtempSync(path.join(os.tmpdir(), "cvapp-bk-old-")); roots.push(d);
+  const file = "backup-v0.0.1.json", { copyFileSync } = await import("node:fs"); copyFileSync(path.join(dir, "fixtures", "v0.0.1", file), path.join(d, file));
+  const listed = (await B.listBackups(d)).find((b) => b.file === file);
+  const db = openDb(":memory:"); migrate(db, MIGRATIONS); const res = await B.restoreBackup(db, d, file);
+  const row = db.get<{ doc: string; profile_format: number }>("SELECT doc, profile_format FROM profile WHERE id = 1")!, lp = loadProfile(db), st = getSettings(db);
+  ok("v0.0.1 backup (real file): it is listed as valid and restores", listed?.valid === true && res.ok && res.profile);
+  ok("v0.0.1 backup (real file): the profile is put back as format 3 (upgraded, countries from the clear sentence, avoided level and roles removed, notes kept) with every role and bullet", row.profile_format === 3 && JSON.parse(row.doc).schemaVersion === 3 && lp.status === "ok" && JSON.stringify(lp.profile.rules.workAuthorisedCountries) === '["GB"]' && JSON.stringify(lp.profile.rules.seniority.levels) === '["mid","staff"]' && lp.profile.roles.length === 4 && lp.profile.roles.reduce((n, r) => n + r.bullets.length, 0) === 9 && (JSON.parse(row.doc).migrationNotes ?? []).length === 3);
+  ok("v0.0.1 backup (real file): its settings come back; the removed showRightToWork is dropped without an error or a repair", st.settings.tone === "neutral" && st.settings["notify.cvReady"] === false && !("showRightToWork" in st.settings) && st.repaired.length === 0 && db.all("SELECT * FROM settings WHERE key = 'showRightToWork'").length === 0);
+  // the removed setting straight from a database written by v0.0.1: ignored at start-up, not an error, and a later change of other settings still works
+  const old = openDb(":memory:"); migrate(old, MIGRATIONS); old.run("INSERT INTO settings(key, value, updated_at) VALUES ('showRightToWork', 'false', 't')");
+  const g = getSettings(old), w = setSettings(old, { tone: "concise" }, at(0));
+  ok("removed setting: a stored showRightToWork is ignored when settings are read (no error, nothing repaired) and is not offered back", !("showRightToWork" in g.settings) && g.repaired.length === 0 && w.ok && getSettings(old).settings.tone === "concise");
+  ok("removed setting: trying to set it is refused like any unknown setting", (() => { const r = setSettings(old, { showRightToWork: true } as never, at(0)); return !r.ok; })());
+}
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall backup tests passed" : `\n${failures} backup test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

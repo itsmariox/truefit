@@ -126,7 +126,7 @@ if (findChrome()) {
       if (label === "checker") answer = (opts.checkerAnswers ?? (() => ({ claims: [0, 1, 2, 3].map((i) => ({ claim: `c${i}`, evidence_quote: ctx.bullets[i % 2].text.slice(0, 60), supported: true, problem: "" })), rule_breaks: [], rewrite_checks: [{ id: "pn2", supported: true, problem: "" }], verdict: "pass" })))(++checkerN);
       return (async function* () { yield { type: "system", subtype: "init", tools: [], mcp_servers: [], plugins: [], skills: [], cwd: args.options.cwd, permissionMode: "default" }; yield { type: "result", subtype: "success", is_error: false, structured_output: answer, total_cost_usd: 0.01, modelUsage: { m: { inputTokens: 1, outputTokens: 1 } }, errors: [] }; })();
     };
-    const pl = PL.createPipeline({ jobsDir: path.join(jobsDir, String(Math.random()).slice(2)), profile: priya, renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot", writerMode: opts.mode }, now: () => NOW,
+    const pl = PL.createPipeline({ jobsDir: path.join(jobsDir, String(Math.random()).slice(2)), profile: priya, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot", writerMode: opts.mode }, now: () => NOW,
       runnerFor: (p) => createSdkRunner({ profile: p, tone: "friendly", config: cfg, skillsDir: SK, query: query as never, tmpRoot, env: { PATH: "/usr/bin", HOME: os.homedir() }, now: () => NOW, writerMode: opts.runnerMode ?? opts.mode }) });
     const a = await pl.analyse(await pl.createJob("A marketing ad about reporting. ".repeat(10), "text"));
     return { pl, a, seen, build: (o: object = {}) => pl.build(a.job, o) };

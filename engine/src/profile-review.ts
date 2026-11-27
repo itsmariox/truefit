@@ -2,7 +2,7 @@
 // key, so a dismissal stays dismissed until the facts behind it change. Plain code, no AI.
 import type { Profile2, Role2 } from "./profile-v2.ts";
 
-export type CardKind = "contradiction" | "overlap" | "duplicate" | "needs-review" | "gap" | "locked-check";
+export type CardKind = "contradiction" | "overlap" | "duplicate" | "needs-review" | "gap" | "locked-check" | "migration-note";
 export type ReviewCard = { key: string; kind: CardKind; factIds: string[]; message: string; options: ("accept" | "dismiss" | "merge" | "edit")[] };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -50,6 +50,8 @@ export function reviewCards(p: Profile2, now: Date = new Date()): ReviewCard[] {
   for (const r of roles) if (!r.start) add({ key: `gap:undated:${r.id}`, kind: "gap", factIds: [r.id], message: `${roleName(r)} has no start date.`, options: ["edit", "dismiss"] });
   const current = roles.filter((r) => r.end === "present" || (r.start && !r.end));
   for (const r of current) { const n = r.bullets.filter((b) => b.meta.trust === "trusted").length; if (n < 3) add({ key: `gap:thin:${r.id}`, kind: "gap", factIds: [r.id], message: `${roleName(r)} has ${n === 0 ? "no usable achievements" : n === 1 ? "one usable achievement" : `${n} usable achievements`}. Three or more give your CVs more to choose from.`, options: ["edit", "dismiss"] }); }
+  // 6. what the upgrade to v0.0.2 changed (kept with the profile, shown until the person dismisses it)
+  for (const n of p.migrationNotes ?? []) add({ key: `migration:${n.id}`, kind: "migration-note", factIds: [], message: n.text, options: ["dismiss"] });
   return out;
 }
 

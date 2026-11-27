@@ -32,7 +32,7 @@ const query = (args: { prompt: string; options: Record<string, any> }) => {
   return (async function* () { yield { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [], plugins: [], skills: [], cwd: args.options.cwd, permissionMode: "default" }; yield { type: "result", subtype: "success", is_error: false, structured_output: answer, total_cost_usd: 0, modelUsage: {}, errors: [] }; })();
 };
 let pauseRole: string | null = null;
-const mk = (jobsDir: string) => PL.createPipeline({ jobsDir, profile: priya, renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: () => NOW,
+const mk = (jobsDir: string) => PL.createPipeline({ jobsDir, profile: priya, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW,
   runnerFor: (p) => { const real = createSdkRunner({ profile: p, tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), query: query as never, tmpRoot: root, env: { PATH: "/usr/bin", HOME: os.homedir() }, now: () => NOW }); return async (d, role, mode) => (role === pauseRole ? { code: EXIT.auth, log: "not logged in" } : real(d, role, mode)); } });
 const paused = async <T,>(f: () => Promise<T>): Promise<any> => { try { return await f(); } catch (e: any) { if (e.job) return { job: e.job, paused: true }; throw e; } };
 // every file of a job, text and binary, searched for a folder path of this Mac

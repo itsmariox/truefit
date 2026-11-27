@@ -22,10 +22,9 @@ export function parseConfig(raw: any): EngineConfig {
   if (!["choose-and-order", "reword"].includes(raw.writerMode)) bad("writerMode must be choose-and-order or reword");
   if (!(TONES as readonly string[]).includes(raw.tone)) bad(`tone must be one of ${TONES.join(", ")}`);
   if (!Object.hasOwn(ACCENTS, raw.accent)) bad(`accent must be one of ${Object.keys(ACCENTS).join(", ")}`);
-  if (typeof raw.showRightToWork !== "boolean") bad("showRightToWork must be true or false");
   if (!["snapshot", "current"].includes(raw.resumeProfile)) bad("resumeProfile must be snapshot or current");
   let openaiModels: EngineConfig["openaiModels"];
   if (raw?.openaiModels !== undefined) { for (const r of ["analyst", "writer", "checker", "coach"]) if (typeof raw.openaiModels?.[r] !== "string" || !raw.openaiModels[r]) bad(`openaiModels.${r} is missing`); openaiModels = raw.openaiModels; }
-  return { models, ...(openaiModels ? { openaiModels } : {}), agentTimeoutSeconds: num("agentTimeoutSeconds"), researchTimeoutSeconds: num("researchTimeoutSeconds"), maxAdChars: num("maxAdChars"), writerMode: raw.writerMode, tone: raw.tone as Tone, accent: raw.accent as Accent, showRightToWork: raw.showRightToWork, resumeProfile: raw.resumeProfile, radarDay: String(raw.radarDay ?? "Mon"), radarTime: String(raw.radarTime ?? "09:00") };
+  return { models, ...(openaiModels ? { openaiModels } : {}), agentTimeoutSeconds: num("agentTimeoutSeconds"), researchTimeoutSeconds: num("researchTimeoutSeconds"), maxAdChars: num("maxAdChars"), writerMode: raw.writerMode, tone: raw.tone as Tone, accent: raw.accent as Accent, resumeProfile: raw.resumeProfile, radarDay: String(raw.radarDay ?? "Mon"), radarTime: String(raw.radarTime ?? "09:00") };
 }
 export const loadConfig = async (file = path.join(ENGINE_DIR, "config.json")) => parseConfig(JSON.parse(await readFile(file, "utf8")));

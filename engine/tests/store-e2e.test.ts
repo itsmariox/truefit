@@ -34,7 +34,7 @@ ok("1. a new data folder opens at the latest format with nothing in it", a.creat
 saveProfile(a.db, priya, NOW); setSettings(a.db, { tone: "concise", accent: "forest", "telegram.enabled": true, "telegram.chatId": 4242 }, NOW);
 // 2. two real jobs through the real pipeline, the index listening
 const jobsA = path.join(macA, JOBS_DIR); mkdirSync(jobsA);
-const plA = PL.createPipeline({ jobsDir: jobsA, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: () => NOW, onJobChange: (j) => upsertJob(a.db, j) });
+const plA = PL.createPipeline({ jobsDir: jobsA, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW, onJobChange: (j) => upsertJob(a.db, j) });
 for (const c of ["Acme Retail", "Larkfield Pet Supplies"]) { nextCompany = c; await plA.analyse(await plA.createJob(`An ad for a marketing role at ${c}. `.repeat(8), "text")); }
 ok("2. two jobs analysed through the real pipeline appear in the History index as they happen, searchable by company, and agree with a rebuild from the folders", searchJobs(a.db).total === 2 && searchJobs(a.db, { text: "larkfield" }).total === 1 && historySummary(a.db).analysed === 2 && await (async () => { const before = JSON.stringify(searchJobs(a.db).rows); await rebuildIndex(a.db, jobsA); return JSON.stringify(searchJobs(a.db).rows) === before; })());
 // 3. scheduled backups

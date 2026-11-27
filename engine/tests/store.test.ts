@@ -55,7 +55,7 @@ ok("a second fixture profile (no focus types, different shape) saves and loads i
   set(JSON.stringify(p0), 99); const d = loadProfile(db); const fmtAfterD = db.get<{ profile_format: number }>("SELECT profile_format FROM profile")!.profile_format;
   set("null"); const e = loadProfile(db);
   ok("a damaged saved profile is NEVER loaded: broken JSON, a document that is not a profile, an invalid profile and 'null' are all reported as damaged with a reason", [a, b, c, e].every((x) => x.status === "damaged" && (x as { reason: string }).reason.length > 10));
-  ok("a profile written by a newer format is reported as too-new (found and known), not loaded and not overwritten", d.status === "too-new" && d.found === 99 && d.known === 2 && fmtAfterD === 99);
+  ok("a profile written by a newer format is reported as too-new (found and known), not loaded and not overwritten", d.status === "too-new" && d.found === 99 && d.known === 3 && fmtAfterD === 99);
   set(JSON.stringify(p0), 99);
   ok("saving over a profile written by a NEWER format is refused (it is never overwritten by an older app)", (() => { const r = saveProfile(db, p0, T1); return !r.ok && /newer version/.test(r.errors[0]) && db.get<{ profile_format: number }>("SELECT profile_format FROM profile")!.profile_format === 99; })());
   set(JSON.stringify(p0), 1); saveProfile(db, p0, T1);

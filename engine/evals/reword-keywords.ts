@@ -48,7 +48,7 @@ export async function runTest1(d: Deps) {
         await writeFile(path.join(wd, "writer-focus.json"), JSON.stringify({ focus }));
       }
       if (!sel) { log(`${ad} ${mode} #${rep}: no valid selection (${run.problems[0] ?? "?"})`); continue; }
-      const made = await makeCv(d.profile, sel, { renderer: d.renderer, fonts: d.fonts, accent: "oxford", showRightToWork: true });
+      const made = await makeCv(d.profile, sel, { renderer: d.renderer, fonts: d.fonts, accent: "oxford" });
       run.pages = made.fit.pages; run.text = made.text; run.ok = made.fit.ok && made.report.ok;
       const orig = new Map(ctx.bullets.map((b) => [b.id, b.text]));
       run.rewrites = (made.fit.selection.rewrites ?? []).map((x) => ({ id: x.id, original: orig.get(x.id) ?? "", reworded: cleanText(x.text) }));

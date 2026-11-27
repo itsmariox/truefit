@@ -51,7 +51,7 @@ async function rig(o: { mode: "subscription" | "apiKey" | null; notice?: boolean
     base: { tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), tmpRoot: root, env: { PATH: "/usr/bin" }, now: clock } });
   if (o.mode) setSettings(db, { "claude.mode": o.mode }, clock()); if (o.notice !== false && o.mode === "subscription") rt.access.acceptNotice(); if (o.key) await secrets.set(SECRET_NAMES.claudeApiKey, o.key); if (o.cap !== undefined) setSettings(db, { "spend.monthlyCapUsd": o.cap }, clock());
   const jobsDir = path.join(root, "jobs"); mkdirSync(jobsDir);
-  const pl = PL.createPipeline({ jobsDir, profile: priya, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: clock });
+  const pl = PL.createPipeline({ jobsDir, profile: priya, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: clock });
   const analyse = async () => { const j = await pl.createJob("An ad about marketing. ".repeat(10), "text"); try { const r = await pl.analyse(j); return { job: r.job, err: null as any }; } catch (e: any) { return { job: e.job ?? j, err: e }; } };
   const resume = async () => { const j = (await pl.listJobs())[0]; try { const r = await pl.resume(j); return { job: r.job, err: null as any }; } catch (e: any) { return { job: e.job ?? j, err: e }; } };
   const rows = () => db.all<{ role: string; ok: number; error_code: number | null; mode: string; cost_usd: number }>("SELECT role, ok, error_code, mode, cost_usd FROM usage ORDER BY id");

@@ -5,6 +5,7 @@
 //   build(job)   -> Writer, rules (1 retry), render + fit + ATS checks, Checker (1 fix round), Coach "delivered"
 //   extra(job)   -> Coach with one on-request skill; texts the user will send or say are fact-checked and scanned for Do-not-use items
 // A transient failure (login, limit, outage, account, timeout) PAUSES the job and keeps every finished step; asking again resumes where it stopped.
+import { upgradeView } from "./profile-upgrade.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -31,7 +32,7 @@ export type JobState = {
   company?: string; role?: string; verdict?: string; fit?: number; note?: string;
   resumeAt?: "analyse" | "build"; needs?: "fact" | "layout";
 };
-export type PipelineConfig = { accent: Accent; showRightToWork: boolean; resumeProfile: "snapshot" | "current"; writerMode?: WriterMode }; // writerMode must equal the runner's (default choose-and-order)
+export type PipelineConfig = { accent: Accent; resumeProfile: "snapshot" | "current"; writerMode?: WriterMode }; // writerMode must equal the runner's (default choose-and-order)
 export type PipelineDeps = {
   jobsDir: string;                                  // REQUIRED: never guessed, so a run can never write jobs into the wrong place
   profile: Profile;                                 // the user's current profile; each job keeps its own snapshot (see config.resumeProfile)
@@ -236,7 +237,7 @@ export function createPipeline(d: PipelineDeps) {
   // The profile a job uses: its own snapshot (default), or the current profile (the setting), in which case a changed profile discards the kept steps.
   async function context(job: JobState) {
     const snap = path.join(job.dir, "profile-snapshot.json");
-    let profile: Profile = await readJson(snap).catch(() => d.profile);
+    let profile: Profile = await readJson(snap).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => d.profile); // a snapshot written by v0.0.1 is upgraded as it is read; the file itself is left as it is
     if (d.config.resumeProfile === "current" && hashOf(profile) !== hashOf(d.profile)) {
       profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
     } else if (!(await stat(snap).catch(() => null))) await writeFile(snap, JSON.stringify(profile, null, 2), "utf8");
@@ -309,7 +310,7 @@ export function createPipeline(d: PipelineDeps) {
         return { job: st, status: "failed", message };
       };
       const render = (tag: string, sel: CvSelection) => P.step(`render:${tag}`, async () => {
-        const m = await makeCv(profile, sel, { renderer: d.renderer, fonts: d.fonts, accent: d.config.accent, showRightToWork: d.config.showRightToWork, shorter: o.layout === "shorter", allowMultiPage: o.layout === "anyway" });
+        const m = await makeCv(profile, sel, { renderer: d.renderer, fonts: d.fonts, accent: d.config.accent, shorter: o.layout === "shorter", allowMultiPage: o.layout === "anyway" });
         if (m.report.ok) {
           await writeFile(path.join(dir(), "cv.pdf"), m.fit.pdf); await writeFile(path.join(dir(), "cv-text.txt"), m.text, "utf8");
           await writeFile(path.join(dir(), "selection.json"), JSON.stringify(m.fit.selection, null, 2));

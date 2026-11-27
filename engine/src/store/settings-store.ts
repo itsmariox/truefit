@@ -10,7 +10,6 @@ export const SETTINGS = {
   tone: oneOf(TONES, "friendly"),
   accent: oneOf(Object.keys(ACCENTS), "oxford"),
   appearance: oneOf(["light", "dark", "system"], "light"),                                          // how the app window looks: light (the default), dark, or follow the Mac
-  showRightToWork: bool,
   "notify.analysed": bool, "notify.cvReady": bool, "notify.needsInput": bool, "notify.failed": bool,
   "onboarding.done": { default: false, ok: (v) => typeof v === "boolean" } as Rule,                       // the first-run guide was finished or skipped
   updateCheck: bool,                                                                                  // the daily GitHub check (PRD 11); a manual check is always available
@@ -24,7 +23,7 @@ export const SETTINGS = {
   "telegram.chatId": { default: null, ok: (v) => v === null || (typeof v === "number" && Number.isSafeInteger(v)) } as Rule, // the pairing only; the bot token is a secret
 } as const satisfies Record<string, Rule>;
 export type SettingKey = keyof typeof SETTINGS;
-export type Settings = { "onboarding.done": boolean; tone: string; accent: string; appearance: string; showRightToWork: boolean; "notify.analysed": boolean; "notify.cvReady": boolean; "notify.needsInput": boolean; "notify.failed": boolean; updateCheck: boolean; startAtLogin: boolean; "telegram.enabled": boolean; "telegram.chatId": number | null; "claude.mode": "subscription" | "apiKey" | null; "claude.noticeAcceptedAt": string | null; "ai.provider": "claude" | "openai"; "openai.noticeAcceptedAt": string | null; "spend.monthlyCapUsd": number | null };
+export type Settings = { "onboarding.done": boolean; tone: string; accent: string; appearance: string; "notify.analysed": boolean; "notify.cvReady": boolean; "notify.needsInput": boolean; "notify.failed": boolean; updateCheck: boolean; startAtLogin: boolean; "telegram.enabled": boolean; "telegram.chatId": number | null; "claude.mode": "subscription" | "apiKey" | null; "claude.noticeAcceptedAt": string | null; "ai.provider": "claude" | "openai"; "openai.noticeAcceptedAt": string | null; "spend.monthlyCapUsd": number | null };
 const SECRETISH = /token|secret|password|api[-_.]?key|credential/i;
 
 export const defaultSettings = (): Settings => Object.fromEntries(Object.entries(SETTINGS).map(([k, r]) => [k, r.default])) as Settings;

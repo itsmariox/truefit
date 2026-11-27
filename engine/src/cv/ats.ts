@@ -4,6 +4,7 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { extraLines, profileToPersona } from "../profile.ts";
 import type { Profile } from "../profile.ts";
+import { authorisedLine } from "../profile-countries.ts";
 import type { CvSelection } from "./selection.ts";
 import { CV_HEADINGS, roleSpan } from "./html.ts";
 
@@ -128,13 +129,13 @@ export function atsCheck(p: ParsedPdf, e: AtsExpect): AtsReport {
 }
 
 // What a given CV must contain, derived from the same cleaned persona the checks and the renderer use.
-export function expectationsFor(profile: Profile, sel: CvSelection, o: { allowMultiPage?: boolean; showRightToWork?: boolean } = {}): AtsExpect {
+export function expectationsFor(profile: Profile, sel: CvSelection, o: { allowMultiPage?: boolean } = {}): AtsExpect {
   const persona = profileToPersona(profile);
   const reworded = new Map((sel.rewrites ?? []).map((r) => [r.id, r.text]));
   const text = (id: string) => reworded.get(id) ?? persona.bullets.find((b) => b.id === id)!.text; // what is printed: the reworded text where there is one
   return {
     name: profile.identity.name, email: profile.identity.email, locationLine: profile.rules.location.cvLocationLines[0],
-    rightToWork: (o.showRightToWork ?? true) ? profile.rules.rightToWork.statement.trim() || undefined : undefined,
+    rightToWork: authorisedLine(profile.rules.workAuthorisedCountries) || undefined,
     headings: CV_HEADINGS.filter((h) => h !== "SELECTED ACHIEVEMENTS" || sel.achievements.length).filter((h) => h !== "SKILLS" || sel.skills.length).filter((h) => h !== "EDUCATION" || profile.education.some((x) => x.status === "verified")).filter((h) => !["LANGUAGES", "CERTIFICATIONS", "PROJECTS"].includes(h) || extraLines(profile.extras)[h.toLowerCase() as "languages" | "certifications" | "projects"].length > 0),
     bullets: [...sel.achievements.map((a) => text(a.id)), ...sel.roles.flatMap((r) => r.bullets.map(text))],
     dates: sel.roles.map((r) => { const role = profile.roles.find((x) => x.id === r.role)!; return roleSpan(role); }).filter(Boolean),

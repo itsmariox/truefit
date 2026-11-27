@@ -1,5 +1,7 @@
 // The real migrations. NEVER edit a migration that has shipped: add a new one, with a migration test (tests/migrate.test.ts). Version 1 is the first format.
 import type { Migration } from "./migrate.ts";
+import { PROFILE_V2_VERSION } from "../profile-v2.ts";
+import { upgradeProfileDoc } from "../profile-upgrade.ts";
 
 export const MIGRATIONS: Migration[] = [
   {
@@ -74,5 +76,16 @@ export const MIGRATIONS: Migration[] = [
     // Which AI service made each call, so Settings can show Claude and OpenAI use separately. Every call recorded before this existed was a Claude call (the only service there was).
     version: 5, name: "usage ledger: which service",
     up(db) { db.exec("ALTER TABLE usage ADD COLUMN provider TEXT; UPDATE usage SET provider = 'claude' WHERE provider IS NULL;"); },
+  },
+  {
+    // v0.0.2: the profile gets work authorisation as countries, github and website, own-venture roles, and loses "levels to avoid" and "roles to avoid" (see profile-upgrade.ts). The stored
+    // document is rewritten once, in this migration's own transaction; the app takes a backup first (openStore), and a v0.0.1 app now sees format 3 and refuses it as too new instead of misreading it.
+    version: 6, name: "profile for v0.0.2",
+    up(db) {
+      const row = db.get<{ doc: string; profile_format: number; updated_at: string }>("SELECT doc, profile_format, updated_at FROM profile WHERE id = 1");
+      if (!row || row.profile_format >= PROFILE_V2_VERSION) return;
+      const { profile } = upgradeProfileDoc(JSON.parse(row.doc), row.updated_at); // the time of the last save, never the clock: the same data always upgrades to the same document
+      db.run("UPDATE profile SET doc = ?, profile_format = ? WHERE id = 1", JSON.stringify(profile), PROFILE_V2_VERSION);
+    },
   },
 ];

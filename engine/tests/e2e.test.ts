@@ -50,7 +50,7 @@ function makeQuery(profile: Prof) {
   };
 }
 const steps: { jobId: string; scope: string; name: string; phase: string }[] = [];
-const pipelineFor = (current: Prof) => PL.createPipeline({ onStep: (e) => steps.push(e), jobsDir, profile: current, renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: () => NOW,
+const pipelineFor = (current: Prof) => PL.createPipeline({ onStep: (e) => steps.push(e), jobsDir, profile: current, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW,
   runnerFor: (snapshot) => createSdkRunner({ profile: snapshot, tone: "friendly", config: cfg, skillsDir: path.join(root0, "skills"), query: makeQuery(snapshot) as never, tmpRoot, env: { PATH: "/usr/bin", HOME: os.homedir(), ANTHROPIC_API_KEY: "sk-ant-should-not-pass" }, now: () => NOW }) });
 
 // The job starts under `priya`; the user edits the profile afterwards; the pipeline that finishes the job is built with the EDITED profile.

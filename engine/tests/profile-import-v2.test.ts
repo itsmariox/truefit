@@ -45,12 +45,12 @@ const r1 = mergeImportV2(emptyProfile2(T0), ANSWER, CV, { label: "CV one", now: 
 }
 // the owner's migration path: a v1 profile full of drafts, then the SAME CV once
 {
-  const v1: Profile = { schemaVersion: 1, identity: { name: "Sam Example", city: "Leeds", country: "UK", email: "keep@example.org" }, roles: [
+  const v1: Profile = { schemaVersion: 3, identity: { name: "Sam Example", city: "Leeds", country: "UK", email: "keep@example.org" }, roles: [
     { id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start: { y: 2019, m: 1 }, end: "present", status: "draft", bullets: [
       { id: "b1", text: "Grew the monthly newsletter list from 1,200 to 3,600 subscribers in 12 months", tags: ["email"], status: "draft" },
       { id: "b2", text: "Something the CV does not say", tags: [], status: "draft" }] }],
     skills: [{ name: "Email marketing", status: "draft" }, { name: "Not in the CV", status: "draft" }], education: [{ id: "e1", text: "BA Business Management, Example University, 2015", status: "draft" }], focusTypes: [], doNotUse: [],
-    rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [], avoid: [] }, rightToWork: { statement: "", needsSponsorship: false }, avoidRoles: [] } };
+    rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } };
   const legacy = migrateV1ToV2(v1, T0), r = mergeImportV2(legacy, ANSWER, CV, { label: "same CV", now: T1 }), acme = r.profile.facts.roles.find((x) => x.company === "Acme Retail")!;
   ok("re-import: the draft bullet the CV really contains is UPGRADED to trusted (no copy added); the one the CV does not contain stays under review", acme.bullets.filter((b) => /Grew the monthly/.test(b.text)).length === 1 && acme.bullets.find((b) => b.id === "b1")!.meta.trust === "trusted" && acme.bullets.find((b) => b.id === "b1")!.meta.origin === "cv" && acme.bullets.find((b) => b.id === "b2")!.meta.trust === "review");
   ok("re-import: the Acme role, the skill and the education line were matched (upgraded), nothing was duplicated; only the second role and the new bullets were added", r.profile.facts.roles.filter((x) => x.company === "Acme Retail").length === 1 && r.profile.facts.skills.filter((s) => s.name === "Email marketing").length === 1 && r.profile.facts.education.length === 1 && r.upgraded >= 4 && r.added.roles === 1);
@@ -79,10 +79,10 @@ const r1 = mergeImportV2(emptyProfile2(T0), ANSWER, CV, { label: "CV one", now: 
   ok("whole words: a bullet that is only a fragment ('Did good work' inside a longer sentence) is NOT a word-for-word match of a different sentence, but the same words as a phrase are found (phrases inside longer text count)", role.bullets[0].meta.trust === "trusted");
 }
 { // decision B: an earlier item whose words ARE in the CV is upgraded even when Claude's answer skips it
-  const v1: Profile = { schemaVersion: 1, identity: { name: "Sam Example", city: "Leeds", country: "UK" }, roles: [{ id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "", start: { y: 2019, m: 1 }, end: "present", status: "draft", bullets: [
+  const v1: Profile = { schemaVersion: 3, identity: { name: "Sam Example", city: "Leeds", country: "UK" }, roles: [{ id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "", start: { y: 2019, m: 1 }, end: "present", status: "draft", bullets: [
     { id: "b1", text: "Reported weekly on campaign results in Google Analytics", tags: [], status: "draft" }, { id: "b2", text: "Invented achievement that is nowhere in the CV", tags: [], status: "draft" }] }],
     skills: [{ name: "Social media", status: "draft" }, { name: "Quantum physics", status: "draft" }], education: [{ id: "e1", text: "BA Business Management, Example University, 2015", status: "draft" }], focusTypes: [], doNotUse: [],
-    rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [], avoid: [] }, rightToWork: { statement: "", needsSponsorship: false }, avoidRoles: [] } };
+    rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } };
   const r = mergeImportV2(migrateV1ToV2(v1, T0), { roles: [], skills: [], education: [] }, CV, { label: "same CV, empty answer", now: T1 }), role = r.profile.facts.roles[0];
   ok("re-match: with an EMPTY answer from Claude, earlier items whose words are in the CV (the bullet, the role, 'Social media', the education line) become trusted from the CV; items not in the CV stay under review", role.bullets[0].meta.trust === "trusted" && role.bullets[0].meta.origin === "cv" && role.bullets[1].meta.trust === "review" && role.meta.trust === "trusted" && r.profile.facts.skills[0].meta.trust === "trusted" && r.profile.facts.skills[1].meta.trust === "review" && r.profile.facts.education[0].meta.trust === "trusted" && r.upgraded === 4);
 }

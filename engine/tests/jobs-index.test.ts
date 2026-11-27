@@ -90,13 +90,13 @@ ok("limit is clamped (1 to 500) and a negative offset is treated as 0", searchJo
   const analysis = { company: "Acme Retail", role: "Marketing Executive", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", years_required: 2, experience: { years: 8, basis: "dated roles" }, requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: ctx.bullets[1].text.slice(0, 60), note: "" }], constraint_checks: [], focus_id: 1, focus_note: "", fit_percent: 70, fit_note: "", verdict: "apply", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" };
   const runner = async (d: string, role: string) => { writeFileSync(path.join(d, role === "analyst" ? "analysis.json" : "coach-verdict.json"), JSON.stringify(role === "analyst" ? analysis : { message: "ok" })); return { code: 0, log: "" }; };
   const jd = path.join(tmp, "pjobs"); mkdirSync(jd);
-  const pl = PL.createPipeline({ jobsDir: jd, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: () => NOW, onJobChange: (j) => { seen.push(j); upsertJob(idb, j); } });
+  const pl = PL.createPipeline({ jobsDir: jd, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW, onJobChange: (j) => { seen.push(j); upsertJob(idb, j); } });
   const job = await pl.createJob("An ad about marketing. ".repeat(10), "text"); const a = await pl.analyse(job);
   const rows = searchJobs(idb).rows;
   ok("the pipeline reports every saved state to the index: after analysing there is ONE row (the rename moved it), with company, role, verdict and fit, matching the folder on disk", rows.length === 1 && rows[0].company === "Acme Retail" && rows[0].verdict === "apply" && rows[0].fit === 70 && rows[0].status === "analysed" && rows[0].folder === path.basename(a.job.dir) && seen.length >= 2 && searchJobs(idb, { text: "marketing exec" }).total === 1);
   const idb2 = openDb(":memory:"); migrate(idb2, MIGRATIONS); await rebuildIndex(idb2, jd);
   ok("and a rebuild from the folders gives the same row", JSON.stringify(searchJobs(idb2).rows) === JSON.stringify(rows));
-  const pl2 = PL.createPipeline({ jobsDir: jd, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: () => NOW, onJobChange: () => { throw new Error("index exploded"); } });
+  const pl2 = PL.createPipeline({ jobsDir: jd, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW, onJobChange: () => { throw new Error("index exploded"); } });
   const j2 = await pl2.createJob("Another ad. ".repeat(20), "text"); const a2 = await pl2.analyse(j2);
   ok("an error inside the index hook never breaks a job", a2.job.status === "analysed");
   idb.close(); idb2.close();

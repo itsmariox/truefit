@@ -39,7 +39,7 @@ async function rig(o: { script?: Script; plan?: object | null; cap?: number | nu
     openai: { baseUrl: srv.url + "/v1", authBase: srv.url }, base: { tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), tmpRoot: root, env: { PATH: "/usr/bin" }, now } });
   if (o.cap !== undefined) setSettings(db, { "spend.monthlyCapUsd": o.cap }, now());
   const jobsDir = path.join(root, "jobs"); mkdirSync(jobsDir);
-  const pl = PL.createPipeline({ jobsDir, profile: priya, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now });
+  const pl = PL.createPipeline({ jobsDir, profile: priya, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now });
   const analyse = async () => { const j = await pl.createJob("An ad about marketing. ".repeat(10), "text"); try { const r = await pl.analyse(j); return { job: r.job, err: null as any }; } catch (e: any) { return { job: e.job ?? j, err: e }; } };
   const rows = () => db.all<{ role: string; ok: number; error_code: number | null; mode: string; model: string; cost_usd: number }>("SELECT role, ok, error_code, mode, model, cost_usd FROM usage ORDER BY id");
   const record = (over: object = {}) => ({ version: 1, issuer: srv.url, clientId: "oaiapp_x", subject: "sub", idToken: "ID.T.1", accessToken: "ACCESS-1", refreshToken: "REFRESH-1", scopes: [PLAN_SCOPE, "openid"], expiresAt: new Date(clock + 3600_000).toISOString(), savedAt: new Date(clock).toISOString(), ...over });

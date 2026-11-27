@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "identity": {
     "name": "Priya Nair",
     "email": "priya.nair@example.com",
@@ -259,19 +259,12 @@
       "levels": [
         "entry",
         "mid"
-      ],
-      "avoid": [
-        "director",
-        "head of"
       ]
     },
-    "rightToWork": {
-      "statement": "British citizen",
-      "needsSponsorship": false
-    },
-    "avoidRoles": [
-      "door-to-door sales"
+    "workAuthorisedCountries": [
+      "GB"
     ],
+    "sponsorshipEverywhere": false,
     "availability": "Available with one month notice"
   }
 }

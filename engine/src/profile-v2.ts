@@ -2,16 +2,19 @@
 // keeps reading the v1 SHAPE through `toV1View` (trusted -> verified, review -> draft), so the pipeline, the agents, the CV builder, Telegram and the current profile page do not change.
 // Saves from the current page come back through `applyV1Edit`, which keeps everything the v1 view cannot carry (provenance, sources, languages, certifications, projects, the undo log).
 import { PHONE } from "./persona.ts";
-import { validateProfile } from "./profile.ts";
+import { PROFILE_SCHEMA_VERSION, emptyProfile, validateProfile } from "./profile.ts";
 import type { DoNotUse, Extras, Profile, Rules, Status, YearMonth } from "./profile.ts";
 
-export const PROFILE_V2_VERSION = 2;
+// The stored format number. It is 3 since v0.0.2: work authorisation is a list of countries (Preferences), github and website are contact fields, roles can be the person's own
+// venture, and "levels to avoid" and "roles to avoid" are gone. The names "v2" and "Profile2" stay: they mean the provenance model of design/PROFILE-SCHEMA-v2.md. Documents
+// of format 1 and 2 (v0.0.1) are upgraded by profile-upgrade.ts. An app that only knows format 2 refuses format 3 as "too new", so v0.0.1 can never misread this data.
+export const PROFILE_V2_VERSION = 3;
 export type Trust = "trusted" | "review";
 export type Origin = "cv" | "said" | "typed" | "inferred" | "legacy";
 export type Meta = { origin: Origin; trust: Trust; addedAt: string; sourceId?: string; quote?: string; confirmedIn?: "conversation"; acceptedAt?: string; acceptedBy?: "user" };
 export type Bullet2 = { id: string; text: string; tags: string[]; metrics?: string[]; onlyForLenses?: number[]; meta: Meta };
 export type RoleClaim = { sourceId: string; title: string; start: YearMonth | null; end: YearMonth | "present" | null }; // what one source said about the role (the contradiction detector compares them)
-export type Role2 = { id: string; title: string; company: string; location: string; start: YearMonth | null; end: YearMonth | "present" | null; bullets: Bullet2[]; story?: { text: string; meta: Meta }; claims?: RoleClaim[]; meta: Meta };
+export type Role2 = { id: string; title: string; company: string; location: string; start: YearMonth | null; end: YearMonth | "present" | null; bullets: Bullet2[]; story?: { text: string; meta: Meta }; claims?: RoleClaim[]; ownVenture?: boolean; meta: Meta };
 export type Skill2 = { name: string; group?: string; level?: "core" | "working" | "familiar"; meta: Meta };
 export type Education2 = { id: string; text: string; meta: Meta };
 export type Language2 = { id: string; name: string; level: "native" | "fluent" | "professional" | "basic"; meta: Meta };
@@ -20,14 +23,15 @@ export type Project2 = { id: string; name: string; text: string; tags: string[];
 export type Lens2 = { id: number; name: string; headline: string; leadTags: string[]; meta: Meta };
 export type Locked = {
   identity: { name: string; city: string; country: string };
-  contact: { email?: string; phone?: string; linkedin?: string; links: string[] };
-  work: { rightToWork: string; needsSponsorship: boolean; visaNote?: string };
+  contact: { email?: string; phone?: string; linkedin?: string; github?: string; website?: string; links: string[] };
 };
-export type Preferences = Omit<Rules, "rightToWork">;
+export type Preferences = Rules;
+// What an upgrade changed or could not carry over, kept WITH the profile (the change log is cleared on export and capped, so it is not the place). `kept` holds the old values word for word.
+export type MigrationNote = { id: string; at: string; text: string; kept: { rightToWork?: { statement: string; needsSponsorship: boolean; visaNote?: string }; avoidRoles?: string[]; avoidLevels?: string[]; levelsBefore?: string[] } };
 export type Source = { id: string; kind: "cv" | "interview"; label: string; addedAt: string; textHash: string; text?: string };
 export type Change = { at: string; actor: "user" | "import" | "interviewer" | "system"; summary: string; before?: unknown };
 export type Profile2 = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   locked: Locked;
   facts: { roles: Role2[]; skills: Skill2[]; education: Education2[]; languages: Language2[]; certifications: Certification2[]; projects: Project2[] };
   lenses: Lens2[];
@@ -36,6 +40,7 @@ export type Profile2 = {
   sources: Source[];
   review: { dismissed: string[]; unchecked?: ("name" | "email" | "phone" | "linkedin")[] }; // unchecked: locked fields the CV import filled in that the user has not yet confirmed or edited
   log: Change[];
+  migrationNotes?: MigrationNote[];
 };
 
 const NOW0 = "1970-01-01T00:00:00.000Z";
@@ -48,18 +53,15 @@ const drop = <T extends object>(o: T): T => { for (const k of Object.keys(o) as 
 
 // ---------- v1 -> v2 (on read; nothing is written by this function) ----------
 export function migrateV1ToV2(p: Profile, now: string = NOW0): Profile2 {
-  const rt = p.rules?.rightToWork ?? { statement: "", needsSponsorship: false };
-  const { rightToWork: _rt, ...prefs } = p.rules ?? ({} as Rules); void _rt;
   return {
-    schemaVersion: 2,
+    schemaVersion: PROFILE_V2_VERSION,
     locked: {
       identity: { name: p.identity?.name ?? "", city: p.identity?.city ?? "", country: p.identity?.country ?? "" },
-      contact: drop({ email: p.identity?.email || undefined, phone: p.identity?.phone || undefined, linkedin: p.identity?.linkedin || undefined, links: [] as string[] }),
-      work: { rightToWork: rt.statement ?? "", needsSponsorship: !!rt.needsSponsorship },
+      contact: drop({ email: p.identity?.email || undefined, phone: p.identity?.phone || undefined, linkedin: p.identity?.linkedin || undefined, github: p.identity?.github || undefined, website: p.identity?.website || undefined, links: [] as string[] }),
     },
     facts: {
       roles: (p.roles ?? []).map((r) => drop({
-        id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end,
+        id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, ownVenture: r.ownVenture ? true : undefined,
         bullets: (r.bullets ?? []).map((b) => drop({ id: b.id, text: b.text, tags: [...(b.tags ?? [])], onlyForLenses: b.onlyForFocus ? [...b.onlyForFocus] : undefined, meta: legacy(b.status, now) })),
         story: r.story ? { text: r.story.text, meta: legacy(r.story.status, now) } : undefined, meta: legacy(r.status, now),
       })),
@@ -70,7 +72,7 @@ export function migrateV1ToV2(p: Profile, now: string = NOW0): Profile2 {
       projects: (p.extras?.projects ?? []).map((j) => ({ id: j.id, name: j.name, text: j.text, tags: [] as string[], meta: legacy(j.status, now) })),
     },
     lenses: (p.focusTypes ?? []).map((f) => ({ id: f.id, name: f.name, headline: f.headline, leadTags: [...(f.leadTags ?? [])], meta: legacy(f.status, now) })),
-    preferences: clone(prefs) as Preferences,
+    preferences: clone(p.rules) as Preferences,
     guards: clone(p.doNotUse ?? []),
     sources: [], review: { dismissed: [] }, log: [],
   };
@@ -89,10 +91,10 @@ const extrasView = (p: Profile2): { extras?: Extras } => {
 export function toV1View(p: Profile2): Profile {
   const c = p.locked.contact;
   return {
-    schemaVersion: 1,
-    identity: drop({ name: p.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, city: p.locked.identity.city, country: p.locked.identity.country }),
+    schemaVersion: PROFILE_SCHEMA_VERSION,
+    identity: drop({ name: p.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, city: p.locked.identity.city, country: p.locked.identity.country }),
     roles: p.facts.roles.map((r) => drop({
-      id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, status: statusOf(r.meta.trust),
+      id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, status: statusOf(r.meta.trust), ownVenture: r.ownVenture ? true : undefined,
       bullets: r.bullets.map((b) => drop({ id: b.id, text: b.text, tags: [...b.tags], status: statusOf(b.meta.trust), onlyForFocus: b.onlyForLenses ? [...b.onlyForLenses] : undefined })),
       story: r.story ? { text: r.story.text, status: statusOf(r.story.meta.trust) } : undefined,
     })),
@@ -101,7 +103,7 @@ export function toV1View(p: Profile2): Profile {
     ...extrasView(p),
     focusTypes: p.lenses.map((f) => ({ id: f.id, name: f.name, headline: f.headline, leadTags: [...f.leadTags], status: statusOf(f.meta.trust) })),
     doNotUse: clone(p.guards),
-    rules: { ...clone(p.preferences), rightToWork: { statement: p.locked.work.rightToWork, needsSponsorship: p.locked.work.needsSponsorship } },
+    rules: clone(p.preferences),
   };
 }
 
@@ -119,13 +121,12 @@ function metaFor(prev: Meta | undefined, status: Status, changed: boolean, now: 
 const byKey = <T>(xs: T[], key: (x: T) => string) => new Map(xs.map((x) => [key(x), x] as const));
 export function applyV1Edit(prev: Profile2, v1: Profile, now: string): Profile2 {
   const out = clone(prev);
-  const id = v1.identity ?? ({} as Profile["identity"]), rt = v1.rules?.rightToWork ?? { statement: "", needsSponsorship: false };
+  const id = v1.identity ?? ({} as Profile["identity"]);
   out.locked.identity = { name: id.name ?? "", city: id.city ?? "", country: id.country ?? "" };
   // editing a field the import filled in counts as checking it
   if (out.review.unchecked?.length) { const was = prev.locked, now2: Record<string, string | undefined> = { name: out.locked.identity.name, email: id.email || undefined, phone: id.phone || undefined, linkedin: id.linkedin || undefined }, before: Record<string, string | undefined> = { name: was.identity.name, email: was.contact.email, phone: was.contact.phone, linkedin: was.contact.linkedin }; out.review.unchecked = out.review.unchecked.filter((k) => now2[k] === before[k]); if (!out.review.unchecked.length) delete out.review.unchecked; }
-  out.locked.contact = drop({ email: id.email || undefined, phone: id.phone || undefined, linkedin: id.linkedin || undefined, links: prev.locked.contact.links });
-  out.locked.work = drop({ rightToWork: rt.statement ?? "", needsSponsorship: !!rt.needsSponsorship, visaNote: prev.locked.work.visaNote });
-  const { rightToWork: _rt, ...prefs } = v1.rules ?? ({} as Rules); void _rt; out.preferences = clone(prefs) as Preferences;
+  out.locked.contact = drop({ email: id.email || undefined, phone: id.phone || undefined, linkedin: id.linkedin || undefined, github: id.github || undefined, website: id.website || undefined, links: prev.locked.contact.links });
+  out.preferences = clone(v1.rules) as Preferences;
   out.guards = clone(v1.doNotUse ?? []);
   const prevRoles = byKey(prev.facts.roles, (r) => r.id);
   out.facts.roles = (v1.roles ?? []).map((r) => {
@@ -136,7 +137,7 @@ export function applyV1Edit(prev: Profile2, v1: Profile, now: string): Profile2 
       return drop({ id: b.id, text: b.text, tags: [...(b.tags ?? [])], metrics: o?.metrics, onlyForLenses: b.onlyForFocus ? [...b.onlyForFocus] : undefined, meta: metaFor(o?.meta, b.status, textChanged, now) });
     });
     const story = r.story ? { text: r.story.text, meta: metaFor(pr?.story?.meta, r.story.status, !!pr?.story && pr.story.text !== r.story.text, now) } : undefined;
-    return drop({ id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, bullets, story, claims: pr?.claims, meta: metaFor(pr?.meta, r.status, changed, now) });
+    return drop({ id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, ownVenture: r.ownVenture ? true : undefined, bullets, story, claims: pr?.claims, meta: metaFor(pr?.meta, r.status, changed, now) });
   });
   const ps = byKey(prev.facts.skills, (s) => s.name);
   out.facts.skills = (v1.skills ?? []).map((s) => { const o = ps.get(s.name); return drop({ name: s.name, group: s.group, level: o?.level, meta: metaFor(o?.meta, s.status, false, now) }); });
@@ -186,5 +187,5 @@ export function validateProfile2(p: Profile2, o: { requireDates?: boolean } = {}
 }
 
 // ---------- helpers other modules use ----------
-export const emptyProfile2 = (now: string = NOW0): Profile2 => migrateV1ToV2({ schemaVersion: 1, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [], avoid: [] }, rightToWork: { statement: "", needsSponsorship: false }, avoidRoles: [] } }, now);
+export const emptyProfile2 = (now: string = NOW0): Profile2 => migrateV1ToV2(emptyProfile(), now);
 export const isV2 = (x: unknown): x is Profile2 => !!x && typeof x === "object" && (x as { schemaVersion?: number }).schemaVersion === PROFILE_V2_VERSION;

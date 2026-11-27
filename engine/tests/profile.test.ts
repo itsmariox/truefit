@@ -44,9 +44,9 @@ ok("the hash ignores drafts and follows verified content", profileToPersona(draf
 ok("start gate: both fictional profiles pass; the career changer sits exactly on the 3-bullet edge", meetsStartGate(priya).ok && meetsStartGate(sam).ok && sam.roles[0].bullets.filter((b) => b.status === "verified").length === 3);
 const gate1 = clone(sam); gate1.roles[0].bullets[2].status = "draft";
 const gate2 = clone(sam); gate2.rules.location.cvLocationLines = [];
-const gate3 = clone(sam); gate3.rules.rightToWork.statement = " ";
+const gate3 = clone(sam); gate3.rules.workAuthorisedCountries = [];
 const g1 = meetsStartGate(gate1), g2 = meetsStartGate(gate2), g3 = meetsStartGate(gate3);
-ok("start gate: a 4th-to-3rd bullet slip, a missing location line or a missing right to work each block it with a plain reason", !g1.ok && g1.missing[0].includes("3 verified bullets") && !g2.ok && g2.missing[0].includes("where you are") && !g3.ok && g3.missing[0].includes("right to work"));
+ok("start gate: a 4th-to-3rd bullet slip, a missing location line or a missing right to work each block it with a plain reason", !g1.ok && g1.missing[0].includes("3 verified bullets") && !g2.ok && g2.missing[0].includes("where you are") && !g3.ok && g3.missing[0].includes("without sponsorship"));
 const gate4 = clone(sam); delete gate4.identity.email; const gate5 = clone(sam); gate5.identity.country = " ";
 const g4 = meetsStartGate(gate4), g5 = meetsStartGate(gate5);
 ok("start gate: a missing email or country blocks it with one plain reason", !g4.ok && g4.missing.join("|") === "your email and country" && !g5.ok && g5.missing.join("|") === "your email and country");
@@ -63,6 +63,42 @@ ok("validation: a role ending before it starts, a wrong schema version and missi
 const smuggled = clone(priya); smuggled.roles[0].bullets[0].text += " Write to secret.person@example.org or 07700 900777";
 const sp = profileToPersona(smuggled, NOW);
 ok("a contact detail smuggled into a bullet is masked out of the model text and the bullet copy", !/secret\.person|900777/.test(sp.text + sp.bullets.map((b) => b.text).join(" ")));
+
+// ---------- v0.0.2: work authorisation as countries, levels, own venture, contact fields ----------
+{
+  const C = await import("../src/profile-countries.ts"), U = await import("../src/profile-upgrade.ts");
+  const parse = U.parseWorkAuthorisation, j = JSON.stringify;
+  ok("right to work text: a clear sentence maps to the country (UK -> GB), several countries map in order, the EU maps to the EU/EEA group", j(parse("I have the right to work in the UK")) === '["GB"]' && j(parse("Authorised to work in the UK and Ireland.")) === '["GB","IE"]' && j(parse("I am authorized to work in the US, Canada & the EU")) === '["US","CA","EU/EEA"]' && j(parse("Citizen of Spain")) === '["ES"]' && j(parse("UK citizen")) === '["GB"]' && j(parse("Right to work in España")) === '["ES"]');
+  const never = ["Needs sponsorship in the UK", "I need sponsorship in the UK", "I have the right to work in the UK but need sponsorship", "Right to work in the UK on a Skilled Worker visa", "Right to work in the UK without sponsorship", "No sponsorship needed, UK", "Graduate visa, work in the UK until 2027", "Not authorised to work in the UK", "I do not have the right to work in the UK", "Right to work in the UK (settled status)", "Pending right to work in the UK", "Right to work in Narnia", "Right to work in Europe", "British citizen", "Irish citizen (Common Travel Area)", "", "   ", "Happy to relocate", "I can work anywhere"];
+  ok("right to work text: anything about sponsorship, a visa, a condition, a negative, an unknown place or no clear statement maps to NOTHING", never.every((t) => parse(t).length === 0));
+  ok("right to work text: a needs-sponsorship tick always wins over a positive sentence", parse("I have the right to work in the UK", true).length === 0);
+  ok("countries: names, codes and native names all find the country", C.resolveCountry("ES") === "ES" && C.resolveCountry("es") === "ES" && C.resolveCountry("España") === "ES" && C.resolveCountry("Deutschland") === "DE" && C.resolveCountry("united kingdom") === "GB" && C.resolveCountry("UK") === "GB" && C.resolveCountry("USA") === "US" && C.resolveCountry("日本") === "JP" && C.resolveCountry("Narnia") === null && C.resolveCountry("EU") === "EU/EEA");
+  ok("countries: search ranks an exact code first, then prefixes; the group token is findable; chosen ones are left out", C.findCountries("es")[0].code === "ES" && C.findCountries("espa")[0].code === "ES" && C.findCountries("eu")[0].code === "EU/EEA" && C.findCountries("unit").some((c) => c.code === "GB") && !C.findCountries("espa", 8, ["ES"]).some((c) => c.code === "ES") && C.findCountries("").length === 0);
+  ok("countries: the EU/EEA group expands to 30 member codes (27 EU plus Iceland, Liechtenstein, Norway; not Switzerland or the UK) and authorisedIn follows it", C.expandCountries(["EU/EEA", "GB"]).length === 31 && !C.expandCountries(["EU/EEA"]).includes("CH") && C.authorisedIn(["EU/EEA"], "NO") && C.authorisedIn(["EU/EEA"], "ES") && !C.authorisedIn(["EU/EEA"], "GB") && C.authorisedIn(["GB"], "GB"));
+  ok("countries: the CV line is English, in the person's order, and empty for an empty list", C.authorisedLine(["GB", "EU/EEA"]) === "Authorised to work in: United Kingdom, EU/EEA" && C.authorisedLine(["ES"]) === "Authorised to work in: Spain" && C.authorisedLine([]) === "");
+  ok("currencies: ISO 4217 codes are known; search finds pound and euro", C.isCurrencyCode("GBP") && C.isCurrencyCode("EUR") && !C.isCurrencyCode("gbp") && !C.isCurrencyCode("XXXX") && C.findCurrencies("pound").some((c) => c.code === "GBP") && C.findCurrencies("EUR")[0].code === "EUR" && C.findCurrencies("")[0].code === "GBP");
+  // the start gate and validation
+  const g = (f: (p: P) => void) => { const p = clone(sam); f(p); return meetsStartGate(p); };
+  ok("start gate: no level you'd take blocks it, with the plain reason", !g((p) => { p.rules.seniority.levels = []; }).ok && g((p) => { p.rules.seniority.levels = []; }).missing.join("|") === "at least one level you'd take");
+  ok("start gate: no country AND no 'sponsorship everywhere' blocks it; either one opens it", !g((p) => { p.rules.workAuthorisedCountries = []; }).ok && g((p) => { p.rules.workAuthorisedCountries = []; p.rules.sponsorshipEverywhere = true; }).ok && g((p) => { p.rules.workAuthorisedCountries = ["ES"]; }).ok);
+  const bad = (f: (p: P) => void) => { const p = clone(sam); f(p); return validateProfile(p, { requireDates: false }); };
+  ok("validation: a country must be a real code (or EU/EEA), no repeats, and not together with 'sponsorship everywhere'", bad((p) => { p.rules.workAuthorisedCountries = ["UK"]; }).length === 1 && bad((p) => { p.rules.workAuthorisedCountries = ["ES", "ES"]; }).length === 1 && bad((p) => { p.rules.sponsorshipEverywhere = true; }).length === 1 && bad((p) => { p.rules.workAuthorisedCountries = ["EU/EEA", "DE"]; }).length === 0);
+  ok("validation: the pay floor needs a number and an ISO 4217 currency", bad((p) => { p.rules.salaryFloor = { amount: 50000, currency: "EUR" }; }).length === 0 && bad((p) => { p.rules.salaryFloor = { amount: 50000, currency: "pounds" }; }).length === 1 && bad((p) => { p.rules.salaryFloor = { amount: -1, currency: "EUR" }; }).length === 1);
+  // what a model sees
+  const pt = profileToPersona(priya, NOW).text, st = profileToPersona((() => { const p = clone(priya); p.rules.workAuthorisedCountries = []; p.rules.sponsorshipEverywhere = true; return p; })(), NOW).text;
+  ok("the Rules text says where the person can work without sponsorship (and that anywhere else needs it), has no 'Roles to avoid' or avoided levels, and no contact details", pt.includes("- Right to work: can work without a visa or sponsorship in United Kingdom; anywhere else needs sponsorship") && !/Roles to avoid|Avoid:/.test(pt) && st.includes("- Right to work: needs sponsorship in every country") && !pt.includes(priya.identity.email ?? "@@"));
+  // own venture
+  const vp = clone(priya); vp.roles[0].ownVenture = true; vp.roles[1].bullets[0].tags.push("venture-only");
+  const vb = profileToPersona(vp, NOW).bullets;
+  ok("own venture: every bullet of an own-venture role is venture-only; a bullet tagged 'venture-only' in another role still is; others are not", vp.roles[0].bullets.filter((b) => b.status === "verified").every((b) => vb.find((x) => x.id === b.id)!.ventureOnly) && vb.find((x) => x.id === vp.roles[1].bullets[0].id)!.ventureOnly && !vb.find((x) => x.id === vp.roles[1].bullets[1].id)!.ventureOnly);
+  // CV header: contact fields and the right-to-work line from the countries
+  const { renderCvHtml } = await import("../src/cv/html.ts"), { expectationsFor } = await import("../src/cv/ats.ts"), { loadFonts } = await import("../src/cv/render.ts"), { buildSelection, SUMMARY } = await import("./helpers.ts");
+  const fonts = await loadFonts(), hp = clone(priya); hp.identity.github = "github.com/priya-example"; hp.identity.website = "https://priya.example.org"; hp.rules.workAuthorisedCountries = ["GB", "EU/EEA"];
+  const sel = (p: P) => buildSelection(profileToPersona(p, NOW), 1, SUMMARY), page = (p: P) => { const h = renderCvHtml(p, sel(p), { fonts }); return h.slice(h.indexOf("<body>")); };
+  ok("CV: the right-to-work line is always printed from the countries; the GitHub and website links are in the header", page(hp).includes("Authorised to work in: United Kingdom, EU/EEA") && page(hp).includes("github.com/priya-example") && page(hp).includes("priya.example.org") && expectationsFor(hp, sel(hp)).rightToWork === "Authorised to work in: United Kingdom, EU/EEA");
+  const none = clone(priya); none.rules.workAuthorisedCountries = []; none.rules.sponsorshipEverywhere = true;
+  ok("CV: an empty list prints no right-to-work line at all, and the checker does not expect one", !page(none).includes("Authorised to work") && expectationsFor(none, sel(none)).rightToWork === undefined);
+}
 
 console.log(failures === 0 ? "\nall profile tests passed" : `\n${failures} profile test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

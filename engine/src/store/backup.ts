@@ -4,10 +4,10 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Db } from "./db.ts";
-import { validateProfile } from "../profile.ts";
 import { SETTINGS } from "./settings-store.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile } from "./profile-store.ts";
 import { validateProfile2 } from "../profile-v2.ts";
+import { upgradeProfileDoc } from "../profile-upgrade.ts";
 
 export const BACKUP_FORMAT = 1;
 export const KEEP_BACKUPS = 3;        // the newest three regular backups (daily, pre-update, pre-migration) ...
@@ -105,17 +105,19 @@ export async function restoreBackup(db: Db, dir: string, name: string): Promise<
   if (name !== path.basename(name)) return { ok: false, error: "not a backup file" };
   const r = await readBackup(path.join(dir, name));
   if (!r.ok) return { ok: false, error: r.problem };
-  const { payload } = r.backup;
+  const { payload } = r.backup; let profileDoc = payload.profile?.doc ?? "";
   if (payload.profile) {
     if (payload.profile.profile_format > PROFILE_FORMAT_LATEST) return { ok: false, error: "the profile in this backup was written by a newer version of the app: update the app" };
     let p: any; try { p = JSON.parse(payload.profile.doc); } catch { return { ok: false, error: "the profile in this backup cannot be read" }; }
-    const errs = payload.profile.profile_format >= PROFILE_FORMAT_LATEST ? validateProfile2(p, { requireDates: false }) : validateProfile(p, { requireDates: false });
+    try { p = upgradeProfileDoc(p, payload.profile.updated_at).profile; } catch (e) { return { ok: false, error: `the profile in this backup is not valid: ${(e as Error).message}` }; } // a v0.0.1 backup (format 1 or 2) is upgraded as it is put back
+    const errs = validateProfile2(p, { requireDates: false });
     if (errs.length) return { ok: false, error: `the profile in this backup is not valid: ${errs[0]}` };
+    profileDoc = JSON.stringify(p);
   }
   const settings = payload.settings.filter((s) => typeof s.key === "string" && typeof s.value === "string" && typeof s.updated_at === "string" && (SETTINGS as Record<string, unknown>)[s.key] !== undefined);
   db.transaction(() => {
     db.exec("DELETE FROM profile; DELETE FROM settings;");
-    if (payload.profile) db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", payload.profile.doc, payload.profile.profile_format, payload.profile.updated_at);
+    if (payload.profile) db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", profileDoc, PROFILE_FORMAT_LATEST, payload.profile.updated_at);
     for (const s of settings) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", s.key, s.value, s.updated_at);
   });
   return { ok: true, profile: !!payload.profile, settings: settings.length };

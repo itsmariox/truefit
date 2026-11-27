@@ -9,6 +9,8 @@ import type { Db } from "./db.ts";
 import { openDb } from "./db.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS } from "./schema.ts";
+import { upgradeProfileDoc } from "../profile-upgrade.ts";
+import { countryName } from "../profile-countries.ts";
 import { PROFILE_SCHEMA_VERSION, validateProfile, type Profile } from "../profile.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2 } from "./profile-store.ts";
 import { isV2, toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
@@ -32,15 +34,14 @@ type Files = Map<string, Uint8Array>;
 // ---------- a readable copy of the profile ----------
 export function profileToReadable(p: Profile): string {
   const L: string[] = ["# My profile", "", "A readable copy. The app reads profile.json, not this file.", "", "## About me", `- Name: ${p.identity.name}`, `- Based in: ${p.identity.city}, ${p.identity.country}`];
-  if (p.identity.email) L.push(`- Email: ${p.identity.email}`); if (p.identity.phone) L.push(`- Phone: ${p.identity.phone}`); if (p.identity.linkedin) L.push(`- LinkedIn: ${p.identity.linkedin}`);
+  if (p.identity.email) L.push(`- Email: ${p.identity.email}`); if (p.identity.phone) L.push(`- Phone: ${p.identity.phone}`); if (p.identity.linkedin) L.push(`- LinkedIn: ${p.identity.linkedin}`); if (p.identity.github) L.push(`- GitHub: ${p.identity.github}`); if (p.identity.website) L.push(`- Website: ${p.identity.website}`);
   const ym = (x: unknown) => { const v = x as { y?: number; m?: number } | string | undefined; return v && typeof v === "object" ? `${String(v.m).padStart(2, "0")}/${v.y}` : String(v ?? ""); };
   L.push("", "## Roles");
   for (const r of p.roles) { L.push("", `### ${r.title} at ${r.company} (${ym(r.start)} to ${ym(r.end)})`); for (const b of r.bullets) L.push(`- [${b.status}] ${b.text}${b.tags.length ? ` (${b.tags.join(", ")})` : ""}`); }
   L.push("", "## Skills", ...p.skills.map((s) => `- [${s.status}] ${s.name}${s.group ? ` (${s.group})` : ""}`), "", "## Education", ...p.education.map((e) => `- [${e.status}] ${e.text}`));
   L.push("", "## Focus types", ...p.focusTypes.map((f) => `- ${f.name}: ${f.headline} (${f.status})`));
-  L.push("", "## Rules", `- Salary floor: ${p.rules.salaryFloor ? `${p.rules.salaryFloor.amount} ${p.rules.salaryFloor.currency}` : "none"}`, `- Based in: ${p.rules.location.current}; wants: ${p.rules.location.targets.join(", ")}; work modes: ${p.rules.location.workModes.join(", ")}`, `- Right to work: ${p.rules.rightToWork.statement}${p.rules.rightToWork.needsSponsorship ? " (needs sponsorship)" : ""}`);
-  if (p.rules.seniority.levels.length || p.rules.seniority.avoid.length) L.push(`- Seniority: ${p.rules.seniority.levels.join(", ")}${p.rules.seniority.avoid.length ? `; avoid: ${p.rules.seniority.avoid.join(", ")}` : ""}`);
-  if (p.rules.avoidRoles.length) L.push(`- Roles to avoid: ${p.rules.avoidRoles.join("; ")}`);
+  L.push("", "## Rules", `- Salary floor: ${p.rules.salaryFloor ? `${p.rules.salaryFloor.amount} ${p.rules.salaryFloor.currency}` : "none"}`, `- Based in: ${p.rules.location.current}; wants: ${p.rules.location.targets.join(", ")}; work modes: ${p.rules.location.workModes.join(", ")}`, `- Can work without sponsorship in: ${p.rules.sponsorshipEverywhere ? "nowhere (needs sponsorship in every country)" : p.rules.workAuthorisedCountries.map(countryName).join(", ") || "not set"}`);
+  if (p.rules.seniority.levels.length) L.push(`- Levels I'd take: ${p.rules.seniority.levels.join(", ")}`);
   if (p.rules.availability) L.push(`- Availability: ${p.rules.availability}`);
   if (p.doNotUse.length) L.push("", "## Do not use", ...p.doNotUse.map((d) => `- (${d.kind}) ${d.text}${d.note ? ` - ${d.note}` : ""}`));
   return L.join("\n") + "\n";
@@ -130,10 +131,11 @@ export async function readExport(zipFile: string, limits = LIMITS): Promise<Read
   for (const p of files.keys()) if (p !== "cvapp-export.json" && !listed.has(p)) problems.push(`a file that the manifest does not list: ${p.slice(0, 60)}`);
   for (const [p, f] of listed) { const b = files.get(p); if (!b) problems.push(`a listed file is missing: ${p.slice(0, 60)}`); else if (b.length !== f.size || sha(b) !== f.sha256) problems.push(`a file was changed or damaged: ${p.slice(0, 60)}`); }
   if (problems.length) return { ok: false, problems: problems.slice(0, 8) };
-  let profile: Profile | Profile2 | null = null;
+  let profile: Profile2 | null = null;
   if (files.has("profile.json")) {
-    try { profile = JSON.parse(strFromU8(files.get("profile.json")!)); } catch { return { ok: false, problems: ["profile.json cannot be read"] }; }
-    const errs = isV2(profile) ? validateProfile2(profile, { requireDates: false }) : validateProfile(profile as Profile, { requireDates: false });
+    let raw: unknown; try { raw = JSON.parse(strFromU8(files.get("profile.json")!)); } catch { return { ok: false, problems: ["profile.json cannot be read"] }; }
+    try { profile = upgradeProfileDoc(raw, m.createdAt).profile; } catch (e) { return { ok: false, problems: [`the profile in the export is not valid: ${(e as Error).message}`] }; } // an export from v0.0.1 (format 1 or 2) is upgraded here
+    const errs = validateProfile2(profile, { requireDates: false });
     if (errs.length) return { ok: false, problems: [`the profile in the export is not valid: ${errs[0]}`] };
   }
   let settings: Record<string, unknown> = {};
@@ -182,7 +184,7 @@ export async function importExport(o: { zipFile: string; db: Db; jobsDir: string
     o.afterSwap?.();
     o.db.transaction(() => {
       o.db.exec("DELETE FROM profile; DELETE FROM settings WHERE key NOT LIKE 'telegram.%' AND key NOT LIKE 'claude.%' AND key NOT LIKE 'ai.%' AND key NOT LIKE 'openai.%';");
-      if (r.profile) o.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", JSON.stringify(r.profile), isV2(r.profile) ? PROFILE_FORMAT_LATEST : PROFILE_SCHEMA_VERSION, o.now.toISOString());
+      if (r.profile) o.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", JSON.stringify(r.profile), PROFILE_FORMAT_LATEST, o.now.toISOString());
       for (const [k, v] of settings) o.db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", k, JSON.stringify(v), o.now.toISOString());
     });
   } catch (e) { // put the old jobs back: the database transaction already rolled back

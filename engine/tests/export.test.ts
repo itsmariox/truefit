@@ -21,6 +21,7 @@ const canon = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof 
 let failures = 0;
 const ok = (n: string, c: boolean) => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n); };
 const priya: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "profile-priya.json"), "utf8"));
+const old1: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8")); // v0.0.1 profile (format 1)
 const NOW = new Date("2026-11-17T12:00:00Z");
 const roots: string[] = [];
 const fresh = () => { const d = mkdtempSync(path.join(os.tmpdir(), "cvapp-x-")); roots.push(d); return d; };
@@ -184,17 +185,25 @@ ok("importing into an empty app needs no confirmation and makes no backup (there
   ok("v2 export: the v2 profile can be saved", P.saveProfileV2(A.db, p2, NOW).ok);
   const z = outZip(A, "v2.zip"), r = await X.exportAll(A.db, A.jobsDir, z, { now: NOW }), files = r.ok ? unzipSync(new Uint8Array(readFileSync(z))) : {};
   const pj = files["profile.json"] ? strFromU8(files["profile.json"]) : "";
-  ok("v2 export: profile.json is schema v2 with its provenance and source list, but NO stored CV text and NO change log", /"schemaVersion": 2/.test(pj) && pj.includes('"sourceId": "s1"') && !pj.includes("MASKED-CV-TEXT-CANARY") && !pj.includes("UNDO-LOG-CANARY") && pj.includes('"textHash": "h1"'));
+  ok("v2 export: profile.json is the current schema with its provenance and source list, but NO stored CV text and NO change log", /"schemaVersion": 3/.test(pj) && pj.includes('"sourceId": "s1"') && !pj.includes("MASKED-CV-TEXT-CANARY") && !pj.includes("UNDO-LOG-CANARY") && pj.includes('"textHash": "h1"'));
   const B = await makeApp(false), imp2 = await X.importExport({ zipFile: z, db: B.db, jobsDir: B.jobsDir, backupsDir: B.backupsDir, now: NOW, confirmReplace: true });
   const back = P.loadProfileV2(B.db);
-  ok("v2 export: it restores into a fresh app as a v2 profile (storedFormat 2) with the same provenance, and the old app's profile view is identical to the original", imp2.ok && back.status === "ok" && back.storedFormat === 2 && back.profile.facts.roles[0].bullets[0].meta.sourceId === "s1" && JSON.stringify(Object.entries(loadProfile(B.db).status === "ok" ? 1 : 0)) !== "" && loadProfile(B.db).status === "ok");
+  ok("v2 export: it restores into a fresh app as a v2 profile (storedFormat 3) with the same provenance, and the old app's profile view is identical to the original", imp2.ok && back.status === "ok" && back.storedFormat === 3 && back.profile.facts.roles[0].bullets[0].meta.sourceId === "s1" && JSON.stringify(Object.entries(loadProfile(B.db).status === "ok" ? 1 : 0)) !== "" && loadProfile(B.db).status === "ok");
   // an export made by the v1 app: profile.json is a v1 document
-  const v1Files = new Map<string, Uint8Array>([["profile.json", strToU8(JSON.stringify(priya, null, 2))], ["settings.json", strToU8("{}")], ["history.csv", strToU8("")]]);
+  const v1Files = new Map<string, Uint8Array>([["profile.json", strToU8(JSON.stringify(old1, null, 2))], ["settings.json", strToU8("{}")], ["history.csv", strToU8("")]]);
   const { MIGRATIONS: MG } = await import("../src/store/schema.ts");
   const man = { exportFormat: 1, createdAt: NOW.toISOString(), dbFormat: MG.length, jobs: 0, files: [...v1Files].map(([pth, b]) => ({ path: pth, size: b.length, sha256: hash(b) })) };
   const zv1 = path.join(A.root, "v1.zip"); writeFileSync(zv1, zipSync({ "cvapp-export.json": strToU8(JSON.stringify(man)), ...Object.fromEntries(v1Files) }));
   const C = await makeApp(false), imp1 = await X.importExport({ zipFile: zv1, db: C.db, jobsDir: C.jobsDir, backupsDir: C.backupsDir, now: NOW, confirmReplace: true }), l1 = P.loadProfileV2(C.db);
-  ok("v1 export: an export made by the older app (a v1 profile.json) still restores; it is stored as v1, read as v2 (legacy provenance) and unchanged for every reader", imp1.ok && l1.status === "ok" && l1.storedFormat === 1 && l1.profile.facts.roles[0].bullets[0].meta.origin === "legacy" && JSON.stringify(loadProfile(C.db).status === "ok" ? Object.keys((loadProfile(C.db) as any).profile).sort() : []) === JSON.stringify(Object.keys(priya).sort()));
+  ok("v1 export: an export made by the older app (a v1 profile.json) still restores; it is upgraded as it is imported (stored as format 3, legacy provenance, countries from the clear right-to-work sentence)", imp1.ok && l1.status === "ok" && l1.storedFormat === 3 && l1.profile.facts.roles[0].bullets[0].meta.origin === "legacy" && JSON.stringify(l1.profile.preferences.workAuthorisedCountries) === '["GB"]');
+}
+{ // the real v0.0.1 export zip (made by the old code): it imports, the profile is upgraded, the job keeps its old snapshot file untouched, the removed setting is dropped without an error
+  const fx = path.join(dir, "fixtures", "v0.0.1", "export-v0.0.1.zip"), P = await import("../src/store/profile-store.ts");
+  const E = await makeApp(false), ins = await X.inspectExport(fx), imp = await X.importExport({ zipFile: fx, db: E.db, jobsDir: E.jobsDir, backupsDir: E.backupsDir, now: NOW, confirmReplace: true });
+  const lp = P.loadProfileV2(E.db), st = getSettings(E.db), snapFile = path.join(E.jobsDir, readdirSync(E.jobsDir).filter((n) => !n.startsWith("."))[0] ?? "none", "profile-snapshot.json");
+  ok("v0.0.1 export (real zip): it is read and imports", ins.ok && imp.ok && imp.jobs === 1 && imp.profile);
+  ok("v0.0.1 export (real zip): the profile is stored as format 3 with provenance kept and the notes about what changed", lp.status === "ok" && lp.storedFormat === 3 && JSON.stringify(lp.profile.preferences.workAuthorisedCountries) === '["GB"]' && lp.profile.facts.roles[0].bullets[0].meta.origin === "cv" && lp.profile.facts.roles[0].bullets[0].meta.sourceId === "s1" && (lp.profile.migrationNotes ?? []).some((n) => n.id === "roles-to-avoid"));
+  ok("v0.0.1 export (real zip): the old settings come over, the removed showRightToWork is dropped without an error, and the job's old snapshot file is untouched", st.settings.tone === "neutral" && !("showRightToWork" in st.settings) && st.repaired.length === 0 && existsSync(snapFile) && JSON.parse(readFileSync(snapFile, "utf8")).schemaVersion === 1);
 }
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall export tests passed" : `\n${failures} export test(s) FAILED`);

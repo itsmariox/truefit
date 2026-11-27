@@ -55,7 +55,7 @@ function fake(profile: Prof, s: Scn) {
 }
 let n = 0;
 function rig(profile: Prof, s: Scn, over: Partial<import("../src/pipeline.ts").PipelineConfig> = {}, jobsDir = path.join(root, `jobs-${++n}`)) {
-  const pl = PL.createPipeline({ jobsDir, profile, runnerFor: (p) => fake(p, s), renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot", ...over }, now: () => NOW });
+  const pl = PL.createPipeline({ jobsDir, profile, runnerFor: (p) => fake(p, s), renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot", ...over }, now: () => NOW });
   return { pl, s, jobsDir };
 }
 const AD = "A job ad with enough text. ".repeat(20);
@@ -202,7 +202,7 @@ const ctxP = profileToPersona(priya, NOW);
 {
   const s: Scn = { calls: [] }, r = rig(priya, s), j = await r.pl.createJob(AD, "text");
   const real = fake(priya, s); let bad = true;
-  const flaky = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, runnerFor: () => (async (d: string, role: string, mode?: string) => { const out = await real(d, role, mode); if (role === "analyst" && bad) writeFileSync(path.join(d, "analysis.json"), "{not json"); return out; }) as never, renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, now: () => NOW });
+  const flaky = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, runnerFor: () => (async (d: string, role: string, mode?: string) => { const out = await real(d, role, mode); if (role === "analyst" && bad) writeFileSync(path.join(d, "analysis.json"), "{not json"); return out; }) as never, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW });
   let e: any = null; try { await flaky.analyse(j); } catch (x) { e = x; }
   const saved = JSON.parse(readFileSync(path.join(j.dir, "status.json"), "utf8"));
   ok("stuck jobs: an unreadable analysis (a plain exception) marks the job FAILED with a note, not 'analysing', and discards the kept steps", e instanceof Error && saved.status === "failed" && /JSON|position|token/i.test(saved.note) && !existsSync(path.join(j.dir, "progress.json")));
@@ -228,7 +228,7 @@ const ctxP = profileToPersona(priya, NOW);
   const s: Scn = { calls: [] }, r = rig(priya, s), aj = await analysed(r);
   const changed = clone(priya); changed.roles[0].company = "ChangedCo Ltd"; changed.roles[0].bullets[0].text = "Changed bullet text that is different 5551.";
   const seenProfiles: string[] = [];
-  const mk = (profile: Prof, cfg: object = {}) => PL.createPipeline({ jobsDir: r.jobsDir, profile, runnerFor: (p) => { seenProfiles.push(p.roles[0].company); return fake(p, s); }, renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot", ...cfg } as never, now: () => NOW });
+  const mk = (profile: Prof, cfg: object = {}) => PL.createPipeline({ jobsDir: r.jobsDir, profile, runnerFor: (p) => { seenProfiles.push(p.roles[0].company); return fake(p, s); }, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot", ...cfg } as never, now: () => NOW });
   const p1 = mk(changed); s.calls.length = 0;
   const bb = await p1.build((await p1.listJobs())[0]);
   ok("snapshot: a job keeps using the profile as it was when it started, even if the profile was edited afterwards (the default)", seenProfiles.every((c) => c === "Northfield Retail") && bb.status === "built" && !readFileSync(path.join(bb.job.dir, "cv-text.txt"), "utf8").includes("ChangedCo"));
@@ -239,6 +239,18 @@ const ctxP = profileToPersona(priya, NOW);
   const p3 = mk(changed), bd = await p3.build((await p3.listJobs())[0], { restart: true });
   const snap = JSON.parse(readFileSync(path.join(bd.job.dir, "profile-snapshot.json"), "utf8"));
   ok("snapshot: refreshProfile (the user updated their profile and presses Retry) gives THIS job the new profile and starts the build over", (await p3.build(bd.job, { refreshProfile: true })).status === "built" && JSON.parse(readFileSync(path.join(bd.job.dir, "profile-snapshot.json"), "utf8")).roles[0].company === "ChangedCo Ltd" && snap.roles[0].company === "ChangedCo Ltd" ? true : seenProfiles.includes("ChangedCo Ltd"));
+}
+
+// ---------- a job started by v0.0.1 (its profile snapshot is in the old format) ----------
+{
+  const old1: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8"));
+  const s: Scn = { calls: [] }, r = rig(priya, s), aj = await analysed(r), snapFile = path.join(aj.dir, "profile-snapshot.json");
+  writeFileSync(snapFile, JSON.stringify(old1, null, 2)); // what v0.0.1 left in the job folder
+  const seen: Prof[] = [], after = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, runnerFor: (p) => { seen.push(p); return fake(p, s); }, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW });
+  const job = (await after.listJobs())[0]; s.calls.length = 0;
+  const b = await after.build(job);
+  ok("old job: resuming a job whose profile snapshot was written by v0.0.1 works (the build runs on the upgraded profile)", b.status === "built" && seen.length > 0 && seen.every((p) => p.schemaVersion === 3 && JSON.stringify(p.rules.workAuthorisedCountries) === '["GB"]' && JSON.stringify(p.rules.seniority.levels) === '["mid","staff"]' && p.roles.find((x) => x.id === "r3")?.ownVenture === true && !("rightToWork" in p.rules)));
+  ok("old job: it used the job's own old profile (not today's), and the old snapshot file is left exactly as v0.0.1 wrote it", seen.every((p) => p.roles[0].company === "Northwind Traders") && JSON.parse(readFileSync(snapFile, "utf8")).schemaVersion === 1 && "rightToWork" in JSON.parse(readFileSync(snapFile, "utf8")).rules);
 }
 
 // ---------- the Writer changes focus; the layout choice ----------
@@ -273,7 +285,7 @@ const ctxP = profileToPersona(priya, NOW);
   const h = await r2.pl.analyse(await r2.pl.createJob(AD, "text"));
   ok("hostile analyst output: company and role names cannot escape the jobs folder; fit is clamped", path.dirname(h.job.dir) === r2.jobsDir && /^[a-z0-9-]+$/.test(path.basename(h.job.dir)) && h.job.fit === 100);
   const badRun = (jobDir: string, role: string) => { if (role === "analyst") writeFileSync(path.join(jobDir, "analysis.json"), "{not json"); return Promise.resolve({ code: 0, log: "" }); };
-  const r3 = PL.createPipeline({ jobsDir: path.join(root, "jobs-bad"), profile: priya, runnerFor: () => badRun as never, renderer, fonts, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" } });
+  const r3 = PL.createPipeline({ jobsDir: path.join(root, "jobs-bad"), profile: priya, runnerFor: () => badRun as never, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" } });
   ok("broken analyst: invalid JSON is reported as a clear error, not a crash", await throws(async () => r3.analyse(await r3.createJob(AD, "text")), /JSON|position|token/i));
 }
 

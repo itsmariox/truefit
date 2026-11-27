@@ -18,7 +18,7 @@ export type PatchOp =
   | { op: "addLanguage"; name: string; level: "native" | "fluent" | "professional" | "basic" }
   | { op: "addCertification"; name: string; issuer?: string; year?: number }
   | { op: "addProject"; name: string; text: string }
-  | { op: "setLocked"; field: "name" | "city" | "country" | "email" | "phone" | "linkedin" | "rightToWork"; value: string };
+  | { op: "setLocked"; field: "name" | "city" | "country" | "email" | "phone" | "linkedin" | "github" | "website"; value: string };
 export type Confirmation = { quote: string; at: string }; // the user's own words, captured by the app, never by the model
 export type PatchResult = { ok: true; profile: Profile2; undo: PatchOp[]; touched: string[] } | { ok: false; reason: "locked" | "not_found" | "invalid" | "too_long" | "duplicate"; detail: string };
 
@@ -40,8 +40,7 @@ export function applyPatch(prev: Profile2, ops: PatchOp[], actor: Actor, o: { no
     if (op.op === "setLocked") { // hard facts: only the user, ever
       if (actor !== "user") return { ok: false, reason: "locked", detail: `${op.field} is a hard fact: only you can change it` };
       const L = p.locked, v = String(op.value ?? "").slice(0, 200);
-      if (op.field === "rightToWork") { undo.push({ op: "setLocked", field: op.field, value: L.work.rightToWork }); L.work.rightToWork = v; }
-      else if (op.field === "name" || op.field === "city" || op.field === "country") { undo.push({ op: "setLocked", field: op.field, value: L.identity[op.field] }); L.identity[op.field] = v; }
+      if (op.field === "name" || op.field === "city" || op.field === "country") { undo.push({ op: "setLocked", field: op.field, value: L.identity[op.field] }); L.identity[op.field] = v; }
       else { undo.push({ op: "setLocked", field: op.field, value: L.contact[op.field] ?? "" }); if (v) L.contact[op.field] = v; else delete L.contact[op.field]; }
       touched.push(op.field); continue;
     }

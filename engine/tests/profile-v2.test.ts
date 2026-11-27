@@ -15,7 +15,7 @@ const T0 = "2026-01-01T00:00:00.000Z", T1 = "2026-02-02T00:00:00.000Z";
 // a v2 profile that uses everything v2 can hold and the v1 view cannot
 function rich(): Profile2 {
   const p = migrateV1ToV2(priya, T0);
-  p.locked.contact.links = ["https://example.org/portfolio"]; p.locked.work.visaNote = "citizen";
+  p.locked.contact.links = ["https://example.org/portfolio"]; p.migrationNotes = [{ id: "n1", at: T0, text: "note", kept: {} }]; p.locked.contact.github = "github.com/sam";
   p.facts.roles[0].bullets[0].meta = { origin: "cv", trust: "trusted", addedAt: T0, sourceId: "s1", quote: "Grew the list by 40%" };
   p.facts.roles[0].bullets[0].metrics = ["40%"]; p.facts.roles[0].bullets[1].meta = { origin: "inferred", trust: "review", addedAt: T0 };
   p.facts.skills[0].level = "core"; p.facts.skills[0].meta = { origin: "said", trust: "trusted", addedAt: T0, confirmedIn: "conversation", quote: "I do email every day" };
@@ -30,7 +30,7 @@ function rich(): Profile2 {
 {
   const p = rich(), v1 = toV1View(p), back = applyV1Edit(p, v1, T1);
   ok("round trip: the v1 view applied back UNCHANGED gives exactly the stored v2 profile (meta, sources, languages, certifications, projects, dismissals, the log, visa note, links, metrics)", deq(back, p));
-  ok("round trip: the v1 view passes the v1 validator and says schemaVersion 1 (nothing downstream sees v2)", v1.schemaVersion === 1 && validateProfile(v1, { requireDates: false }).length === 0);
+  ok("round trip: the v1 view passes the v1 validator and says the current schemaVersion (nothing downstream sees v2)", v1.schemaVersion === 3 && validateProfile(v1, { requireDates: false }).length === 0);
   ok("round trip: the profile of the fixture survives migration -> view unchanged (what the engine reads today is exactly what it reads after migration)", deq(toV1View(migrateV1ToV2(priya, T0)), priya));
 }
 // 2. what an edit does
@@ -54,9 +54,9 @@ function rich(): Profile2 {
 }
 // 4. locked fields travel through the old page
 {
-  const p = rich(), v1 = toV1View(p); v1.identity.city = "Leeds"; v1.identity.email = "x@example.org"; v1.rules.rightToWork.statement = "Needs a visa"; v1.rules.rightToWork.needsSponsorship = true; v1.rules.salaryFloor = { amount: 30000, currency: "GBP" };
+  const p = rich(), v1 = toV1View(p); v1.identity.city = "Leeds"; v1.identity.email = "x@example.org"; v1.rules.workAuthorisedCountries = ["ES"]; v1.rules.salaryFloor = { amount: 30000, currency: "GBP" };
   const q = applyV1Edit(p, v1, T1);
-  ok("locked: city, contact and right to work edited on the old page reach the locked block; the visa note and the links are kept; preferences follow", q.locked.identity.city === "Leeds" && q.locked.contact.email === "x@example.org" && q.locked.work.rightToWork === "Needs a visa" && q.locked.work.needsSponsorship && q.locked.work.visaNote === "citizen" && deq(q.locked.contact.links, p.locked.contact.links) && q.preferences.salaryFloor?.amount === 30000);
+  ok("locked: city, contact and right to work edited on the old page reach the locked block; the visa note and the links are kept; preferences follow", q.locked.identity.city === "Leeds" && q.locked.contact.email === "x@example.org" && deq(q.preferences.workAuthorisedCountries, ["ES"]) && q.migrationNotes?.[0]?.id === "n1" && q.locked.contact.github === "github.com/sam" && deq(q.locked.contact.links, p.locked.contact.links) && q.preferences.salaryFloor?.amount === 30000);
 }
 // 5. a profile shaped like a real imported one: undated roles, many drafts, skills without a group
 {

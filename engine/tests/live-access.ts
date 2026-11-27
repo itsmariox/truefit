@@ -25,7 +25,7 @@ async function scenario(name: string, o: { mode: "subscription" | "apiKey"; key?
   const rt = createAccessRuntime({ db, secrets, statusRunner: spawnRunner(bin!), query: query as never, base: { tone: "friendly", config: cfg, skillsDir: path.join(root, "skills"), tmpRoot: tmp, env: process.env, configDir: o.configDir } });
   if (o.mode === "subscription") rt.access.acceptNotice();
   const jobsDir = path.join(tmp, name, "jobs"); mkdirSync(jobsDir, { recursive: true });
-  const pl = PL.createPipeline({ jobsDir, profile, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" } });
+  const pl = PL.createPipeline({ jobsDir, profile, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" } });
   const job = await pl.createJob("Marketing Executive at Brightwell Home (a fictional company). Weekly email campaigns, social posts, Google Analytics reporting. ".repeat(4), "text");
   let err: any = null; try { await pl.analyse(job); } catch (e) { err = e; }
   const state = await rt.access.state(), rows = db.all<{ role: string; mode: string; ok: number; error_code: number | null; cost_usd: number }>("SELECT role, mode, ok, error_code, cost_usd FROM usage");

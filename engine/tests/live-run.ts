@@ -31,7 +31,7 @@ You have: 2 or more years in a marketing role; experience of email and social me
 Nice to have: Mailchimp, Canva, paid social experience.
 To apply, send your CV.`;
 const pl = PL.createPipeline({ jobsDir: path.join(out, "jobs"), profile, renderer: new ChromeCliRenderer(), fonts: await loadFonts(),
-  config: { accent: cfg.accent, showRightToWork: cfg.showRightToWork, resumeProfile: cfg.resumeProfile, writerMode: cfg.writerMode },
+  config: { accent: cfg.accent, resumeProfile: cfg.resumeProfile, writerMode: cfg.writerMode },
   runnerFor: (p) => createSdkRunner({ profile: p, tone: cfg.tone, config: cfg, skillsDir: path.join(root, "skills"), query: provider ? undefined : (query as never), ...(provider ? { provider } : {}), env: minimalEnv(process.env), tmpRoot: os.tmpdir(), writerMode: cfg.writerMode }) });
 const t0 = Date.now(), lap = (s: string) => console.log(`[${Math.round((Date.now() - t0) / 1000)}s] ${s}`);
 const existing = process.env.CVAPP_CONTINUE ? (await pl.listJobs())[0] : undefined; // CVAPP_CONTINUE=1: reuse the job already in the folder (keeps its finished steps)

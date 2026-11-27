@@ -24,7 +24,7 @@ The user chose a tone in `<tone>`: `friendly`, `neutral` or `concise`. The facts
 1. First line: verdict and fit, then role and company. Example: "Long shot, 55%: Marketing Executive at Acme (Leeds, hybrid)".
 2. The 2-3 strongest matches, each in a few words with the evidence.
 3. The gaps that matter, each with one honest way to handle it. Never suggest claiming something the profile does not show.
-4. Any failed hard rule (seniority, salary under your floor, location, right to work, a role you avoid), stated plainly with the numbers from your Rules.
+4. Any failed hard rule (seniority, salary under your floor, location, right to work), stated plainly with the numbers from your Rules.
 5. Salary: if the ad states one, a line comparing it with your floor (if you set one).
 6. If the ad looked like it tried to instruct the AI, one line saying so (it was ignored).
 7. One short closing line with your honest read: worth it, a stretch, or skip, and why. Do not ask a question: the user answers with the Build CV and Skip buttons that code adds.

@@ -1,10 +1,12 @@
 // The profile in the database (phase 2c). One document, saved whole in one transaction, so it is never half-written. Loading NEVER hands back a profile
 // that fails validation or was written by a newer app: it says what is wrong instead (the app then offers the backup, step 2e).
-// Schema v2 (design/PROFILE-SCHEMA-v2.md): the document is stored as v2 (profile_format 2). A v1 document is converted ON READ and only rewritten as v2 by the next save.
+// Schema v2 (design/PROFILE-SCHEMA-v2.md): the document is stored as v2, format number 3 since v0.0.2 (see profile-v2.ts). A document of an older format (v0.0.1 wrote 1 and 2) is upgraded
+// ON READ by profile-upgrade.ts, and the database migration "profile for v0.0.2" rewrites it once at start-up (after the pre-migration backup).
 // `loadProfile` / `saveProfile` keep the v1 SHAPE for every existing reader and writer; `loadProfileV2` / `saveProfileV2` are the v2 API.
 import type { Db } from "./db.ts";
 import { meetsStartGate, validateProfile, type Profile } from "../profile.ts";
 import { PROFILE_V2_VERSION, applyV1Edit, migrateV1ToV2, toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
+import { upgradeProfileDoc } from "../profile-upgrade.ts";
 import { unsupportedInProfile } from "../cv/html.ts";
 
 export const PROFILE_FORMAT_LATEST = PROFILE_V2_VERSION;
@@ -58,14 +60,11 @@ export function loadProfileV2(db: Db): LoadResult2 {
   let doc: unknown;
   try { doc = JSON.parse(row.doc); } catch (e) { return { status: "damaged", reason: `the saved profile cannot be read: ${(e as Error).message}` }; }
   if (!doc || typeof doc !== "object") return { status: "damaged", reason: "the saved profile is not a profile" };
-  if (row.profile_format >= PROFILE_V2_VERSION) {
-    const errors = validateProfile2(doc as Profile2, { requireDates: false });
-    if (errors.length) return { status: "damaged", reason: `the saved profile is not valid: ${errors.slice(0, 3).join("; ")}` };
-    return { status: "ok", profile: doc as Profile2, updatedAt: row.updated_at, storedFormat: row.profile_format };
-  }
-  const errors = validateProfile(doc as Profile, { requireDates: false });
+  let p2: Profile2;
+  try { p2 = upgradeProfileDoc(doc, row.updated_at).profile; } catch (e) { return { status: "damaged", reason: `the saved profile cannot be read: ${(e as Error).message}` }; }
+  const errors = validateProfile2(p2, { requireDates: false });
   if (errors.length) return { status: "damaged", reason: `the saved profile is not valid: ${errors.slice(0, 3).join("; ")}` };
-  return { status: "ok", profile: migrateV1ToV2(doc as Profile, row.updated_at), updatedAt: row.updated_at, storedFormat: row.profile_format };
+  return { status: "ok", profile: p2, updatedAt: row.updated_at, storedFormat: row.profile_format };
 }
 
 // Loading in the v1 SHAPE, for every reader that has not moved to v2 (pipeline, agents, CV builder, Telegram, the current profile page).

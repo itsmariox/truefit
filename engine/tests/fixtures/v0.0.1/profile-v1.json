@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "identity": {
+    "name": "Jordan Testwright",
+    "email": "jordan.testwright@example.com",
+    "phone": "+44 7700 900123",
+    "linkedin": "linkedin.com/in/jordan-testwright",
+    "city": "Leeds",
+    "country": "United Kingdom"
+  },
+  "roles": [
+    {
+      "id": "r1",
+      "title": "Product Marketing Manager",
+      "company": "Northwind Traders",
+      "location": "Leeds, UK",
+      "start": {
+        "y": 2021,
+        "m": 3
+      },
+      "end": "present",
+      "status": "verified",
+      "bullets": [
+        {
+          "id": "b1",
+          "text": "Launched 4 products across 3 markets, lifting sign-ups by 38%.",
+          "tags": [],
+          "status": "verified"
+        },
+        {
+          "id": "b2",
+          "text": "Ran a team of 5 and cut campaign turnaround from 10 days to 6.",
+          "tags": [],
+          "status": "verified"
+        },
+        {
+          "id": "b3",
+          "text": "Built a pricing test that added £120,000 of yearly revenue.",
+          "tags": [],
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "id": "r2",
+      "title": "Marketing Lead",
+      "company": "Acme Studio",
+      "location": "Manchester, UK",
+      "start": {
+        "y": 2018,
+        "m": 1
+      },
+      "end": {
+        "y": 2021,
+        "m": 2
+      },
+      "status": "verified",
+      "bullets": [
+        {
+          "id": "b4",
+          "text": "Grew the newsletter from 2,000 to 15,000 readers in 18 months.",
+          "tags": [],
+          "status": "verified"
+        },
+        {
+          "id": "b5",
+          "text": "Ran a side shop selling 600 prints in the first year.",
+          "tags": [
+            "venture-only",
+            "ecommerce"
+          ],
+          "status": "verified"
+        },
+        {
+          "id": "b6",
+          "text": "Managed a yearly budget of £80,000 with no overspend.",
+          "tags": [],
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "id": "r3",
+      "title": "Founder",
+      "company": "Brightside Ventures",
+      "location": "Leeds, UK",
+      "start": {
+        "y": 2016,
+        "m": 6
+      },
+      "end": {
+        "y": 2017,
+        "m": 12
+      },
+      "status": "verified",
+      "bullets": [
+        {
+          "id": "b7",
+          "text": "Founded a small studio and signed 12 clients in the first year.",
+          "tags": [
+            "venture-only"
+          ],
+          "status": "verified"
+        },
+        {
+          "id": "b8",
+          "text": "Hired and managed 2 freelancers on fixed-price projects.",
+          "tags": [
+            "venture-only",
+            "people"
+          ],
+          "status": "verified"
+        }
+      ]
+    },
+    {
+      "id": "r4",
+      "title": "Marketing Assistant",
+      "company": "Old Mill Press",
+      "location": "Leeds, UK",
+      "start": {
+        "y": 2014,
+        "m": 9
+      },
+      "end": {
+        "y": 2016,
+        "m": 5
+      },
+      "status": "draft",
+      "bullets": [
+        {
+          "id": "b9",
+          "text": "Wrote 40 product descriptions a week.",
+          "tags": [
+            "writing"
+          ],
+          "status": "draft"
+        }
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "name": "Campaign planning",
+      "status": "verified",
+      "group": "Marketing"
+    },
+    {
+      "name": "Pricing",
+      "status": "verified"
+    },
+    {
+      "name": "SQL",
+      "status": "draft"
+    }
+  ],
+  "education": [
+    {
+      "id": "e1",
+      "text": "BA Business, University of Leeds, 2014",
+      "status": "verified"
+    }
+  ],
+  "extras": {
+    "languages": [
+      {
+        "id": "l1",
+        "name": "English",
+        "level": "native",
+        "status": "verified"
+      },
+      {
+        "id": "l2",
+        "name": "Spanish",
+        "level": "professional",
+        "status": "verified"
+      }
+    ],
+    "certifications": [
+      {
+        "id": "c1",
+        "name": "Google Analytics",
+        "issuer": "Google",
+        "year": 2020,
+        "status": "verified"
+      }
+    ],
+    "projects": [
+      {
+        "id": "p1",
+        "name": "Pricing notes",
+        "text": "A public set of notes on testing prices.",
+        "status": "verified"
+      }
+    ]
+  },
+  "focusTypes": [
+    {
+      "id": 1,
+      "name": "Growth",
+      "headline": "Growth marketer who tests prices",
+      "leadTags": [
+        "pricing",
+        "growth"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": 2,
+      "name": "Brand",
+      "headline": "Brand lead for small teams",
+      "leadTags": [
+        "brand"
+      ],
+      "status": "verified"
+    }
+  ],
+  "doNotUse": [
+    {
+      "id": "d1",
+      "kind": "phrase",
+      "text": "rockstar",
+      "note": "never say"
+    },
+    {
+      "id": "d2",
+      "kind": "gap",
+      "text": "No paid-social budget experience",
+      "note": ""
+    }
+  ],
+  "rules": {
+    "salaryFloor": {
+      "amount": 45000,
+      "currency": "GBP"
+    },
+    "location": {
+      "current": "Leeds",
+      "targets": [
+        "Manchester",
+        "remote UK"
+      ],
+      "workModes": [
+        "hybrid",
+        "remote"
+      ],
+      "cvLocationLines": [
+        "Leeds, UK"
+      ]
+    },
+    "seniority": {
+      "levels": [
+        "mid",
+        "senior",
+        "staff"
+      ],
+      "avoid": [
+        "senior",
+        "intern"
+      ]
+    },
+    "rightToWork": {
+      "statement": "I have the right to work in the UK",
+      "needsSponsorship": false
+    },
+    "avoidRoles": [
+      "Sales development",
+      "Recruitment consultant"
+    ],
+    "availability": "one month notice"
+  }
+}

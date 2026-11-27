@@ -13,7 +13,7 @@ import { pruneRewrites, selectionBudget } from "./selection.ts";
 import type { CvSelection } from "./selection.ts";
 
 export type FitResult = { ok: boolean; selection: CvSelection; pdf: Buffer; pages: number; droppedBullets: string[]; droppedSkills: string[]; renders: number; reason?: string };
-export type FitOptions = { renderer: PdfRenderer; fonts: FontUrls; accent?: Accent; showRightToWork?: boolean; shorter?: boolean; maxRenders?: number };
+export type FitOptions = { renderer: PdfRenderer; fonts: FontUrls; accent?: Accent; shorter?: boolean; maxRenders?: number };
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
@@ -27,7 +27,7 @@ export async function fitToOnePage(profile: Profile, selection: CvSelection, o: 
   const skillFloor = o.shorter ? 0 : budget.skills.min;
   let renders = 0, pdf: Buffer = Buffer.alloc(0), pages = 0;
   for (;;) {
-    pdf = await o.renderer.renderPdf(renderCvHtml(profile, sel, { fonts: o.fonts, accent: o.accent, showRightToWork: o.showRightToWork }));
+    pdf = await o.renderer.renderPdf(renderCvHtml(profile, sel, { fonts: o.fonts, accent: o.accent }));
     renders++;
     pages = (await readPdf(pdf)).pages;
     if (pages <= 1) return { ok: true, selection: pruneRewrites(sel), pdf, pages, droppedBullets, droppedSkills, renders };
@@ -47,10 +47,10 @@ export type MadeCv = { fit: FitResult; report: AtsReport; text: string }; // tex
 export async function makeCv(profile: Profile, selection: CvSelection, o: FitOptions & { allowMultiPage?: boolean }): Promise<MadeCv> {
   let fit: FitResult;
   if (o.allowMultiPage) {
-    const pdf = await o.renderer.renderPdf(renderCvHtml(profile, selection, { fonts: o.fonts, accent: o.accent, showRightToWork: o.showRightToWork }));
+    const pdf = await o.renderer.renderPdf(renderCvHtml(profile, selection, { fonts: o.fonts, accent: o.accent }));
     fit = { ok: true, selection, pdf, pages: (await readPdf(pdf)).pages, droppedBullets: [], droppedSkills: [], renders: 1 };
   } else fit = await fitToOnePage(profile, selection, o);
   const parsed = await readPdf(fit.pdf);
-  const report = atsCheck(parsed, expectationsFor(profile, fit.selection, { allowMultiPage: o.allowMultiPage, showRightToWork: o.showRightToWork }));
+  const report = atsCheck(parsed, expectationsFor(profile, fit.selection, { allowMultiPage: o.allowMultiPage }));
   return { fit, report, text: parsed.text };
 }

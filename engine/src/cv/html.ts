@@ -3,6 +3,7 @@
 // from the identity block here in code (no model ever sees them). Only VERIFIED bullets of VERIFIED roles can be rendered.
 import { cleanText, extraLines, profileToPersona } from "../profile.ts";
 import type { Profile, Role, YearMonth } from "../profile.ts";
+import { authorisedLine } from "../profile-countries.ts";
 import type { CvSelection } from "./selection.ts";
 
 // ATS-safe accent colours (all dark enough to print and read). The user picks one in Settings > Writing (PRD 14).
@@ -24,7 +25,7 @@ export function unsupportedInProfile(p: Profile, covers: (cp: number) => boolean
   return fields.map(([where, text]) => ({ where, chars: unsupported(text, covers) })).filter((x) => x.chars.length);
 }
 
-export type CvHtmlOptions = { accent?: Accent; fonts: FontUrls; showRightToWork?: boolean };
+export type CvHtmlOptions = { accent?: Accent; fonts: FontUrls };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
@@ -61,10 +62,12 @@ export function renderCvHtml(profile: Profile, sel: CvSelection, opts: CvHtmlOpt
   const contact = [
     id.email ? `<a href="mailto:${esc(id.email)}">${esc(id.email)}</a>` : "",
     id.linkedin ? `<a href="${esc(url(id.linkedin))}">${esc(id.linkedin.replace(/^https?:\/\//i, ""))}</a>` : "",
+    id.github ? `<a href="${esc(url(id.github))}">${esc(id.github.replace(/^https?:\/\//i, ""))}</a>` : "",
+    id.website ? `<a href="${esc(url(id.website))}">${esc(id.website.replace(/^https?:\/\//i, ""))}</a>` : "",
     id.phone ? esc(id.phone) : "",
     rules.location.cvLocationLines[0] ? esc(rules.location.cvLocationLines[0]) : "",
   ].filter(Boolean).join(" | ");
-  const right = (opts.showRightToWork ?? true) && rules.rightToWork.statement.trim() ? esc(rules.rightToWork.statement.trim()) : "";
+  const right = esc(authorisedLine(rules.workAuthorisedCountries)); // always printed, from the countries; only an empty list prints nothing
 
   const achievements = sel.achievements.length
     ? `<h2>Selected Achievements</h2>\n<ul>\n${sel.achievements.map((a) => `<li>${bulletHtml(textOf(a.id), a.bold)}</li>`).join("\n")}\n</ul>` : "";

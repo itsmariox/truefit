@@ -8,7 +8,7 @@ const { importerPrompt } = await import("../src/agents/prompts.ts");
 const { SCHEMAS } = await import("../src/agents/schemas.ts");
 type Prof = import("../src/profile.ts").Profile;
 let failures = 0; const ok = (n: string, c: boolean) => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n); };
-const empty = (): Prof => ({ schemaVersion: 1, identity: { name: "Sam Example", city: "Leeds", country: "UK" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [], avoid: [] }, rightToWork: { statement: "", needsSponsorship: false }, avoidRoles: [] } });
+const empty = (): Prof => ({ schemaVersion: 3, identity: { name: "Sam Example", city: "Leeds", country: "UK" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
 const CV = `Sam Example
 sam.example@example.com | 07700 900456 | linkedin.com/in/sam-example
 Marketing Coordinator, Northfield Retail, Leeds, March 2021 - Present
