@@ -12,7 +12,6 @@ export const SETTINGS = {
   appearance: oneOf(["light", "dark", "system"], "light"),                                          // how the app window looks: light (the default), dark, or follow the Mac
   "openai.planNoticeDismissed": { default: false, ok: (v) => typeof v === "boolean" } as Rule,    // the one-time "You're using your ChatGPT plan" notice was closed (this Mac only: openai.* is never exported)
   "onboarding.done": { default: false, ok: (v) => typeof v === "boolean" } as Rule,                       // the first-run guide was finished or skipped
-  updateCheck: bool,                                                                                  // the daily GitHub check (PRD 11); a manual check is always available
   startAtLogin: { default: false, ok: (v) => typeof v === "boolean" } as Rule,
   "telegram.enabled": { default: false, ok: (v) => typeof v === "boolean" } as Rule,
   "claude.mode": { default: null, ok: (v) => v === null || v === "subscription" } as Rule,                              // how this Mac connects (PRD 09): only "subscription" (your own plan) now; an old "apiKey" is dropped at start-up
@@ -20,7 +19,7 @@ export const SETTINGS = {
   "telegram.chatId": { default: null, ok: (v) => v === null || (typeof v === "number" && Number.isSafeInteger(v)) } as Rule, // the pairing only; the bot token is a secret
 } as const satisfies Record<string, Rule>;
 export type SettingKey = keyof typeof SETTINGS;
-export type Settings = { "openai.planNoticeDismissed": boolean; "onboarding.done": boolean; tone: string; accent: string; appearance: string; updateCheck: boolean; startAtLogin: boolean; "telegram.enabled": boolean; "telegram.chatId": number | null; "claude.mode": "subscription" | null; "ai.provider": "claude" | "openai" };
+export type Settings = { "openai.planNoticeDismissed": boolean; "onboarding.done": boolean; tone: string; accent: string; appearance: string; startAtLogin: boolean; "telegram.enabled": boolean; "telegram.chatId": number | null; "claude.mode": "subscription" | null; "ai.provider": "claude" | "openai" };
 const SECRETISH = /token|secret|password|api[-_.]?key|credential/i;
 
 export const defaultSettings = (): Settings => Object.fromEntries(Object.entries(SETTINGS).map(([k, r]) => [k, r.default])) as Settings;
@@ -49,9 +48,9 @@ export function setSettings(db: Db, patch: Partial<Settings>, now: Date): { ok: 
   return { ok: true };
 }
 
-// Settings that earlier versions stored and this one no longer has (notifications, the subscription notices, the monthly spend limit, the right-to-work switch: migration 6 also deletes that one), and the removed API-key way to connect.
+// Settings that earlier versions stored and this one no longer has (notifications, the subscription notices, the monthly spend limit, the update-check switch (the check is always on now), the right-to-work switch: migration 6 also deletes that one), and the removed API-key way to connect.
 // At start-up they are deleted from the database, without error: an old value never blocks anything, and the "apiKey" connection falls back to "not connected".
-const REMOVED_SETTINGS = ["showRightToWork", "notify.analysed", "notify.cvReady", "notify.needsInput", "notify.failed", "claude.noticeAcceptedAt", "openai.noticeAcceptedAt", "spend.monthlyCapUsd"];
+const REMOVED_SETTINGS = ["showRightToWork", "notify.analysed", "notify.cvReady", "notify.needsInput", "notify.failed", "updateCheck", "claude.noticeAcceptedAt", "openai.noticeAcceptedAt", "spend.monthlyCapUsd"];
 export function dropRemovedSettings(db: Db): string[] {
   const dropped: string[] = [];
   db.transaction(() => {

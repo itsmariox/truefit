@@ -21,3 +21,6 @@ PHASE*.md
 SPEC.md
 SPEC-v1-superseded.md
 prd/
+
+# real screenshots and other proof from a worker run, local only
+.evidence/

@@ -20,6 +20,7 @@ import { fetchJobAd } from "../../../engine/src/fetchlink.ts";
 import { realDeps } from "./core/boot.ts";
 import { createVoice, whisperTranscriber } from "./voice.ts";
 import { createVoiceHandlers } from "./voice-handlers.ts";
+import { createUpdater } from "./updates.ts";
 import { csp, navigationAllowed, openLinkDecision, permissionAllowed, printRequestAllowed, printWindowOptions, trustedSender, windowOptions } from "./security.ts";
 
 // `__TEST_BUILD__` is true only in the packaged TEST build (scripts/package.ts); in a release build the bundler removes everything behind it.
@@ -94,7 +95,13 @@ const host = createHost({
 });
 const startCore = () => host.start();
 
+// The update check (always on): one GET to GitHub when the app starts and once a day. The test build never makes it, except against a pretend server named by CVAPP_UPDATE_API (the check's own tests).
+const updater = createUpdater({ current: app.getVersion(), fetch: (url, init) => fetch(url, init), log, openExternal: (u) => shell.openExternal(u), apiUrl: TEST_BUILD ? process.env.CVAPP_UPDATE_API : undefined });
+const updatesOn = app.isPackaged && (!TEST_BUILD || !!process.env.CVAPP_UPDATE_API); // not while developing
+
 const handlers: Handlers = {
+  "updates:status": () => updater.status(),
+  "updates:open": async () => ({ opened: await updater.open() }),
   "app:info": (): AppInfo => ({ name: APP_NAME, version: app.getVersion(), platform: process.platform, packaged: app.isPackaged }),
   "app:openLink": async ({ url }) => { const d = openLinkDecision(url); if (d.action === "browser") { await shell.openExternal(d.url); return { opened: true }; } return { opened: false }; },
   "app:ready": () => { if (win && !win.isDestroyed() && !win.isVisible()) { life.showWindow(); return { shown: true }; } return { shown: false }; },
@@ -132,5 +139,6 @@ if (life.ensureSingleInstance()) {
     registerIpc({ ipcMain, handlers, log, isTrusted: (e) => !!win && trustedSender({ isMainFrame: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url ?? "", sameWindow: e.sender === win.webContents }, APP_URL) });
     createWindow(); createTray();
     void startCore();
+    if (updatesOn) updater.start((s) => push("updates:changed", s));
   });
 }

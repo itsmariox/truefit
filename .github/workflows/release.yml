@@ -1,0 +1,130 @@
+# Builds and publishes a Truefit release when a version tag is pushed (for example `git tag v0.0.2 && git push origin v0.0.2`).
+# Order: the `build` job checks, tests, builds and verifies everything. The `publish` job runs ONLY if `build` succeeded, so a failure anywhere leaves no release at all.
+# The app is UNSIGNED and not notarised (see docs/FIRST-RUN.md); the DMG is built on an Apple-silicon runner.
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+# THE ONE FLAG. "false" = the release is PUBLISHED as soon as every check has passed (the owner's decision). Set it to "true" to leave the release as a DRAFT instead, to be published by hand.
+env:
+  RELEASE_AS_DRAFT: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15 # Apple silicon (arm64); the arch is checked again below, because package.ts builds for the machine it runs on
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            engine/package-lock.json
+            app/package-lock.json
+
+      - name: Check the tag, the app version and this machine
+        id: ver
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          case "$TAG" in v*) ;; *) echo "::error::tag '$TAG' does not start with v"; exit 1;; esac
+          VERSION="${TAG#v}"
+          APPV="$(node -p "JSON.parse(require('fs').readFileSync('app/package.json','utf8')).version")"
+          if [ "$VERSION" != "$APPV" ]; then echo "::error::tag $TAG does not match app/package.json version $APPV"; exit 1; fi
+          if [ "$(uname -m)" != "arm64" ]; then echo "::error::this runner is $(uname -m), not arm64"; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          case "$VERSION" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT";; *) echo "prerelease=false" >> "$GITHUB_OUTPUT";; esac
+
+      - name: Install poppler (the PDF render test needs it)
+        run: brew install poppler
+
+      - name: Engine tests
+        working-directory: engine
+        run: npm ci && npm test && npm run typecheck
+
+      - name: App type check, lint and tests
+        working-directory: app
+        run: npm ci && npm run check
+
+      - name: Build the app and the disk image
+        working-directory: app
+        run: npm run package && npm run dmg
+
+      - name: Check the built app is arm64
+        working-directory: app
+        run: |
+          set -euo pipefail
+          BUNDLE="dist/release/Truefit-darwin-arm64/Truefit.app"
+          test -d "$BUNDLE" || { echo "::error::no arm64 bundle at $BUNDLE"; exit 1; }
+          for f in "$BUNDLE/Contents/MacOS/Truefit" "$BUNDLE/Contents/Frameworks/Electron Framework.framework/Electron Framework"; do
+            ARCHS="$(lipo -archs "$f")"
+            if [ "$ARCHS" != "arm64" ]; then echo "::error::$f is '$ARCHS', not arm64"; exit 1; fi
+          done
+          PLIST_V="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$BUNDLE/Contents/Info.plist")"
+          if [ "$PLIST_V" != "${{ steps.ver.outputs.version }}" ]; then echo "::error::the app says version $PLIST_V, the tag says ${{ steps.ver.outputs.version }}"; exit 1; fi
+
+      - name: Name the files, write the checksums and verify them
+        working-directory: app/dist
+        run: |
+          set -euo pipefail
+          V="${{ steps.ver.outputs.version }}"
+          VERSIONED="Truefit-${V}-unsigned.dmg"
+          STABLE="Truefit-mac-arm64.dmg" # the same file under a name that never changes, so releases/latest/download/Truefit-mac-arm64.dmg always serves the newest
+          test -f "$VERSIONED" || { echo "::error::$VERSIONED was not built"; exit 1; }
+          cp "$VERSIONED" "$STABLE"
+          hdiutil verify "$VERSIONED"
+          shasum -a 256 "$VERSIONED" "$STABLE" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt | tr -d ' ')" = "2"
+          shasum -a 256 -c SHA256SUMS.txt
+          cmp "$VERSIONED" "$STABLE"
+          mkdir -p ../../release-files
+          cp "$VERSIONED" "$STABLE" SHA256SUMS.txt ../../release-files/
+          ls -l ../../release-files
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Runs only when every step of `build` passed. Nothing is published before this point.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
+      - name: Verify the checksums again, then create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          cd release-files
+          sha256sum -c SHA256SUMS.txt
+          test -f "Truefit-${VERSION}-unsigned.dmg" && test -f Truefit-mac-arm64.dmg
+          cd ..
+          FLAGS=()
+          if [ "$RELEASE_AS_DRAFT" = "true" ]; then FLAGS+=(--draft); fi
+          case "$VERSION" in *-*) FLAGS+=(--prerelease);; esac
+          if [ -f "docs/releases/${TAG}.md" ]; then FLAGS+=(--notes-file "docs/releases/${TAG}.md"); else FLAGS+=(--generate-notes); fi
+          gh release create "$TAG" --verify-tag --title "Truefit ${VERSION}" "${FLAGS[@]}" \
+            "release-files/Truefit-${VERSION}-unsigned.dmg" release-files/Truefit-mac-arm64.dmg release-files/SHA256SUMS.txt

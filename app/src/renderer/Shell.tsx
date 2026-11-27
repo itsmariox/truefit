@@ -7,6 +7,7 @@ import { BrandMark, Button, Icon, Input, JobRowButton } from "./ui.tsx";
 import { JobDetail } from "./JobDetail.tsx";
 import { NewJob } from "./NewJob.tsx";
 import { Profile } from "./Profile.tsx";
+import { UpdateBanner } from "./UpdateBanner.tsx";
 import { History } from "./History.tsx";
 import { SettingsPage, filterSections } from "./SettingsPage.tsx";
 import { SETTINGS } from "./settings-messages.ts";
@@ -84,6 +85,7 @@ export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvA
           </button>
           {planInUse && <button type="button" className="linkbtn" onClick={() => void bridge.invoke("app:openLink", { url: "https://chatgpt.com/settings/usage" })} data-testid="status-manage-usage">Manage usage</button>}
         </header>
+        <UpdateBanner bridge={bridge} />
         <PlanNotice bridge={bridge} view={view} onView={onView} />
         <main className="main" data-testid="main" data-page={page}>
           {page === "new" && (selected ? <JobDetail bridge={bridge} id={selected} onOpenProfile={() => setPage("profile")} onOpen={open} /> : !(view && view.connected) ? <Connect bridge={bridge} initial={view} onView={onView} /> : gate && !gate.ok ? <ProfileSetup gate={gate} onOpen={() => setPage("profile")} /> : <NewJob bridge={bridge} onOpen={open} recent={jobs} />)}

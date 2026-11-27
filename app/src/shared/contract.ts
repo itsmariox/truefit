@@ -44,7 +44,7 @@ export type ActionResult = { view: AccessView; message: UiMessage | null };
 export type UiHistory = { rows: UiJobRow[]; total: number };
 export type UiSummary = { jobs: number; analysed: number; built: number; avgFit: number | null; apply: number; long_shot: number; skip: number };
 export type ImportPick = { status: "picked"; jobs: number; createdAt: string; hasProfile: boolean } | { status: "cancelled" } | { status: "invalid" };
-export type UiSettings = { onboardingDone: boolean; usage: string[]; tone: string; accent: string; appearance: string; updateCheck: boolean; startAtLogin: boolean; tones: string[]; accents: string[]; version: string };
+export type UiSettings = { onboardingDone: boolean; usage: string[]; tone: string; accent: string; appearance: string; startAtLogin: boolean; tones: string[]; accents: string[]; version: string };
 export type SettingsSaveResult = { ok: true; settings: UiSettings } | { ok: false; errors: string[] };
 export type SaveTextResult = { status: "saved" } | { status: "cancelled" } | { status: "failed" };
 export type ExportResult = { status: "saved"; jobs: number; files: number; bytes: number } | { status: "cancelled" } | { status: "failed" };
@@ -70,6 +70,7 @@ export type CreateJobOutcome =
   | { outcome: "created"; job: UiJobRow }
   | { outcome: "duplicate"; existing: UiJobRow; held?: boolean }
   | { outcome: "refused"; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "link_failed" | "not_ready" | "too_short" | "not_a_job"; missing: string[] };
+export type UiUpdate = { current: string; result: "none" | "up_to_date" | "available" | "failed"; checkedAt: string | null; latest: string | null };
 export type AppInfo = { name: string; version: string; platform: string; packaged: boolean };
 export const channels = {
   // the app's name, version and platform (the first proof that the bridge works)
@@ -117,6 +118,9 @@ export const channels = {
   "voice:mic": { request: none, description: "ask macOS for permission to use the microphone (it shows its own question the first time) and say what the answer is" },
   "voice:transcribe": { request: object({ audio: string(1_400_000, 4) }), description: "turn a recording (16 kHz mono, 16-bit, base64) into text on this Mac with the bundled speech model; the audio is never stored and never leaves the computer" },
   "profile:save": { request: object({ profile: jsonObject(400_000), baseUpdatedAt: optional(string(40)) }), description: "validate and save the whole profile (the engine's own checks run in the main process); refused when baseUpdatedAt is older than the stored profile (it changed in the meantime, for example by an import)" },
+  // ---- updates ----
+  "updates:status": { request: none, description: "what the last check for a newer version found (the check itself runs in the main process)" },
+  "updates:open": { request: none, description: "open the download of the newer version found by the last check in the browser (the address never comes from the page)" },
   // ---- jobs (4f) ----
   "jobs:list": { request: none, description: "the jobs for the sidebar" },
   "jobs:get": { request: object({ id: string(100, 1) }), description: "one job with its verdict" },
@@ -137,7 +141,7 @@ export type ResponseMap = {
   "access:get": AccessView; "access:test": ActionResult;
   "history:search": UiHistory; "history:summary": UiSummary; "settings:get": UiSettings; "settings:set": SettingsSaveResult; "data:export": ExportResult; "data:saveText": SaveTextResult; "data:delete": { deleted: boolean; warnings: string[] }; "data:deleteJobs": { deleted: boolean; jobs: number }; "data:importPick": ImportPick; "data:importConfirm": { imported: boolean };
   "telegram:status": UiTelegram; "telegram:saveToken": { ok: boolean; botName: string | null; reason: string | null; status: UiTelegram }; "telegram:pair": UiTelegram; "telegram:cancelPair": UiTelegram; "telegram:disconnect": UiTelegram;
-  "profile:get": ProfileView; "profile:overview": ProfileOverview; "profile:card": ProfileCardResult; "voice:mic": { access: "granted" | "denied" | "restricted" | "unknown" }; "voice:transcribe": VoiceResponse; "profile:save": ProfileSaveResult; "profile:import": ProfileImportResult; "profile:importFile": ImportFileResult;
+  "profile:get": ProfileView; "profile:overview": ProfileOverview; "profile:card": ProfileCardResult; "voice:mic": { access: "granted" | "denied" | "restricted" | "unknown" }; "voice:transcribe": VoiceResponse; "profile:save": ProfileSaveResult; "updates:status": UiUpdate; "updates:open": { opened: boolean }; "profile:import": ProfileImportResult; "profile:importFile": ImportFileResult;
   "jobs:list": UiJobRow[]; "jobs:get": UiJobDetail | null; "jobs:create": CreateJobOutcome; "jobs:analyse": { queued: boolean; reason: string | null; note?: string | null }; "jobs:resume": { queued: boolean; reason: string | null; note?: string | null }; "jobs:build": { queued: boolean; reason: string | null; note?: string | null }; "jobs:extra": { queued: boolean; reason: string | null; note?: string | null }; "jobs:openPdf": { opened: boolean }; "jobs:reveal": { shown: boolean }; "jobs:skip": { skipped: boolean };
   "access:signIn": { started: boolean }; "access:cancelSignIn": { cancelled: boolean }; "access:submitCode": { accepted: boolean }; "access:chooseProvider": AccessView; "access:signOut": { cleared: boolean; revoked: boolean };
 };
@@ -151,9 +155,10 @@ export type EventMap = {
   "jobs:step": { jobId: string; scope: string; name: string; phase: "start" | "done" }; // which step of a run has begun or ended (the page shows the agents at work)
   "jobs:changed": { rows: UiJobRow[] };      // any job or the queue changed: the page re-reads what it shows
   "access:changed": AccessView;             // the connection state changed (for the status line and banners)
+  "updates:changed": UiUpdate;              // a check for a newer version finished
 };
 export type EventName = keyof EventMap;
-export const EVENT_NAMES: EventName[] = ["app:visibility", "access:signin", "access:changed", "jobs:changed", "jobs:step"];
+export const EVENT_NAMES: EventName[] = ["app:visibility", "access:signin", "access:changed", "jobs:changed", "jobs:step", "updates:changed"];
 
 // What the preload script puts on `window.cvapp`.
 export interface CvAppBridge {

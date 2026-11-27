@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import type { AccessView, CvAppBridge, ImportPick, UiSettings, UiTelegram } from "../shared/contract.ts";
 import { Connect } from "./Connect.tsx";
+import { UpdateRow } from "./UpdateBanner.tsx";
 import { ACCENT_HEX, APPEARANCE, SETTINGS as T, TELEGRAM as TG, TONE_SAMPLES } from "./settings-messages.ts";
 import { applyAppearance } from "./theme.ts";
 import { AppearancePicker, Button, Checkbox, ChoiceCards, CvSwatch, Field, Input, SettingRow, SettingsCard, Stack, Switch } from "./ui.tsx";
@@ -77,7 +78,7 @@ export function SettingsPage({ bridge, view, onView, section = "ai", onShowGuide
           {!restored && pick?.status === "picked" && <div className="set-extra"><p data-testid="restore-found">{T.restoreFound(pick.jobs, new Date(pick.createdAt).toLocaleDateString(), pick.hasProfile)}</p><p className="muted small">{T.restoreHint}</p><div className="phrase-row"><Input id="s-restore" ariaLabel={T.restoreLabel} placeholder={T.restoreLabel} value={restorePhrase} onChange={setRestorePhrase} /><Button kind="danger" disabled={busy || restorePhrase.trim().toLowerCase() !== "replace everything"} onClick={() => void doRestore()}>{T.restoreGo}</Button></div></div>}
           <SettingRow title={T.deleteJobs} note={T.deleteJobsNote} stack><Input id="s-delj" ariaLabel={T.deleteJobsLabel} placeholder={T.deleteJobsLabel} value={jobsPhrase} onChange={setJobsPhrase} /><Button kind="danger" disabled={busy || jobsPhrase.trim().toLowerCase() !== "delete jobs"} onClick={() => void doDeleteJobs()}>{T.deleteJobsGo}</Button></SettingRow>
           <SettingRow title={T.delete} note={T.deleteNote} stack>{done ? <p role="status" data-testid="deleted">{T.deleted}</p> : <><Input id="s-del" ariaLabel={T.deleteLabel} placeholder={T.deleteLabel} value={phrase} onChange={setPhrase} /><Button kind="danger" disabled={busy || phrase.trim().toLowerCase() !== "delete everything"} onClick={() => void doDelete()}>{T.deleteGo}</Button></>}</SettingRow></SettingsCard>)}
-        {sec("about", T.about, <SettingsCard><SettingRow title={T.about}><span className="muted">{T.version(s.version)}</span></SettingRow>{onShowGuide && <SettingRow title={T.guide} note={T.guideNote}><Button onClick={() => void bridge.invoke("settings:set", { patch: { onboardingDone: false } }).then((r) => { if (r.ok && r.data.ok) onShowGuide(); else setProblem(T.problem); })}>{T.guideShow}</Button></SettingRow>}</SettingsCard>)}
+        {sec("about", T.about, <SettingsCard><SettingRow title={T.about}><span className="muted">{T.version(s.version)}</span></SettingRow>{onShowGuide && <SettingRow title={T.guide} note={T.guideNote}><Button onClick={() => void bridge.invoke("settings:set", { patch: { onboardingDone: false } }).then((r) => { if (r.ok && r.data.ok) onShowGuide(); else setProblem(T.problem); })}>{T.guideShow}</Button></SettingRow>}<UpdateRow bridge={bridge} /></SettingsCard>)}
       </>}
       {!s && problem && <p role="alert" className="problem">{problem}</p>}
     </div>

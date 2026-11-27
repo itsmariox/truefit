@@ -26,7 +26,7 @@ export function createDataHandlers(d: Deps): Pick<Handlers, "history:search" | "
   // The commonest refusal (a job is running) is checked BEFORE anything is shut down; restarting a core while a job runs would mark that job as stuck.
   const jobRunning = async (c: { jobsDir: string; queue: { idle: () => boolean } }) => !c.queue.idle() || runningJobs((await jobFolders(c.jobsDir)).jobs).length > 0;
   const revive = async (c: { db: { close: () => void } }) => { try { c.db.close(); } catch { /* already closed */ } await d.host.start(); };
-  const view = (): UiSettings => { const c = core(), s = c.settings.get().settings; return { onboardingDone: s["onboarding.done"], usage: usageLines(usageSummary(c.db, now()) as never), tone: s.tone, accent: s.accent, appearance: s.appearance, updateCheck: s.updateCheck, startAtLogin: s.startAtLogin, tones: [...TONES], accents: Object.keys(ACCENTS), version: d.version }; };
+  const view = (): UiSettings => { const c = core(), s = c.settings.get().settings; return { onboardingDone: s["onboarding.done"], usage: usageLines(usageSummary(c.db, now()) as never), tone: s.tone, accent: s.accent, appearance: s.appearance, startAtLogin: s.startAtLogin, tones: [...TONES], accents: Object.keys(ACCENTS), version: d.version }; };
   return {
     "history:search": ({ text, verdict, sort, offset }) => {
       const r = searchJobs(core().db, { text: text || undefined, verdict: verdict ? [verdict] : undefined, sort, limit: 200, offset: offset && /^\d{1,7}$/.test(offset) ? Number(offset) : 0 });
@@ -35,7 +35,7 @@ export function createDataHandlers(d: Deps): Pick<Handlers, "history:search" | "
     "history:summary": (): UiSummary => { const s = historySummary(core().db); return { jobs: s.jobs, analysed: s.analysed, built: s.built, avgFit: s.averageFit === null ? null : Math.round(s.averageFit), apply: s.verdicts.apply ?? 0, long_shot: s.verdicts.long_shot ?? 0, skip: s.verdicts.skip ?? 0 }; },
     "settings:get": () => view(),
     "settings:set": ({ patch }) => {
-      const p: Record<string, unknown> = {}, map: Record<string, string> = { tone: "tone", accent: "accent", appearance: "appearance", updateCheck: "updateCheck", startAtLogin: "startAtLogin", onboardingDone: "onboarding.done", planNoticeDismissed: "openai.planNoticeDismissed" };
+      const p: Record<string, unknown> = {}, map: Record<string, string> = { tone: "tone", accent: "accent", appearance: "appearance", startAtLogin: "startAtLogin", onboardingDone: "onboarding.done", planNoticeDismissed: "openai.planNoticeDismissed" };
       for (const [k, v] of Object.entries(patch)) { if (!Object.hasOwn(map, k)) return { ok: false, errors: ["That setting can't be changed here."] }; p[map[k]] = v; }
       const r = core().settings.set(p as never);
       if (!r.ok) return { ok: false, errors: ["One of those values isn't allowed, so nothing was changed."] };

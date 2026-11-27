@@ -1,6 +1,6 @@
 {
   "name": "cvapp-app",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "The Mac app shell (phase 4): window, menu bar, bridge, security. The engine lives in ../engine.",
@@ -12,12 +12,12 @@
     "lint": "tsc --noEmit -p tsconfig.lint.json",
     "check": "npm run typecheck && npm run lint && npm test",
     "tokens": "node scripts/tokens-to-css.ts",
-    "test": "node tests/contract.test.ts && node tests/security.test.ts && node tests/ipc.test.ts && node tests/lifecycle.test.ts && node tests/secret-store.test.ts && node tests/upgrade-credentials.test.ts && node tests/queue.test.ts && node tests/app-core.test.ts && node tests/handlers.test.ts && node tests/jobs-handlers.test.ts && node tests/voice.test.ts && node tests/mic.test.ts && node tests/profile-handlers.test.ts && node tests/profile-v2-start.test.ts && node tests/electron-pdf.test.ts && node tests/data-handlers.test.ts && node tests/perf.test.ts && node tests/telegram-service.test.ts && node tests/telegram-handlers.test.ts && node tests/build.test.ts && node tests/fake-provider.test.ts && node tests/openai-core.test.ts && node tests/tokens.test.ts && node tests/personal-data.test.ts && vitest run",
+    "test": "node tests/contract.test.ts && node tests/security.test.ts && node tests/ipc.test.ts && node tests/lifecycle.test.ts && node tests/secret-store.test.ts && node tests/upgrade-credentials.test.ts && node tests/queue.test.ts && node tests/app-core.test.ts && node tests/handlers.test.ts && node tests/jobs-handlers.test.ts && node tests/voice.test.ts && node tests/mic.test.ts && node tests/profile-handlers.test.ts && node tests/profile-v2-start.test.ts && node tests/electron-pdf.test.ts && node tests/data-handlers.test.ts && node tests/updates.test.ts && node tests/perf.test.ts && node tests/telegram-service.test.ts && node tests/telegram-handlers.test.ts && node tests/build.test.ts && node tests/fake-provider.test.ts && node tests/openai-core.test.ts && node tests/tokens.test.ts && node tests/personal-data.test.ts && vitest run",
     "e2e": "electron-vite build && node e2e/smoke.test.ts",
     "preview": "vite --config vite.preview.config.ts",
     "package": "node scripts/package.ts",
     "package:test": "node scripts/package.ts --test",
-    "e2e:packaged": "node scripts/package.ts --test && node e2e/packaged.test.ts",
+    "e2e:packaged": "node scripts/package.ts --test && node e2e/packaged.test.ts && node e2e/packaged-updates.test.ts",
     "e2e:packaged-openai": "node scripts/package.ts --test && node e2e/packaged-openai.test.ts",
     "e2e:release": "node scripts/package.ts && node e2e/release-launch.ts",
     "clean:tests": "rm -rf \"${TMPDIR:-/tmp}\"/cvapp-* ; security delete-generic-password -s \"CVAppE2E Safe Storage\" 2>/dev/null; security delete-generic-password -s \"CVAppPkg Safe Storage\" 2>/dev/null; security delete-generic-password -s \"CVAppPkgOai Safe Storage\" 2>/dev/null; true",
@@ -26,6 +26,7 @@
     "e2e:quality": "electron-vite build && node e2e/quality.test.ts"
   },
   "devDependencies": {
+    "@electron/asar": "4.3.2",
     "@electron/fuses": "^2.1.3",
     "@electron/packager": "^20.3.0",
     "@testing-library/react": "16.3.3",

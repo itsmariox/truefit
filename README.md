@@ -5,7 +5,7 @@
 <br>
 
 **Paste a job ad. Find out if it is worth your time, then get a CV that only says what is true.**<br>
-It runs on your Mac with the AI service you choose, and asks before anything leaves.
+It runs on your Mac with the AI service you choose, and asks before your profile or jobs leave.
 
 <br>
 
@@ -68,6 +68,7 @@ It runs on your Mac with the AI service you choose, and asks before anything lea
 ## Your Mac. Your model. Your rules.
 
 - **No telemetry.** No analytics, no crash reports.
+- **One update check.** Truefit asks GitHub for the latest version when it starts and once a day. GitHub sees your IP address and the app version. Nothing about you or your jobs is sent.
 - **Your data stays on your Mac.** Profile, jobs, CVs and history live in a local folder.
 - **Keys are stored encrypted.** Your ChatGPT sign-in and your Telegram bot token are encrypted and protected by the macOS Keychain.
 - **Only verified facts reach the AI service.** Plus the job ad itself, which the service needs to read.
@@ -123,7 +124,7 @@ The app is free. You pay the AI service you choose: your existing Claude or Chat
 Claude (your Claude plan) and ChatGPT (your ChatGPT plan). Choose a service, press Connect and approve it in your browser; the app tests the connection by itself. Anthropic and OpenAI decide how plans may be used. Using a ChatGPT plan is a beta preview that OpenAI may change or stop. If you used an API key in an earlier version, the app forgets it and asks you to connect.
 
 **Where does my data go?**
-It stays on your Mac, except what the chosen AI service needs to do the work (your confirmed facts and the job ad), Telegram messages if you turn Telegram on, and a job link you paste, which the app reads once. There is no telemetry.
+It stays on your Mac, except what the chosen AI service needs to do the work (your confirmed facts and the job ad), Telegram messages if you turn Telegram on, and a job link you paste, which the app reads once. The one other thing that leaves your Mac is the update check: Truefit asks GitHub for the latest version when it starts and once a day, and GitHub sees your IP address and the app version. Nothing about you or your jobs is sent. There is no telemetry.
 
 **Can it make mistakes?**
 Yes. The AI can misjudge a job or write something clumsy. The design limits the damage: the CV is built only from facts you confirmed, bullets are not rewritten in v1, and a checker must find a supporting quote in your profile for every claim. Read the CV before you send it.
@@ -167,6 +168,10 @@ xattr -dr com.apple.quarantine /Applications/Truefit.app
 ```
 
 then try again. Only do this for a copy you got from the place you trust. The same steps are in [docs/FIRST-RUN.md](docs/FIRST-RUN.md).
+
+### Updating
+
+When a newer version is out, Truefit shows **Update available** at the top of the window. **Download** opens the new disk image in your browser. Install it the same way as the first time. macOS will ask you to approve Truefit again (**Open Anyway**), because each build is unsigned. Your profile and jobs stay. macOS may also ask for your Mac password to let the new version use "Truefit Safe Storage" in your Keychain (where your API key is kept encrypted); choose **Always Allow**. If you say no, Truefit cannot read your saved key and you will need to enter it again. Settings → About shows the last check.
 
 ### Run from source
 
