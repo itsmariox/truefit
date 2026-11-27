@@ -79,7 +79,7 @@ try {
   await shot(page, "03-settings-ai-claude-tab"); await page.click('[data-testid="conn-test"]'); await page.waitForSelector('text="Claude is working"', { timeout: 30000 });
   await page.click('.set-nav-item:has-text("Your CVs")'); await page.waitForSelector('[data-testid="choice-tone"]');
   check("Your CVs shows a sample message for each tone and a small CV header for each colour BEFORE choosing", (await page.locator('[data-testid="choice-tone"] .choice-preview').count()) === 3 && (await page.locator('[data-testid="choice-accent"] .cv-swatch').count()) === 5);
-  await shot(page, "04-settings-your-cvs-previews");
+  await shot(page, "04-settings-your-cvs-previews"); await page.locator('[data-testid="choice-accent"]').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await shot(page, "04b-settings-your-cvs-colours");
   const y0 = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h0 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
   await page.click('[data-testid="choice-tone"] label:nth-child(3)'); await page.waitForSelector('[data-testid="settings-msg"]'); await page.waitForTimeout(250);
   const y1 = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h1 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);

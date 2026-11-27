@@ -54,7 +54,7 @@ It runs on your Mac with the AI service you choose, and asks before anything lea
 - **Tailor, do not invent.** The CV picks and orders what is already in your profile for this role.
 - **Honest verdicts.** "Skip" is a valid answer, and you get the reasons.
 - **Date-overlap checks.** Roles that overlap by more than three months, or CVs that disagree about a date, are flagged for you to fix.
-- **A spend limit.** Set a monthly cap on API-key spend; calls stop when it is reached.
+- **Your own plan.** Connect your Claude or ChatGPT plan in one click. No key to paste, and the app shows how many requests it made, not money.
 - **Export and delete everything.** Both are buttons in Settings.
 
 ## Your profile is the source of truth
@@ -69,9 +69,9 @@ It runs on your Mac with the AI service you choose, and asks before anything lea
 
 - **No telemetry.** No analytics, no crash reports.
 - **Your data stays on your Mac.** Profile, jobs, CVs and history live in a local folder.
-- **Keys are stored encrypted.** API keys, your ChatGPT sign-in and your Telegram bot token are encrypted and protected by the macOS Keychain.
+- **Keys are stored encrypted.** Your ChatGPT sign-in and your Telegram bot token are encrypted and protected by the macOS Keychain.
 - **Only verified facts reach the AI service.** Plus the job ad itself, which the service needs to read.
-- **You set the limit.** A monthly spend cap applies to API-key use.
+- **Plans only.** The app connects with your own Claude or ChatGPT plan. It never asks for an API key.
 
 One thing worth knowing: when you paste a job ad, the first part of it (up to 3,000 characters) goes to the AI service you chose for a small "is this a job ad?" check, using that service's cheapest model, before the full analysis. If the check cannot run, your job goes through anyway. If you paste a link, the app reads that page once.
 
@@ -117,10 +117,10 @@ Plain code runs the steps in a fixed order and checks each AI answer before usin
 ## Straight answers
 
 **What does it cost?**
-The app is free. You pay the AI service you choose: either your existing Claude or ChatGPT plan, or per use with an API key. With a plan, requests count towards that plan's usage. With an API key, you can set a monthly spend cap in Settings.
+The app is free. You pay the AI service you choose: your existing Claude or ChatGPT plan. Requests from the app count towards that plan's usage, and Settings shows how many requests it made.
 
 **Which AI services?**
-Claude (sign in with your Claude subscription, or paste an Anthropic API key) and OpenAI (paste an API key, or use your ChatGPT plan). Using a ChatGPT plan is a beta preview that OpenAI may change or stop.
+Claude (your Claude plan) and ChatGPT (your ChatGPT plan). Choose a service, press Connect and approve it in your browser; the app tests the connection by itself. Anthropic and OpenAI decide how plans may be used. Using a ChatGPT plan is a beta preview that OpenAI may change or stop. If you used an API key in an earlier version, the app forgets it and asks you to connect.
 
 **Where does my data go?**
 It stays on your Mac, except what the chosen AI service needs to do the work (your confirmed facts and the job ad), Telegram messages if you turn Telegram on, and a job link you paste, which the app reads once. There is no telemetry.
@@ -143,7 +143,7 @@ No. It is optional. If you want it, you use your own bot, and it works while the
 
 **You need:**
 - An Apple silicon Mac. macOS 13 or later (the minimum the app declares; it has not been tested on versions that old).
-- A Claude subscription or an Anthropic API key, or a ChatGPT plan or an OpenAI API key. Nothing else to install: the Claude program is inside the app, and OpenAI is reached directly.
+- A Claude plan or a ChatGPT plan. Nothing else to install: the Claude program is inside the app, and OpenAI is reached directly.
 
 ### Install the unsigned DMG
 
