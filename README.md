@@ -61,7 +61,8 @@ It runs on your Mac with the AI service you choose, and asks before anything lea
 
 - You confirm every fact. Only confirmed facts are shown to the AI service.
 - Anything uncertain waits under "Needs a look" and is not used until you accept or fix it.
-- Hard facts (name, city, country, email, phone, LinkedIn, right to work) are locked: only you can change them.
+- Hard facts (name, city, country, email, phone, LinkedIn, GitHub, website) are locked: only you can change them.
+- What I want (pay and currency, places, work modes, the levels you'd take, and the countries where you can work without a visa or sponsorship) is yours too. Anywhere else, you'd need sponsorship. Your CV always carries a short "Authorised to work in" line built from those countries.
 - In v1, CV bullets are chosen and ordered, not rewritten: they stay word for word as you wrote them.
 
 ## Your Mac. Your model. Your rules.

@@ -80,3 +80,14 @@ The stored profile in the database; each job's `profile-snapshot.json` (old jobs
 
 ## 12. Out of scope for the first build
 Skill levels from the model, automatic metric extraction, locking education and past-employer dates (the owner chose to keep them editable), a PDF export of the profile.
+
+## Format 3 (v0.0.2)
+
+The stored format number is now 3 (`schemaVersion: 3`; a v0.0.1 app refuses it as "too new"). Changes:
+
+- `locked.work` is gone. `locked.contact` gains typed `github?` and `website?` (typed, not `links[]`, so they can be checked and printed in a fixed place in the CV header; `links[]` stays for what imports found).
+- `preferences.workAuthorisedCountries: string[]` (ISO 3166-1 alpha-2 plus the single group token `"EU/EEA"`, which `expandCountries` turns into 30 member codes) and `preferences.sponsorshipEverywhere: boolean`. One or the other is required by the start gate; both together are invalid. Anywhere not listed needs sponsorship.
+- `preferences.seniority` is `{ levels }` (at least one required); `avoid` and `avoidRoles` are gone. `salaryFloor` is `{ amount (per year), currency (ISO 4217) } | null`.
+- `Role2.ownVenture?: boolean` replaces the per-bullet `venture-only` tag. A mixed role keeps the tag on its bullets (not shown) and its flag off.
+- `migrationNotes?: { id, at, text, kept }[]` keeps what an upgrade changed, word for word; each shows as a dismissable review card.
+- Upgrade: `engine/src/profile-upgrade.ts` is the one pure function used by the database migration (version 6), backups, exports and old job snapshots. A right-to-work text maps to countries only when it clearly says the person may work there; anything about sponsorship, visas or conditions leaves the list empty.
