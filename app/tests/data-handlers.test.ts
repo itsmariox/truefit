@@ -62,7 +62,7 @@ try {
     textDest = null;
   }
   const usage = (await h["settings:get"](undefined)).usage;
-  ok("9b. Settings shows this month's use in plain lines (the subscription requests made by the two analyses)", usage.some((l) => /Subscription, this month: \d+ requests?/.test(l)));
+  ok("9b. Settings shows this month's use in plain lines (the requests made by the two analyses: counts only, no money)", usage.some((l) => /^Claude, this month: \d+ requests?$/.test(l)) && !usage.join(" ").includes("$"));
   // keep a copy, delete the jobs only, then restore from the copy
   dest = path.join(root, "keep.zip"); await h["data:export"](undefined); dest = null;
   const wrongJ = await h["data:deleteJobs"]({ phrase: "delete everything" }), jobsDirNow = path.join(root, "data", "jobs");
