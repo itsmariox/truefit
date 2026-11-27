@@ -19,7 +19,7 @@ export function createCoreHandlers(d: { host: Host; now?: () => Date; push: { si
     : { labels: ACTION_LABELS as Record<string, string>, state: describeState, test: describeTest, testing: describeTesting, event: describeSignInEvent as (e: never) => Message, result: describeSignInResult as (r: never) => Message, planLine: PLAN_LINE.claude };
   async function view(): Promise<AccessView> {
     const c = core(), st = await c.access.state(), s = c.settings.get().settings, provider = c.access.provider(), w = words(provider);
-    return { provider, message: toUi(w.state(st, now()), w.labels), kind: st.kind, mode: s["claude.mode"], connected: usable(st), planLine: w.planLine, plan: st.kind === "connected" || st.kind === "expiring_soon" ? st.plan : null };
+    return { provider, message: toUi(w.state(st, now()), w.labels), kind: st.kind, mode: s["claude.mode"], connected: usable(st), planLine: w.planLine, planNotice: provider === "openai" && usable(st) && !s["openai.planNoticeDismissed"], plan: st.kind === "connected" || st.kind === "expiring_soon" ? st.plan : null };
   }
   const changed = async () => { const v = await view(); d.push.changed(v); return v; };
   let signingIn = false;

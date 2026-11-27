@@ -27,15 +27,16 @@ try {
   const v0 = await H["access:get"](undefined as never);
   ok("1. the default is Claude, worded as before", v0.provider === "claude" && v0.kind === "not_chosen" && /Claude/.test(v0.message.title));
   const v1 = await H["access:chooseProvider"]({ provider: "openai" });
-  ok("2. choosing ChatGPT: not chosen yet, OpenAI wording, ONE button 'Connect ChatGPT', and the one line under it (no notice)", v1.provider === "openai" && v1.kind === "not_chosen" && /ChatGPT/.test(v1.message.title) && v1.message.actions.map((a) => a.label).join() === "Connect ChatGPT" && v1.planLine === "Uses your own ChatGPT plan. OpenAI decides how plans may be used.");
+  ok("2. choosing ChatGPT: not chosen yet, OpenAI wording, ONE button 'Continue with ChatGPT', and the one line under it (no notice)", v1.provider === "openai" && v1.kind === "not_chosen" && /ChatGPT/.test(v1.message.title) && v1.message.actions.map((a) => a.label).join() === "Continue with ChatGPT" && v1.planLine === "Uses your own ChatGPT plan. OpenAI decides how plans may be used.");
 
   const started = await H["access:signIn"](undefined as never);
   const done = await until(() => signinEvents.some((e) => !e.running));
   const last = signinEvents.at(-1);
-  ok("5. 'Connect ChatGPT' runs the real sign-in flow to the end, then tests the connection by itself; the page was told 'ChatGPT is connected' only after that", started.started && done && last.message.title === "ChatGPT is connected" && last.link === null && signinEvents.some((e) => e.message.id === "oai.signin.testing") && world.bearers.length === 1);
+  ok("5. 'Continue with ChatGPT' runs the real sign-in flow to the end, then tests the connection by itself; the page was told 'ChatGPT is connected' only after that", started.started && done && last.message.title === "ChatGPT is connected" && last.link === null && signinEvents.some((e) => e.message.id === "oai.signin.testing") && world.bearers.length === 1);
   ok("6. progress events carried the sign-in link (on the sign-in host, with no ID-token hint) and the browser was opened ONLY at the sign-in service", signinEvents.some((e) => e.link?.startsWith(`${world.url}/api/accounts/authorize?`)) && opened.length === 1 && opened.every((u) => u.startsWith(`${world.url}/api/accounts/authorize?`)) && !signinEvents.some((e) => (e.link ?? "").includes("id_token_hint")));
   const v4 = await H["access:get"](undefined as never);
   ok("7. the view is now connected (ChatGPT plan), worded for ChatGPT", v4.connected && v4.kind === "connected" && v4.mode === "subscription" && /ChatGPT/.test(v4.message.title));
+  ok("7b. the one-time plan notice is offered after the first sign-in, and once dismissed (saved on this Mac) it is never offered again, even after the view is read again", v4.planNotice === true && (await (async () => { const S = (await import("../src/main/data-handlers.ts")).createDataHandlers({ host, version: "1", chooseExportFile: async () => null, setLoginItem: () => undefined, afterDelete: () => undefined }); const r = await S["settings:set"]({ patch: { planNoticeDismissed: true } }); return r.ok; })()) && (await H["access:get"](undefined as never)).planNotice === false);
   const t = await H["access:test"](undefined as never);
   ok("8. 'Test connection' makes one tiny call with the plan token and says OpenAI is working", t.message?.title === "OpenAI is working" && world.bearers.at(-1) === "Bearer ACCESS-NEW");
 

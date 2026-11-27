@@ -24,7 +24,7 @@ describe("accessibility (axe)", () => {
   });
   it("Connect screen with ChatGPT chosen: the tabs and the one line under Connect", async () => {
     render(<App bridge={createMockBridge("fresh")} />); fireEvent.click(await screen.findByRole("tab", { name: "ChatGPT" }));
-    await screen.findByRole("button", { name: "Connect ChatGPT" }); expect(await violations()).toEqual([]);
+    await screen.findByRole("button", { name: "Continue with ChatGPT" }); expect(await violations()).toEqual([]);
   });
   it("Settings > AI with the connected card", async () => {
     render(<App bridge={createMockBridge("connected")} />); await go("Settings"); await screen.findByTestId("connection-card"); expect(await violations()).toEqual([]);

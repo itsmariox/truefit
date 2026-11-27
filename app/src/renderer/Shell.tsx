@@ -2,7 +2,7 @@
 // are labelled "coming soon" until their phases; New job shows the Connect screen until Claude is connected, then waits for 4f.
 import { useCallback, useEffect, useState } from "react";
 import type { AccessView, CvAppBridge, ProfileGate, UiJobRow } from "../shared/contract.ts";
-import { Connect } from "./Connect.tsx";
+import { Connect, PlanNotice } from "./Connect.tsx";
 import { BrandMark, Button, Icon, Input, JobRowButton } from "./ui.tsx";
 import { JobDetail } from "./JobDetail.tsx";
 import { NewJob } from "./NewJob.tsx";
@@ -83,6 +83,7 @@ export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvA
             <Icon name={view?.connected ? "check" : "warn"} /><span>{status}</span>
           </button>
         </header>
+        <PlanNotice bridge={bridge} view={view} onView={onView} />
         <main className="main" data-testid="main" data-page={page}>
           {page === "new" && (selected ? <JobDetail bridge={bridge} id={selected} onOpenProfile={() => setPage("profile")} onOpen={open} /> : !(view && view.connected) ? <Connect bridge={bridge} initial={view} onView={onView} /> : gate && !gate.ok ? <ProfileSetup gate={gate} onOpen={() => setPage("profile")} /> : <NewJob bridge={bridge} onOpen={open} recent={jobs} />)}
           {page === "settings" && <SettingsPage bridge={bridge} view={view} onView={onView} section={settingsSection} onShowGuide={onReplayGuide} />}

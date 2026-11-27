@@ -3,7 +3,7 @@
 // The Connect step is the same component Settings uses.
 import { useEffect, useState } from "react";
 import type { AccessView, CvAppBridge } from "../shared/contract.ts";
-import { Connect } from "./Connect.tsx";
+import { Connect, PlanNotice } from "./Connect.tsx";
 import { ONBOARDING as T } from "./onboarding-messages.ts";
 import { APPEARANCE } from "./settings-messages.ts";
 import { applyAppearance } from "./theme.ts";
@@ -49,6 +49,7 @@ export function Onboarding({ bridge, onDone }: { bridge: CvAppBridge; onDone: (t
             <>
               <h1 className="ob-title">{T.connect.title}</h1><p className="ob-body">{T.connect.body}</p>
               <Connect bridge={bridge} initial={view} onView={setView} embedded />
+              <PlanNotice bridge={bridge} view={view} onView={setView} />
               {connected && <p className="ob-ok" role="status" data-testid="ob-connected"><Icon name="check" />{T.connect.connected}</p>}
             </>
           )}

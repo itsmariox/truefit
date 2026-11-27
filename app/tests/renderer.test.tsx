@@ -123,7 +123,7 @@ describe("the Connect screen", () => {
     fireEvent.click(await screen.findByTestId("status-line"));
     const card = await screen.findByTestId("connection-card");
     expect(card.textContent).toContain("Using Claude plan");
-    for (const n of ["Test connection", "Usage", "Disconnect", "Use a different account"]) expect(within(card).getByRole("button", { name: n })).toBeTruthy();
+    for (const n of ["Test connection", "Manage usage", "Disconnect", "Use a different account"]) expect(within(card).getByRole("button", { name: n })).toBeTruthy();
     expect(screen.getAllByTestId("connection-card").length).toBe(1);
   });
   it("Test connection answers in the approved words", async () => {
@@ -816,16 +816,16 @@ describe("ChatGPT on the Connect screen", () => {
     await screen.findByTestId("connect");
     expect(screen.getByRole("tab", { name: "Claude" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: "ChatGPT" }));
-    expect(await screen.findByRole("button", { name: "Connect ChatGPT" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Continue with ChatGPT" })).toBeTruthy();
     expect(screen.getByTestId("plan-line").textContent).toBe("Uses your own ChatGPT plan. OpenAI decides how plans may be used.");
     expect(screen.getByTestId("beta-note").textContent).toContain("Beta"); expect(screen.getByTestId("beta-note").textContent).not.toMatch(/API key/i);
     expect(screen.getByTestId("connect").textContent).not.toMatch(/Claude subscription|API key/);
     await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("OpenAI is not connected"));
   });
-  it("Connect ChatGPT shows the sign-in link on the sign-in host, has no code to paste, and can be cancelled", async () => {
+  it("Continue with ChatGPT shows the sign-in link on the sign-in host, has no code to paste, and can be cancelled", async () => {
     render(<App bridge={createMockBridge("fresh")} />);
     fireEvent.click(await screen.findByRole("tab", { name: "ChatGPT" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
     const link = await screen.findByTestId("signin-link", undefined, { timeout: 3000 }); expect(link.textContent).toMatch(/^https:\/\/auth\.openai\.com\//);
     expect(screen.queryByTestId("signin-code")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -833,14 +833,23 @@ describe("ChatGPT on the Connect screen", () => {
   });
   it("when the plan is connected there is ONE card: 'Using ChatGPT plan' with Test connection, Usage, Disconnect and Use a different account", async () => {
     render(<App bridge={createMockBridge("openai")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
     await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Using ChatGPT plan"), { timeout: 9000 }); // connected: the app moves on to the New job form
     fireEvent.click(document.querySelector('nav button[aria-label="Settings"]')!);
     const box = await screen.findByTestId("connection-card");
     expect(box.textContent).toContain("Using ChatGPT plan"); expect(screen.getAllByTestId("connection-card").length).toBe(1);
-    for (const n of ["Test connection", "Usage", "Disconnect", "Use a different account"]) expect(within(box).getByRole("button", { name: n })).toBeTruthy();
+    for (const n of ["Test connection", "Manage usage", "Disconnect", "Use a different account"]) expect(within(box).getByRole("button", { name: n })).toBeTruthy();
     fireEvent.click(within(box).getByRole("button", { name: "Disconnect" }));
     await waitFor(() => expect(screen.queryByTestId("connection-card")).toBeNull());
+  }, 20000);
+  it("after the FIRST ChatGPT sign-in a one-time notice shows (one sentence, Manage usage link, Got it); it does not block anything and is gone for good once closed", async () => {
+    const bridge = createMockBridge("openai"); const { unmount } = render(<App bridge={bridge} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    const notice = await screen.findByTestId("plan-notice", undefined, { timeout: 9000 });
+    expect(notice.textContent).toContain("You're using your ChatGPT plan"); expect(within(notice).getByRole("button", { name: "Manage usage" })).toBeTruthy();
+    expect(screen.getByTestId("main")).toBeTruthy(); expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(within(notice).getByRole("button", { name: "Got it" })); await waitFor(() => expect(screen.queryByTestId("plan-notice")).toBeNull());
+    unmount(); render(<App bridge={bridge} />); await screen.findByTestId("main"); await new Promise((r) => setTimeout(r, 300)); expect(screen.queryByTestId("plan-notice")).toBeNull(); // not again after a restart
   }, 20000);
   it("switching service from a connected app asks first: staying changes nothing, switching re-words the screen", async () => {
     render(<App bridge={createMockBridge("connected")} />);

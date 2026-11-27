@@ -34,7 +34,7 @@ export const boolean: Validator<boolean> = (x) => (typeof x === "boolean" ? x : 
 // What the page is shown. The main process builds the wording from the approved message catalogue; the page only displays it (a button is an id plus its label).
 export type UiAction = { id: string; label: string };
 export type UiMessage = { id: string; tone: "ok" | "info" | "warn" | "error"; title: string; body: string; actions: UiAction[]; details: string };
-export type AccessView = { provider: "claude" | "openai"; message: UiMessage; kind: string; mode: "subscription" | null; connected: boolean; planLine: string; plan: string | null };
+export type AccessView = { provider: "claude" | "openai"; message: UiMessage; kind: string; mode: "subscription" | null; connected: boolean; planLine: string; plan: string | null; planNotice: boolean };
 export type UiBackup = { id: string; createdAt: string | null; reason: string | null };
 export type StartPhase = "starting" | "ready" | "damaged" | "too-new" | "upgrade-failed" | "failed";
 export type StartStatus = { phase: StartPhase; backups: UiBackup[] };

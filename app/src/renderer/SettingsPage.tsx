@@ -68,6 +68,7 @@ export function SettingsPage({ bridge, view, onView, section = "ai", onShowGuide
         {sec("telegram", TG.title, <Telegram bridge={bridge} />)}
         {sec("usage", T.usage, <>
           <p className="muted set-intro">{T.usageNote}</p>
+          {view?.provider === "openai" && <p><Button onClick={() => void bridge.invoke("app:openLink", { url: "https://chatgpt.com/settings/usage" })} data-testid="usage-manage">Manage usage</Button></p>}
           {s.usage.length > 0 ? <section className="set-card set-pad" data-testid="usage"><h2 className="set-title">{T.usage}</h2>{s.usage.map((l) => <p key={l} className="muted">{l}</p>)}</section> : <p className="muted">{T.none}</p>}</>)}
         {sec("data", T.data, <SettingsCard><p className="muted set-pad">{T.dataNote}</p>
           <SettingRow title={T.export}><Button disabled={busy} onClick={() => void doExport()}>{T.export}</Button></SettingRow>

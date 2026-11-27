@@ -99,7 +99,7 @@ export function Connect({ bridge, initial, onView, embedded }: { bridge: CvAppBr
           </div>
           <div className="row">
             <Button disabled={busy} onClick={() => void act("test")} data-testid="conn-test">Test connection</Button>
-            <Button disabled={busy} onClick={() => void act("open_account")} data-testid="conn-usage">Usage</Button>
+            <Button disabled={busy} onClick={() => void act("open_account")} data-testid="conn-usage">Manage usage</Button>
             <Button disabled={busy} onClick={() => void disconnect(false)} data-testid="conn-disconnect">Disconnect</Button>
             <Button disabled={busy} onClick={() => (provider === "openai" ? void disconnect(true) : void act("signin"))} data-testid="conn-other-account">Use a different account</Button>
           </div>
@@ -113,6 +113,19 @@ export function Connect({ bridge, initial, onView, embedded }: { bridge: CvAppBr
         </>
       )}
       {result && !finishedSignIn && !signin && <Banner message={result} busy={busy} handled={(id) => HANDLED.has(id)} onAction={(id) => void act(id)} />}
+    </div>
+  );
+}
+
+// The one-time notice OpenAI's sign-in guidelines ask for after the FIRST ChatGPT sign-in: one sentence, a usage link, and a button to close it. It never blocks anything; once closed
+// (saved on this Mac) it does not come back.
+export function PlanNotice({ bridge, view, onView }: { bridge: CvAppBridge; view: AccessView | null; onView: (v: AccessView) => void }) {
+  if (!view || !view.planNotice) return null;
+  const close = async () => { await bridge.invoke("settings:set", { patch: { planNoticeDismissed: true } }); const r = await bridge.invoke("access:get"); if (r.ok) onView(r.data); };
+  return (
+    <div className="plan-notice" role="status" data-testid="plan-notice">
+      <p><strong>You're using your ChatGPT plan.</strong> Eligible requests count towards it. <button type="button" className="linkbtn" onClick={() => void bridge.invoke("app:openLink", { url: USAGE_URL.openai })} data-testid="plan-notice-usage">Manage usage</button></p>
+      <Button onClick={() => void close()} data-testid="plan-notice-close">Got it</Button>
     </div>
   );
 }

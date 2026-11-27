@@ -35,7 +35,7 @@ export function createDataHandlers(d: Deps): Pick<Handlers, "history:search" | "
     "history:summary": (): UiSummary => { const s = historySummary(core().db); return { jobs: s.jobs, analysed: s.analysed, built: s.built, avgFit: s.averageFit === null ? null : Math.round(s.averageFit), apply: s.verdicts.apply ?? 0, long_shot: s.verdicts.long_shot ?? 0, skip: s.verdicts.skip ?? 0 }; },
     "settings:get": () => view(),
     "settings:set": ({ patch }) => {
-      const p: Record<string, unknown> = {}, map: Record<string, string> = { tone: "tone", accent: "accent", appearance: "appearance", updateCheck: "updateCheck", startAtLogin: "startAtLogin", onboardingDone: "onboarding.done" };
+      const p: Record<string, unknown> = {}, map: Record<string, string> = { tone: "tone", accent: "accent", appearance: "appearance", updateCheck: "updateCheck", startAtLogin: "startAtLogin", onboardingDone: "onboarding.done", planNoticeDismissed: "openai.planNoticeDismissed" };
       for (const [k, v] of Object.entries(patch)) { if (!Object.hasOwn(map, k)) return { ok: false, errors: ["That setting can't be changed here."] }; p[map[k]] = v; }
       const r = core().settings.set(p as never);
       if (!r.ok) return { ok: false, errors: ["One of those values isn't allowed, so nothing was changed."] };
