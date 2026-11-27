@@ -14,6 +14,8 @@ Truefit includes or depends on the following. Each keeps its own licence; this l
 | Vite, electron-vite, Vitest, Playwright, @electron/packager, @electron/fuses, axe-core | build and test only (not shipped) | MIT, Apache-2.0 and MPL-2.0 (axe-core) |
 | OpenAI API and Sign in with ChatGPT | talking to OpenAI | OpenAI's terms. No OpenAI code or program is bundled (plain HTTPS from the app). Using a ChatGPT plan is subject to OpenAI's Sign in with ChatGPT terms, which have not been read yet (see docs/OPENAI-BUILD-ISSUES.md). |
 
+OpenAI logo: the "Continue with ChatGPT" button is plain text and carries no OpenAI logo. OpenAI's page https://developers.openai.com/siwc/website points to SVG files for web sign-in buttons but states no licence or usage terms for them and says only to "use approved OpenAI branding and assets", so none is bundled. Add the logo only once OpenAI provides terms that allow it, and record the source and licence here.
+
 TO CHECK before release: the exact licence of every package in the shipped bundle (run a licence report on `app/node_modules` production dependencies), and the Anthropic terms for redistributing the Claude program inside an app.
 
 ## Speech to text (voice)

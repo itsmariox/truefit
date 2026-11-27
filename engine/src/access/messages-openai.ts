@@ -23,7 +23,7 @@ export function describeOpenAIState(s: AccessState, _now: Date, extra: { details
     case "expired": return M("oai.state.expired", "error", "ChatGPT needs you to connect again", "Your ChatGPT connection has ended, or it was removed in your ChatGPT settings. Nothing is lost: any job is paused, and you can press Resume after you connect again.", ["reconnect"], dt());
     case "subscription_refused": return M("oai.state.subscription_refused", "error", "ChatGPT won't let this app use your plan", "Your account, workspace or region doesn't allow it. Check with the person who runs your ChatGPT account.", ["open_account"], dt());
     case "account_problem": return M("oai.state.account", "error", "There's a problem with your OpenAI account", s.why === "billing" ? "OpenAI couldn't take a payment or your credit has run out. Fix it in your account, then try again. Your jobs are paused, not lost." : "Check your account with OpenAI, then try again. Your jobs are paused, not lost.", ["open_account", "retry"], dt(s.mode, s.why));
-    case "limited": return M("oai.state.limited.subscription", "warn", "You've reached your ChatGPT usage limit", "Either your plan's limit or the limit set for this app has been reached. Check Usage in your ChatGPT settings, then press Resume later. Your jobs are paused, not lost.", ["open_account", "retry"], dt("mode=subscription"));
+    case "limited": return M("oai.state.limited.subscription", "warn", "Usage limit reached", "Review your plan or this app's limit in ChatGPT settings. Your jobs are paused, not lost: press Resume later.", ["open_account", "retry"], dt("mode=subscription"));
     case "unknown":
       return s.reason === "timeout" ? M("oai.state.unknown.timeout", "warn", "OpenAI didn't answer in time", "Check your internet connection, then try again.", ["retry"], dt(s.mode))
         : s.reason === "unreadable" ? M("oai.state.unknown.unreadable", "error", "Couldn't read your saved ChatGPT connection", "Your Mac wouldn't let the app read it. Make sure your Mac is unlocked, then try again, or connect ChatGPT again.", ["retry", "reconnect"], dt(s.mode))
@@ -37,7 +37,7 @@ export function describeOpenAIPause(kind: PauseKind, o: { now: Date; mode?: Mode
   switch (kind) {
     case "auth":
       return M("oai.pause.auth", "error", "ChatGPT needs you to connect again", `${safe}Connect ChatGPT again, then press Resume.`, ["reconnect", "resume"], d());
-    case "rate_limit": return M("oai.pause.rate_limit", "warn", "You've reached your ChatGPT usage limit", `${safe}Check Usage in your ChatGPT settings, then press Resume later.`, ["open_account", "resume"], d());
+    case "rate_limit": return M("oai.pause.rate_limit", "warn", "Usage limit reached", `${safe}Review your plan or this app's limit in ChatGPT settings, then press Resume later.`, ["open_account", "resume"], d());
     case "unavailable": return M("oai.pause.unavailable", "warn", "OpenAI couldn't be reached", `${safe}It may be an outage or your internet connection. Press Resume when it's back.`, ["resume"], d());
     case "account": return M("oai.pause.account", "error", "There's a problem with your OpenAI account or billing", `${safe}Fix it in your account, then press Resume.`, ["open_account", "resume"], d());
     case "timeout": return M("oai.pause.timeout", "warn", "OpenAI took too long to answer", `${safe}Press Resume to try again.`, ["resume"], d());
