@@ -9,10 +9,9 @@ const { openDb } = await import("../src/store/db.ts");
 const { migrate } = await import("../src/store/migrate.ts");
 const { MIGRATIONS } = await import("../src/store/schema.ts");
 const { setSettings } = await import("../src/store/settings-store.ts");
-const { MemorySecretStore, SECRET_NAMES } = await import("../src/store/secrets.ts");
+const { MemorySecretStore } = await import("../src/store/secrets.ts");
 const { createAccessRuntime } = await import("../src/access/runtime.ts");
 const { parseResetsAt } = await import("../src/access/watch.ts");
-const { recordUsage } = await import("../src/access/ledger.ts");
 const { formatWhen } = await import("../src/access/messages.ts");
 const { testConnection } = await import("../src/access/connect.ts");
 const { EXIT } = await import("../src/agents/errors.ts");
@@ -31,15 +30,15 @@ class FakeTimers { t = 0; q: { id: number; at: number; fn: () => void }[] = []; 
   async advance(ms: number) { const target = this.t + ms; for (;;) { const due = this.q.filter((x) => x.at <= target).sort((a, b) => a.at - b.at)[0]; if (!due) break; this.q = this.q.filter((x) => x !== due); this.t = due.at; due.fn(); for (let i = 0; i < 25; i++) await new Promise((r) => setImmediate(r)); } this.t = target; for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); }
 }
 type Outcome = "ok" | "auth" | "server" | "badkey" | { limit: number | null };
-async function rig(o: { mode: "subscription" | "apiKey" | null; notice?: boolean; key?: string; status?: object; script?: (call: number, role: string) => Outcome; cap?: number | null }) {
+async function rig(o: { mode: "subscription" | null; status?: object; script?: (call: number, role: string) => Outcome }) {
   const root = mkdtempSync(path.join(os.tmpdir(), "cvapp-rt-")), db = openDb(":memory:"); migrate(db, MIGRATIONS); const secrets = new MemorySecretStore(), ft = new FakeTimers();
   const clock = () => new Date(T0 + ft.t);
   const st = { out: o.status ?? { loggedIn: true, authMethod: "claude.ai", subscriptionType: "pro", loginExpiresAt: new Date(T0 + 30 * 86400_000).toISOString() } as object };
-  const calls: { role: string; env: Record<string, string>; model: string; prompt: string }[] = []; let source = (m: "subscription" | "apiKey" | null) => (m === "apiKey" ? "ANTHROPIC_API_KEY" : "none"); const state = { forceSource: null as string | null };
+  const calls: { role: string; env: Record<string, string>; model: string; prompt: string }[] = []; let source = () => "none"; const state = { forceSource: null as string | null };
   const query = (a: { prompt: string; options: any }) => { const system = String(a.options.systemPrompt), role = /# Fit analysis/.test(system) ? "analyst" : "coach", idx = calls.length; calls.push({ role, env: a.options.env, model: a.options.model, prompt: String(a.prompt) + "\n" + String(a.options.systemPrompt) });
-    const out = o.script?.(idx, role) ?? "ok", mode = a.options.env.ANTHROPIC_API_KEY ? "apiKey" : "subscription";
+    const out = o.script?.(idx, role) ?? "ok", mode = "subscription";
     return (async function* () {
-      yield { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [], plugins: [], skills: [], cwd: a.options.cwd, permissionMode: "default", apiKeySource: state.forceSource ?? source(mode) };
+      yield { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [], plugins: [], skills: [], cwd: a.options.cwd, permissionMode: "default", apiKeySource: state.forceSource ?? source() };
       if (out === "ok") { yield { type: "result", subtype: "success", is_error: false, structured_output: role === "analyst" ? analysis : { message: "ok" }, total_cost_usd: 0.02, modelUsage: { m: { inputTokens: 100, outputTokens: 20 } }, errors: [] }; return; }
       if (typeof out === "object") { if (out.limit) yield { type: "rate_limit_event", rate_limit_info: { resetsAt: Math.round((T0 + ft.t + out.limit * 60_000) / 1000), status: "rejected" } }; yield { type: "assistant", error: "rate_limit" }; yield { type: "result", subtype: "success", is_error: true, api_error_status: 429, result: "limit reached", total_cost_usd: 0, modelUsage: {}, errors: [] }; throw new Error("Claude Code returned an error result: limit reached"); }
       const e = { auth: ["authentication_failed", null, "Not logged in · Please run /login"], badkey: ["authentication_failed", 401, "Invalid API key · Fix external API key"], server: ["server_error", 500, "Internal error"] }[out] as [string, number | null, string];
@@ -49,7 +48,7 @@ async function rig(o: { mode: "subscription" | "apiKey" | null; notice?: boolean
   const cfg = { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 5, researchTimeoutSeconds: 5, maxAdChars: 30000 };
   const rt = createAccessRuntime({ db, secrets, statusRunner: async () => ({ code: 0, stdout: JSON.stringify(st.out), timedOut: false, failedToStart: false }), query: query as never, now: clock, timers: ft,
     base: { tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), tmpRoot: root, env: { PATH: "/usr/bin" }, now: clock } });
-  if (o.mode) setSettings(db, { "claude.mode": o.mode }, clock()); if (o.notice !== false && o.mode === "subscription") rt.access.acceptNotice(); if (o.key) await secrets.set(SECRET_NAMES.claudeApiKey, o.key); if (o.cap !== undefined) setSettings(db, { "spend.monthlyCapUsd": o.cap }, clock());
+  if (o.mode) setSettings(db, { "claude.mode": o.mode }, clock());
   const jobsDir = path.join(root, "jobs"); mkdirSync(jobsDir);
   const pl = PL.createPipeline({ jobsDir, profile: priya, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: clock });
   const analyse = async () => { const j = await pl.createJob("An ad about marketing. ".repeat(10), "text"); try { const r = await pl.analyse(j); return { job: r.job, err: null as any }; } catch (e: any) { return { job: e.job ?? j, err: e }; } };
@@ -110,24 +109,6 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   w2.stop(); r2.cleanup();
 }
 
-// ---------- S4: the monthly spend cap ----------
-{
-  const r = await rig({ mode: "apiKey", key: "sk-ant-RUNTIMEKEY-0000000000000", cap: 1 });
-  recordUsage(r.db, { at: r.clock().toISOString(), role: "writer", mode: "apiKey", costUsd: 1.05, ok: true });
-  const first = await r.analyse();
-  ok("S4 at the cap the job PAUSES before any call is made (the fake Claude was never reached), with the spend-limit note and the amounts ('$1.05 of your $1.00') in the message", first.err?.kind === "cap" && first.job.status === "paused" && r.calls.length === 0 && r.rt.describePause("cap").body.includes("$1.05 of your $1.00") && r.rows().length === 1);
-  const events: WE[] = [], w = await r.rt.watchPause("cap", (e) => events.push(e))!;
-  setSettings(r.db, { "spend.monthlyCapUsd": 50 }, r.clock()); await w.recheck();
-  ok("S4 the user raises the cap: the watcher (asked to look again) says 'recovered'; nothing has run", events.some((e) => e.type === "recovered") && r.calls.length === 0);
-  const second = await r.resume();
-  ok("S4 Resume finishes the job, using the saved API key (the call's environment carries it) and recording the calls against the API key in the ledger", second.job.status === "analysed" && r.calls.length === 2 && r.calls.every((c) => c.env.ANTHROPIC_API_KEY === "sk-ant-RUNTIMEKEY-0000000000000") && r.rows().filter((x) => x.mode === "apiKey" && x.ok === 1).length === 3);
-  w.stop(); r.cleanup();
-  const r2 = await rig({ mode: "apiKey", key: "sk-ant-RUNTIMEKEY-0000000000000", cap: 1 }); recordUsage(r2.db, { at: r2.clock().toISOString(), role: "w", mode: "apiKey", costUsd: 2, ok: true }); await r2.analyse();
-  const ev2: WE[] = [], w2 = await r2.rt.watchPause("cap", (e) => ev2.push(e))!; await r2.ft.advance(20 * 86400_000);
-  ok("S4 a cap that is never raised is lifted by the new month (the poll notices it): 'recovered' only after the month ends", ev2.some((e) => e.type === "recovered") && ev2.filter((e) => e.type === "waiting").length >= 2);
-  w2.stop(); r2.cleanup();
-}
-
 // ---------- S5: an outage ----------
 {
   const r = await rig({ mode: "subscription", script: (i) => (i === 0 ? "server" : "ok") });
@@ -142,34 +123,13 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
 // ---------- S6: nothing is connected yet: always a PAUSE with the sign-in message ----------
 {
   const cases: [string, Parameters<typeof rig>[0], ((r: Awaited<ReturnType<typeof rig>>) => void) | null][] = [
-    ["no way to connect chosen", { mode: null }, null], ["subscription chosen, notice not accepted", { mode: "subscription", notice: false }, null], ["API key chosen, no key saved", { mode: "apiKey" }, null],
-    ["API key chosen, the saved key cannot be read", { mode: "apiKey", key: "sk-ant-x-0000000000000000000" }, (r) => { r.secrets.get = async () => { throw new Error("keychain locked"); }; }],
+    ["no way to connect chosen", { mode: null }, null],
   ];
   for (const [name, opts, tweak] of cases) {
     const r = await rig(opts); tweak?.(r); const res = await r.analyse();
     ok(`S6 ${name}: the job PAUSES (kind auth, resumable) with the sign-in message, Claude is never called, nothing is recorded in the ledger`, res.err?.kind === "auth" && res.err.pausable && res.job.status === "paused" && r.calls.length === 0 && r.rows().length === 0 && /call not started/.test(res.err.message));
     r.cleanup();
   }
-}
-
-// ---------- S7: the way to connect is read at EVERY call ----------
-{
-  const r = await rig({ mode: "subscription", script: (i) => (i === 0 ? "auth" : "ok") });
-  await r.analyse(); const j0 = (await r.pl.listJobs())[0];
-  setSettings(r.db, { "claude.mode": "apiKey" }, r.clock()); await r.rt.access.saveApiKey("sk-ant-SWITCHEDKEY-000000000000"); const res = await r.resume();
-  ok("S7 the user switches to an API key while a job is paused: the next call uses the key (and the old 'expired' error is gone), the first call never had one", res.job.status === "analysed" && r.calls[0].env.ANTHROPIC_API_KEY === undefined && r.calls[1].env.ANTHROPIC_API_KEY === "sk-ant-SWITCHEDKEY-000000000000" && j0.status === "paused");
-  r.cleanup();
-}
-
-// ---------- S8: a call that used the wrong credential, and errors that are not about access ----------
-{
-  const r = await rig({ mode: "apiKey", key: "sk-ant-MISMATCHKEY-00000000000" }); r.state.forceSource = "none";
-  const res = await r.analyse();
-  ok("S8 a key call whose session says it used the subscription is stopped (a FAILED job, not a pause: this is not something Resume fixes), and no access error is remembered for it", res.job.status === "failed" && r.rt.access.lastError() === null && r.rows().length === 1 && r.rows()[0].error_code === EXIT.isolation);
-  r.cleanup();
-  const r2 = await rig({ mode: "apiKey", key: "sk-ant-BADKEY-0000000000000000", script: () => "badkey" }); const res2 = await r2.analyse();
-  ok("S8 a key the service refuses pauses the job and the state becomes key_invalid; saving a different key clears it", res2.err?.kind === "auth" && (await r2.rt.access.state()).kind === "key_invalid" && /API key/.test(r2.rt.describePause("auth").title) && !/sign in/i.test(r2.rt.describePause("auth").body) && (await r2.rt.access.saveApiKey("sk-ant-NEWKEY-00000000000000"), (await r2.rt.access.state()).kind === "key_saved"));
-  r2.cleanup();
 }
 
 // ---------- the watcher can never resume anything; reset-time reading; timers ----------

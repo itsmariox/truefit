@@ -11,7 +11,7 @@ if (process.env.CVAPP_LIVE !== "1") { console.log("set CVAPP_LIVE=1 (real calls;
 const dir = path.dirname(fileURLToPath(import.meta.url)), root = path.join(dir, "..");
 const { query } = await import("@anthropic-ai/claude-agent-sdk");
 const { openDb } = await import("../src/store/db.ts"); const { migrate } = await import("../src/store/migrate.ts"); const { MIGRATIONS } = await import("../src/store/schema.ts");
-const { setSettings } = await import("../src/store/settings-store.ts"); const { MemorySecretStore, SECRET_NAMES } = await import("../src/store/secrets.ts");
+const { setSettings } = await import("../src/store/settings-store.ts"); const { MemorySecretStore } = await import("../src/store/secrets.ts");
 const { createAccessRuntime } = await import("../src/access/runtime.ts"); const { spawnRunner } = await import("../src/access/status.ts"); const { findBundledClaude } = await import("../src/access/access.ts");
 const { testConnection, VALIDATION_MODEL } = await import("../src/access/connect.ts"); const { loadConfig } = await import("../src/config.ts"); const PL = await import("../src/pipeline.ts");
 const bin = findBundledClaude(); if (!bin) { console.error("the bundled Claude program was not found"); process.exit(2); }
@@ -19,11 +19,10 @@ const profile = JSON.parse(readFileSync(path.join(dir, "fixtures", "profile-priy
 let failures = 0; const ok = (n: string, c: boolean) => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n); };
 const tmp = mkdtempSync(path.join(os.tmpdir(), "cvapp-liveaccess-"));
 
-async function scenario(name: string, o: { mode: "subscription" | "apiKey"; key?: string; configDir?: string }) {
+async function scenario(name: string, o: { mode: "subscription"; configDir?: string }) {
   const db = openDb(":memory:"); migrate(db, MIGRATIONS); const secrets = new MemorySecretStore();
-  setSettings(db, { "claude.mode": o.mode }, new Date()); if (o.key) await secrets.set(SECRET_NAMES.claudeApiKey, o.key);
+  setSettings(db, { "claude.mode": o.mode }, new Date());
   const rt = createAccessRuntime({ db, secrets, statusRunner: spawnRunner(bin!), query: query as never, base: { tone: "friendly", config: cfg, skillsDir: path.join(root, "skills"), tmpRoot: tmp, env: process.env, configDir: o.configDir } });
-  if (o.mode === "subscription") rt.access.acceptNotice();
   const jobsDir = path.join(tmp, name, "jobs"); mkdirSync(jobsDir, { recursive: true });
   const pl = PL.createPipeline({ jobsDir, profile, runnerFor: rt.runnerFor, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" } });
   const job = await pl.createJob("Marketing Executive at Brightwell Home (a fictional company). Weekly email campaigns, social posts, Google Analytics reporting. ".repeat(4), "text");
@@ -38,23 +37,6 @@ async function scenario(name: string, o: { mode: "subscription" | "apiKey"; key?
   ok("A (live) no login: the real program says 'Not logged in'; the job PAUSES (kind auth, resumable) with the catalogue's sign-in note; the access state is expired/not connected; ONE failed row with cost 0 in the ledger", r.err?.kind === "auth" && r.err.pausable && r.err.job?.status === "paused" && r.err.job.note === "Claude needs you to sign in again." && ["expired", "not_connected"].includes(r.state.kind) && r.rows.length === 1 && r.rows[0].ok === 0 && r.rows[0].cost_usd === 0);
   console.log("   state:", r.state.kind, "| message:", r.rt.describePause("auth").title, "|", r.rt.describePause("auth").body);
   r.db.close();
-}
-// B: a wrong API key while the real subscription login is present (it must NOT fall back to the subscription)
-{
-  const r = await scenario("B", { mode: "apiKey", key: "sk-ant-api03-LIVECHECKFAKEFAKEFAKEFAKEFAKEFAKE-FAKE" });
-  ok("B (live) a wrong API key with the real subscription login present: the service refuses it (no silent fall back to the subscription); the job PAUSES (kind auth); the state is key_invalid; ONE failed row, mode apiKey, cost 0", r.err?.kind === "auth" && r.err.job?.status === "paused" && r.state.kind === "key_invalid" && r.rows.length === 1 && r.rows[0].ok === 0 && r.rows[0].mode === "apiKey" && r.rows[0].cost_usd === 0);
-  console.log("   state:", r.state.kind, "| message:", r.rt.describePause("auth", { details: "" }).title, "→ for the state:", (await import("../src/access/messages.ts")).describeState(r.state, new Date()).title);
-  r.db.close();
-}
-// D: a refused key through connectWithKey (the way the Settings screen saves a key): nothing is saved, no mode changes
-{
-  const { connectWithKey } = await import("../src/access/connect.ts"); const { createAccess } = await import("../src/access/access.ts");
-  const db = openDb(":memory:"); migrate(db, MIGRATIONS); const secrets = new MemorySecretStore();
-  const access = createAccess({ db, secrets, run: spawnRunner(bin!) });
-  const r = await connectWithKey("sk-ant-api03-LIVECHECKFAKEFAKEFAKEFAKEFAKEFAKE-FAKE", { query: query as never, env: process.env, db, access, tmpRoot: tmp });
-  const rows = db.all<{ ok: number; mode: string; cost_usd: number }>("SELECT ok, mode, cost_usd FROM usage");
-  ok("D (live) a refused key through connectWithKey: the answer is 'access' with the state key_invalid, NOTHING is saved, no mode is set, and the ledger has one failed row (mode apiKey, cost 0)", !r.ok && r.kind === "access" && r.state?.kind === "key_invalid" && (await secrets.get(SECRET_NAMES.claudeApiKey)) === null && access.lastError() === null && rows.length === 1 && rows[0].ok === 0 && rows[0].cost_usd === 0);
-  db.close();
 }
 // E: the REAL sign-in through createSignIn (opt-in): link, then cancel; nothing is logged in and the Keychain is unchanged
 if (process.env.CVAPP_LIVE_SIGNIN === "1") {
