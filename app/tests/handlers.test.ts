@@ -11,7 +11,6 @@ import { rig, priya } from "./core-rig.ts";
 let failures = 0;
 const ok = (n: string, c: boolean) => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n); };
 const root = mkdtempSync(path.join(os.tmpdir(), "cvapp-handlers-")); mkdirSync(path.join(root, "tmp"));
-const KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE-FAKE";
 try {
   const R = rig(root); const ready: string[] = [];
   const host = createHost({ start: () => startApp(R.deps()), onReady: () => ready.push("ready") });
@@ -24,26 +23,29 @@ try {
   ok("2. after start-up the status is 'ready' and the core was handed over once", host.status().phase === "ready" && ready.length === 1);
 
   let v = await h["access:get"](undefined);
-  ok("3. a fresh app: 'choose how to connect', two buttons with their approved labels, not connected, and the notice text is there", v.kind === "not_chosen" && v.message.tone === "info" && v.message.actions.map((a) => a.label).join() === "Use my Claude subscription,Use an API key" && !v.connected && v.mode === null && v.notice.points.length === 3 && /I understand/.test(v.notice.checkbox));
-  v = await h["access:chooseMode"]({ mode: "subscription" });
-  ok("4. choosing the subscription asks for the notice to be read; the change is pushed to the page", v.kind === "notice_needed" && !v.noticeAccepted && v.mode === "subscription" && pushed.changed.at(-1)?.kind === "notice_needed");
-  v = await h["access:acceptNotice"](undefined);
-  ok("5. ticking the notice is remembered, and with Claude's program reporting a signed-in Pro plan the state is 'connected' with a Test connection button", v.kind === "connected" && v.connected && v.noticeAccepted && /Pro plan/.test(v.message.body) && v.message.actions.map((a) => a.label).join() === "Test connection");
-
+  ok("3. a fresh app: ONE 'Connect Claude' button, not connected, nothing chosen yet, and the one line under it says who decides how plans may be used (no notice, no tick box)", v.kind === "not_chosen" && v.message.tone === "info" && v.message.actions.map((a) => a.label).join() === "Connect Claude" && !v.connected && v.mode === null && v.planLine === "Uses your own Claude plan. Anthropic decides how plans may be used." && !("notice" in v) && !("noticeAccepted" in v));
+  const si = await h["access:signIn"](undefined); await new Promise((r) => setTimeout(r, 80));
+  ok("4. pressing Connect chooses the plan way by itself and starts the sign-in; here no Claude program exists, so it ends with the plain 'program couldn't start' message, the page is told it is no longer running, and a second press is allowed again", si.started === true && pushed.signin.at(-1)?.running === false && pushed.signin.at(-1)?.message.id === "signin.not_runnable" && (await h["access:signIn"](undefined)).started === true);
+  await new Promise((r) => setTimeout(r, 80)); v = await h["access:get"](undefined);
+  ok("5. with Claude's own login present (the pretend program reports a Pro plan) the state is now 'connected' with a Test connection button, and the plan is reported", v.kind === "connected" && v.connected && v.mode === "subscription" && /Pro plan/.test(v.message.body) && v.plan === "pro" && v.message.actions.map((a) => a.label).join() === "Test connection");
   const t = await h["access:test"](undefined);
-  ok("6. 'Test connection' runs one tiny call and answers in the approved words", t.message?.id === "test.ok" && t.message.tone === "ok" && R.script.calls === 1);
+  ok("6. 'Test connection' runs one tiny call and answers in the approved words, with no money in them", t.message?.id === "test.ok" && t.message.tone === "ok" && R.script.calls === 1 && !/\$/.test(t.message.body));
+  ok("7. cancelling and pasting a code with nothing running do nothing harmful", (await h["access:cancelSignIn"](undefined)).cancelled === true && (await h["access:submitCode"]({ code: "abc" })).accepted === false);
 
-  const si = await h["access:signIn"](undefined); await new Promise((r) => setTimeout(r, 50));
-  ok("7. a sign-in that cannot start (no Claude program in this test) ends with the plain 'program couldn't start' message and the page is told it is no longer running", si.started === true && pushed.signin.at(-1)?.running === false && pushed.signin.at(-1)?.message.id === "signin.not_runnable" && (await h["access:signIn"](undefined)).started === true);
-  ok("8. cancelling and pasting a code with nothing running do nothing harmful", (await h["access:cancelSignIn"](undefined)).cancelled === true && (await h["access:submitCode"]({ code: "abc" })).accepted === false);
-
-  await h["access:chooseMode"]({ mode: "apiKey" });
-  const sk = await h["access:saveKey"]({ key: "not a key" });
-  ok("9. something that is not a key is refused with the 'doesn't look like an API key' message and nothing is saved", sk.message?.id === "key.malformed" && !sk.view.connected);
-  const calls0 = R.script.calls; const good = await h["access:saveKey"]({ key: KEY });
-  ok("10. a key that looks right is checked with one tiny call and saved; the answer is the approved 'working and saved' message", good.message?.id === "key.saved" && good.view.connected === true && good.view.kind === "key_saved" && R.script.calls === calls0 + 1 && (await R.secrets.get("claude-api-key")) === KEY);
-  const everything = JSON.stringify([v, sk, good, t, pushed]);
-  ok("11. the key is never sent back to the page, in any message, detail or event", !everything.includes(KEY) && !everything.includes("FAKEFAKE"));
+  // a real sign-in with a pretend Claude program: link, approve, then the connection is tested BY ITSELF
+  const prog = path.join(root, "fake-claude.sh"); writeFileSync(prog, '#!/bin/sh\necho "Opening browser to sign in..."\necho "https://claude.ai/oauth/authorize?code=abc "\nexit 0\n', { mode: 0o755 });
+  const R5 = rig(path.join(root, "r5")); const host5 = createHost({ start: () => startApp({ ...R5.deps(), claudeBinary: prog }), onReady: () => undefined });
+  const p5: SignInProgress[] = []; const h5 = createCoreHandlers({ host: host5, now: R5.clock, push: { signin: (p) => p5.push(p), changed: () => undefined }, copy: () => undefined });
+  mkdirSync(path.join(root, "r5", "tmp"), { recursive: true }); await host5.start();
+  await h5["access:signIn"](undefined); for (let i = 0; i < 60 && p5.at(-1)?.running !== false; i++) await new Promise((r) => setTimeout(r, 100));
+  const ids = p5.map((p) => p.message.id);
+  ok("8. after the browser approval the app TESTS the connection by itself (one call) and only then says 'You're signed in': starting, link, waiting, confirming, testing, then the final message", ids.includes("signin.link") && ids.indexOf("signin.testing") > ids.indexOf("signin.confirming") && p5.at(-1)?.message.id === "signin.ok" && p5.at(-1)?.running === false && R5.script.calls === 1);
+  ok("9. the connection test went through the usage ledger as a request (counts only, no money)", ((await host5.core()!.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM usage WHERE role = 'test'"))?.n ?? 0) === 1);
+  await host5.core()!.shutdown({ finalBackup: false });
+  const dis = await h["access:signOut"]({ forget: false }); v = await h["access:get"](undefined);
+  ok("10. Disconnect (Claude) only makes the app forget the connection: the screen says 'Connect Claude' again and Claude's own login is not touched (the status program is never asked to sign out)", dis.cleared === true && dis.revoked === false && v.kind === "not_chosen" && v.mode === null);
+  const everything = JSON.stringify([v, t, pushed]);
+  ok("11. no key, token or path is ever sent back to the page, in any message, detail or event", !everything.includes("sk-ant") && !everything.includes(root));
   ok("12. copying diagnostics goes through the copy function, once", (await h["app:copy"]({ text: "x" })).copied === true && pushed.copied.join() === "x");
   await host.core()!.shutdown(); // a normal quit: writes the last backup
 

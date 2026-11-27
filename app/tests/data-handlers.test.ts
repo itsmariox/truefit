@@ -12,7 +12,7 @@ const settle = async (c: { queue: { snapshot(): { entries: { state: string }[]; 
 const root = mkdtempSync(path.join(os.tmpdir(), "cvapp-datah-")); mkdirSync(path.join(root, "tmp"));
 try {
   const R = rig(root); const host = createHost({ start: () => startApp(R.deps()), onReady: () => undefined }); await host.start(); const core = host.core()!;
-  core.access.chooseMode("subscription"); core.access.acceptNotice(); core.profile.save(priya);
+  core.access.chooseMode("subscription"); core.profile.save(priya);
   const login: boolean[] = [], looks: string[] = []; let dest: string | null = path.join(root, "out.zip"), quits = 0;
   let importFile: string | null = null, changed = 0;
   let textDest: string | null = null, suggestedSeen = "", formatSeen = "", pdfHtml = "";
@@ -27,9 +27,10 @@ try {
   const sm = await h["history:summary"](undefined);
   ok("4. the summary counts jobs, analysed jobs, the verdict split and the average fit", sm.jobs === 2 && sm.analysed === 2 && sm.apply === 2 && sm.avgFit === 70 && sm.built === 0);
   const st = await h["settings:get"](undefined);
-  ok("5. settings come with their allowed options and the app version", st.tone === "friendly" && st.tones.includes("concise") && st.accents.includes("oxford") && st.version === "9.9.9" && st.notify.analysed === true);
-  const set = await h["settings:set"]({ patch: { tone: "concise", notifyFailed: false, capUsd: 25, startAtLogin: true } });
-  ok("6. a valid change is saved and read back, and 'start at login' reaches the login item", set.ok && set.settings.tone === "concise" && set.settings.notify.failed === false && set.settings.capUsd === 25 && login.join() === "true");
+  ok("5. settings come with their allowed options and the app version", st.tone === "friendly" && st.tones.includes("concise") && st.accents.includes("oxford") && st.version === "9.9.9");
+  const set = await h["settings:set"]({ patch: { tone: "concise", startAtLogin: true } });
+  ok("6. a valid change is saved and read back, and 'start at login' reaches the login item", set.ok && set.settings.tone === "concise" && login.join() === "true");
+  ok("6a. the removed settings (notifications, spend limit) cannot be changed from the page any more, and the settings view carries none of them", !(await h["settings:set"]({ patch: { notifyFailed: false } })).ok && !(await h["settings:set"]({ patch: { capUsd: 25 } })).ok && !("notify" in (await h["settings:get"](undefined))) && !("capUsd" in (await h["settings:get"](undefined))));
   ok("6b. the first-run guide starts as not done, can be marked done from the page, and is part of the settings view", (await h["settings:get"](undefined)).onboardingDone === false && (await h["settings:set"]({ patch: { onboardingDone: true } })).ok && (await h["settings:get"](undefined)).onboardingDone === true && !(await h["settings:set"]({ patch: { onboardingDone: "yes" } })).ok);
   const look0 = (await h["settings:get"](undefined)).appearance, look1 = await h["settings:set"]({ patch: { appearance: "dark" } }), look2 = await h["settings:set"]({ patch: { appearance: "neon" } });
   ok("6c. the app looks light until told otherwise; 'dark' is saved and reaches the window, 'neon' is refused and changes nothing", look0 === "light" && look1.ok && look1.settings.appearance === "dark" && looks.join() === "dark" && !look2.ok && (await h["settings:get"](undefined)).appearance === "dark");

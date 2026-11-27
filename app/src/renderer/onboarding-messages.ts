@@ -2,7 +2,7 @@
 import { branded } from "./service.ts";
 const ONBOARDING_RAW = {
   back: "Back", next: "Continue",
-  steps: ["Welcome", "How it stays honest", "Connect Claude", "Your profile"],
+  steps: ["Welcome", "How it stays honest", "Connect your AI", "Your profile"],
   welcome: {
     title: "Know if a job is worth it before you apply.",
     body: "Paste a job ad. Truefit tells you how well you fit, and why, using only facts you have confirmed about yourself.",
@@ -13,12 +13,12 @@ const ONBOARDING_RAW = {
   honest: {
     title: "Only what's true leaves your profile.",
     points: [
-      { head: "Only your own words count.", text: "Claude only ever sees what came from your CV or from you. Anything it guessed waits for your look on your Mac." },
-      { head: "Everything stays on this Mac.", text: "No account, no tracking. The only thing sent out is what Claude needs to read an ad or write your CV." },
+      { head: "Only your own words count.", text: "The AI only ever sees what came from your CV or from you. Anything it guessed waits for your look on your Mac." },
+      { head: "Everything stays on this Mac.", text: "No account, no tracking. The only thing sent out is what the AI service you chose needs to read an ad or write your CV." },
       { head: "Every CV is checked twice.", text: "Each line is traced back to a fact from your own words before you see it." },
     ],
   },
-  connect: { title: "Connect Claude", body: "Truefit uses your own Claude subscription, or an API key. Nothing else to install.", connected: "Claude is connected." },
+  connect: { title: "Connect your AI", body: "Truefit uses your own AI plan. Choose a service, press Connect and approve it in your browser. Nothing else to install.", connected: "You are connected." },
   choose: {
     title: "Build your profile.", body: "Truefit needs to know your work before it can score a job. Pick the way that's quickest for you.",
     cv: "Import from my CV", cvHint: "Upload your CV file. Our agents read it and build your profile for you.",
@@ -26,7 +26,7 @@ const ONBOARDING_RAW = {
   },
   wizard: {
     stepOf: (i: number, n: number) => `Step ${i} of ${n}`, next: "Next", finish: "Build my profile", later: "Skip, I'll finish this in my profile", saving: "Saving…", back: "Back",
-    privacy: "Everything you type or say here stays on this Mac. Dictation is turned into text on this Mac too. Nothing is sent to Claude in this part.",
+    privacy: "Everything you type or say here stays on this Mac. Dictation is turned into text on this Mac too. Nothing is sent to an AI service in this part.",
     saveFailed: "That didn't save:", exists: "You already have a profile, and this would replace it. Edit it on your Profile page instead, or go back.", optional: "Optional",
     you: { title: "Let's start with you.", body: "This goes at the top of your CV, so use the name you apply under.", name: "Full name", city: "City", country: "Country", cityHint: "Employers filter by location, so write it the way they would search.", ph: { name: "e.g. Sam Example", city: "e.g. Leeds", country: "e.g. United Kingdom" } },
     contact: { title: "How should employers reach you?", body: "Recruiters and the application systems read these lines. Use an email address you check every day.", email: "Email address", phone: "Phone number", linkedin: "LinkedIn link", github: "GitHub link", website: "Website", emailHint: "Plain and professional works best.", linkedinHint: "Optional. Paste the link to your profile.", optionalLinksHint: "Optional. They go in the header of your CV.", ph: { email: "e.g. sam@example.com", phone: "e.g. +44 7700 900123", linkedin: "e.g. linkedin.com/in/sam", github: "e.g. github.com/sam", website: "e.g. sam.example.org" } },
@@ -44,7 +44,7 @@ const ONBOARDING_RAW = {
   import: {
     title: "Import your CV.", body: "Upload your CV and our agents get to work. They read it and build your profile, then you go straight to the app. Anything missing or unclear is flagged in your profile for you to fix.",
     choose: "Choose your CV…", formats: "PDF, Word (.docx) or text file.",
-    privacy: "To do this, the text of your CV is sent to Claude once. Your email address, phone number and LinkedIn link are removed first, on this Mac, before anything is sent.",
+    privacy: "To do this, the text of your CV is sent to the AI service you chose, once. Your email address, phone number and LinkedIn link are removed first, on this Mac, before anything is sent.",
     tooShort: "There isn't enough text in that file to read. Try another file.", failed: "That didn't work. Try again in a moment.",
     stages: ["Reading your CV…", "Finding your jobs and skills…", "Checking each line against your own words…", "Flagging anything that needs your look…"],
   },

@@ -2,7 +2,7 @@
 // title, one or two plain sentences, the buttons that make sense, and a Details text for the technical part. The user never sees a raw error, an error code, a token, a key or an
 // account detail. UK English. DRAFT wording: like the Claude catalogue it is the owner's to approve (see docs/OPENAI-BUILD-ISSUES.md).
 import { redact } from "../checks.ts";
-import { ACTION_LABELS, formatWhen, type ActionId, type Message, type PauseKind, type Tone } from "./messages.ts";
+import { ACTION_LABELS, type ActionId, type Message, type PauseKind, type Tone } from "./messages.ts";
 import type { AccessState, Mode } from "./state.ts";
 import type { TestResult } from "./connect.ts";
 import type { OpenAISignInEvent, OpenAISignInResult } from "./openai-signin.ts";
@@ -14,7 +14,7 @@ export const OPENAI_ACTION_LABELS: Record<ActionId, string> = { ...ACTION_LABELS
 const detail = (...parts: (string | number | null | undefined)[]) => redact(parts.filter((p) => p !== null && p !== undefined && p !== "").join("; "), 300);
 const M = (id: string, tone: Tone, title: string, body: string, actions: ActionId[], details: string): Message => ({ id, tone, title, body, actions, details });
 
-export function describeOpenAIState(s: AccessState, now: Date, extra: { details?: string } = {}): Message {
+export function describeOpenAIState(s: AccessState, _now: Date, extra: { details?: string } = {}): Message {
   const dt = (...p: (string | number | null | undefined)[]) => detail(`state=${s.kind}`, ...p, extra.details);
   switch (s.kind) {
     case "not_chosen": return M("oai.state.not_chosen", "info", "Connect ChatGPT", "Connect your own ChatGPT plan to get started. Your browser will open so you can approve it and allow this app to use your plan.", ["signin"], dt());

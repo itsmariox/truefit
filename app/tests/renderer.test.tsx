@@ -2,20 +2,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../src/renderer/App.tsx";
-import { TOAST_MS } from "../src/renderer/Shell.tsx";
 import { createMockBridge } from "../src/renderer/preview/mock-bridge.ts";
 import { branded, setService } from "../src/renderer/service.ts";
 import { ONBOARDING } from "../src/renderer/onboarding-messages.ts";
+import { ACCENT_HEX } from "../src/renderer/settings-messages.ts";
+import { ACCENTS } from "../../engine/src/cv/html.ts";
 import { STARTUP_COPY } from "../src/renderer/startup-messages.ts";
 import { BUILD } from "../src/renderer/jobs-messages.ts";
 import { PROFILE } from "../src/renderer/profile-messages.ts";
-import { CARD, DUPLICATE, NEW_JOB, REFUSED } from "../src/renderer/jobs-messages.ts";
+import { CARD, DUPLICATE, JOB_NEW, NEW_JOB, REFUSED } from "../src/renderer/jobs-messages.ts";
 vi.mock("../src/renderer/mic.ts", () => ({ micSupported: () => true, startMic: async () => { const m = (globalThis as any).__mic ?? {}; if (m.deny) { const e = new Error("denied"); e.name = "NotAllowedError"; throw e; } m.started = (m.started ?? 0) + 1; return { stop: async () => m.audio ?? "AAAA", snapshot: () => m.audio ?? "AAAA" }; } }));
 import type { CvAppBridge, Result } from "../src/shared/contract.ts";
 
 afterEach(cleanup);
 // Gets through the four steps of the guide for an already-connected user (Continue three times), then starts the profile from scratch. There is no skip.
-const toLastStep = async () => { fireEvent.click(await screen.findByTestId("ob-next")); fireEvent.click(screen.getByTestId("ob-next")); fireEvent.click(await screen.findByRole("button", { name: "Use an API key" })); fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "sk-ant-api03-fakekeyfakekeyfake" } }); fireEvent.click(screen.getByRole("button", { name: "Save and test" })); await screen.findByTestId("ob-connected", undefined, { timeout: 4000 }); fireEvent.click(screen.getByTestId("ob-next")); };
+const toLastStep = async () => { fireEvent.click(await screen.findByTestId("ob-next")); fireEvent.click(screen.getByTestId("ob-next")); fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" })); await screen.findByTestId("ob-connected", undefined, { timeout: 9000 }); fireEvent.click(screen.getByTestId("ob-next")); };
 const throughGuide = async () => { for (let i = 0; i < 3; i++) fireEvent.click(await screen.findByTestId("ob-next")); fireEvent.click(await screen.findByTestId("ob-cv")); fireEvent.click(await screen.findByTestId("cv-choose")); };
 const never: CvAppBridge = { invoke: (() => new Promise(() => undefined)) as never, on: () => () => undefined };
 const failing = (message: string): CvAppBridge => ({ invoke: (async () => ({ ok: false, error: { code: "failed", message } } satisfies Result<never>)) as never, on: () => () => undefined });
@@ -94,54 +95,52 @@ describe("the frame", () => {
 });
 
 describe("the Connect screen", () => {
-  it("a fresh app offers the two choices with the approved labels", async () => {
+  it("a fresh app offers ONE Connect button, the two service tabs, and the one line under the button: no notice, no tick box, no key field", async () => {
     render(<App bridge={createMockBridge("fresh")} />);
     await screen.findByTestId("connect");
-    expect(screen.getByRole("button", { name: "Use my Claude subscription" })).toBeTruthy(); expect(screen.getByRole("button", { name: "Use an API key" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Claude" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Claude" }).getAttribute("aria-selected")).toBe("true"); expect(screen.getByRole("tab", { name: "ChatGPT" })).toBeTruthy();
+    expect(screen.getByTestId("plan-line").textContent).toBe("Uses your own Claude plan. Anthropic decides how plans may be used.");
+    expect(screen.queryByRole("checkbox")).toBeNull(); expect(screen.queryByTestId("notice")).toBeNull(); expect(screen.queryByLabelText("API key")).toBeNull();
+    expect(text()).not.toMatch(/API key|subscription|spend limit/i);
   });
-  it("the subscription needs the notice ticked: Continue stays disabled until the box is ticked, then signing in is offered", async () => {
-    render(<App bridge={createMockBridge("fresh")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use my Claude subscription" }));
-    const notice = await screen.findByTestId("notice");
-    expect(notice.textContent).toContain("What could change");
-    const cont = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement; expect(cont.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox")); expect(cont.disabled).toBe(false); fireEvent.click(cont);
-    await screen.findByRole("button", { name: "Sign in" });
-    expect(screen.queryByTestId("notice")).toBeNull();
-  });
-  it("sign-in shows progress, the link and a Cancel button; Cancel ends it with the approved 'cancelled' message", async () => {
+  it("Connect shows progress, the link and a Cancel button; Cancel ends it with the approved 'cancelled' message", async () => {
     render(<App bridge={createMockBridge("signedout")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
     await screen.findByTestId("signin"); await screen.findByTestId("signin-link", undefined, { timeout: 3000 });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByTestId("signin")).toBeNull());
     expect(screen.getByText("Sign-in cancelled")).toBeTruthy();
   });
-  it("an API key field is a password field, a malformed key gets the approved message, and a good key connects", async () => {
+  it("choose service -> Connect -> approve -> the connection is tested by itself -> connected, and the status line follows", async () => {
     render(<App bridge={createMockBridge("fresh")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use an API key" }));
-    const field = await screen.findByLabelText("API key") as HTMLInputElement; expect(field.type).toBe("password");
-    fireEvent.change(field, { target: { value: "not a key" } }); fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
-    await screen.findByText("That doesn't look like an API key");
-    fireEvent.change(field, { target: { value: "sk-ant-api03-fake" } }); fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
-    await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Claude is connected"), { timeout: 3000 });
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
+    await screen.findByText("Testing the connection…", undefined, { timeout: 9000 });
+    await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Claude is connected"), { timeout: 9000 });
+  }, 20000);
+  it("when connected ONE card shows the status with Test connection, Usage, Disconnect and Use a different account (the same for Claude)", async () => {
+    render(<App bridge={createMockBridge("connected")} />);
+    fireEvent.click(await screen.findByTestId("status-line"));
+    const card = await screen.findByTestId("connection-card");
+    expect(card.textContent).toContain("Using Claude plan");
+    for (const n of ["Test connection", "Usage", "Disconnect", "Use a different account"]) expect(within(card).getByRole("button", { name: n })).toBeTruthy();
+    expect(screen.getAllByTestId("connection-card").length).toBe(1);
   });
   it("Test connection answers in the approved words", async () => {
     render(<App bridge={createMockBridge("connected")} />);
     fireEvent.click(await screen.findByTestId("status-line")); fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
     await screen.findByText("Claude is working", undefined, { timeout: 3000 });
   });
-  it("a problem state (key not accepted) is announced as an alert and offers entering a new key", async () => {
-    render(<App bridge={createMockBridge("keyinvalid")} />);
-    const alert = await screen.findByRole("alert"); expect(alert.textContent).toContain("Claude didn't accept your API key");
-    expect(screen.getByLabelText("API key")).toBeTruthy();
+  it("Disconnect (Claude) brings back 'Connect Claude' and says the Claude login on this Mac was left alone", async () => {
+    render(<App bridge={createMockBridge("connected")} />);
+    fireEvent.click(await screen.findByTestId("status-line")); fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+    await screen.findByRole("button", { name: "Connect Claude" }); expect(text()).toContain("not signed out");
   });
-  it("a key typed in the field never appears in the page text after saving", async () => {
-    render(<App bridge={createMockBridge("fresh")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use an API key" }));
-    fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "sk-ant-api03-SECRETSECRET" } }); fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
-    await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Claude is connected"), { timeout: 3000 });
-    expect(document.body.innerHTML).not.toContain("SECRETSECRET");
+  it("a problem state (the sign-in ran out) is announced as an alert and offers Reconnect", async () => {
+    render(<App bridge={createMockBridge("expired")} />);
+    fireEvent.click(await screen.findByTestId("status-line"));
+    const alert = await screen.findByRole("alert"); expect(alert.textContent).toContain("Claude needs you to sign in again");
+    expect(screen.getByRole("button", { name: "Reconnect" })).toBeTruthy();
   });
 });
 
@@ -208,35 +207,17 @@ describe("New job and the Job screen", () => {
   });
 });
 
-describe("notification banners (the stand-in for macOS notifications)", () => {
-  it("a banner leaves by itself after TOAST_MS, so it never sits over the page controls for long", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<App bridge={createMockBridge("jobs")} />);
-      fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value: "A marketing role at Acme, another new text." } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send }));
-      await screen.findByTestId("toast", undefined, { timeout: 8000 });
-      await act(async () => {}); // let React run the banner's pending effect first: that effect is what starts the TOAST_MS timer, and it can still be queued when the banner is already on screen
-      await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_MS + 500); });
-      await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
-    } finally { vi.useRealTimers(); }
-  }, 20000);
-  it("a finished analysis shows a banner naming the job; Open goes to the job and removes the banner", async () => {
+describe("settings previews", () => {
+  it("the accent previews use exactly the colours the CV is printed in", () => { expect(ACCENT_HEX).toEqual(ACCENTS); });
+});
+
+describe("no notifications", () => {
+  it("a finished analysis shows no banner or toast anywhere: there are no in-app notifications any more", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value: "A marketing role at Acme, brand new text." } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send }));
     await screen.findByTestId("verdict", undefined, { timeout: 5000 });
-    // the job is open on screen, so open another page, then wait for a second analysis banner by re-analysing
-    fireEvent.click(screen.getByRole("button", { name: CARD.again })); fireEvent.click(screen.getByRole("button", { name: "History" }));
-    const toast = await screen.findByTestId("toast", undefined, { timeout: 5000 });
-    expect(toast.textContent).toContain("Job analysed");
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    await screen.findByTestId("job-detail"); await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
-  });
-  it("Dismiss removes a banner without opening anything", async () => {
-    render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value: "Another new marketing ad text." } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send }));
-    fireEvent.click(await screen.findByRole("button", { name: "History" }));
-    await screen.findByTestId("toast", undefined, { timeout: 5000 }); fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull()); expect(screen.getByTestId("main").getAttribute("data-page")).toBe("history");
+    fireEvent.click(screen.getByRole("button", { name: "History" })); await new Promise((r) => setTimeout(r, 300));
+    expect(screen.queryByTestId("toast")).toBeNull(); expect(screen.queryByTestId("toasts")).toBeNull();
   });
 });
 
@@ -579,19 +560,26 @@ describe("History and Settings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "History" })); fireEvent.change(await screen.findByLabelText("Search jobs"), { target: { value: "zzzz" } });
     expect((await screen.findByTestId("history-empty")).textContent).toContain("No jobs match");
   });
-  it("Settings shows Claude, notifications, CV options, start-up, data and the version; a change is saved and confirmed", async () => {
+  it("Settings shows AI, your CVs, start-up, data and the version; there is no Notifications section and no spend limit; a change is saved and confirmed", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" })); await screen.findByTestId("settings");
-    await screen.findByLabelText("Tone of Claude's messages");
-    fireEvent.click(screen.getByLabelText("A CV is ready")); await waitFor(() => expect((screen.getByLabelText("A CV is ready") as HTMLInputElement).checked).toBe(false));
-    choose("Tone of Claude's messages", "Concise"); await screen.findByText("Saved.");
+    const names = Array.from(document.querySelectorAll(".set-nav-item")).map((b) => b.textContent); expect(names[0]).toBe("AI"); expect(names).not.toContain("Notifications"); expect(names).not.toContain("Claude");
+    expect(text()).not.toMatch(/Notifications|spend limit|A CV is ready/i);
+    const tone = await screen.findByTestId("choice-tone");
+    expect(within(tone).getAllByRole("radio").length).toBe(3); for (const t of ["Friendly", "Neutral", "Concise"]) expect(within(tone).getByRole("radio", { name: new RegExp(t) })).toBeTruthy();
+    expect(within(tone).getAllByText(/Brightwell Home/).length).toBe(3); // a sample message for each tone is shown BEFORE choosing
+    expect(screen.getAllByText("Tone of messages").length).toBeGreaterThan(0); expect(text()).not.toContain("Tone of Claude");
+    fireEvent.click(within(tone).getByRole("radio", { name: /Concise/ })); await screen.findByText("Saved.");
+    expect((within(screen.getByTestId("choice-tone")).getByRole("radio", { name: /Concise/ }) as HTMLInputElement).checked).toBe(true);
+    const acc = screen.getByTestId("choice-accent"); expect(within(acc).getAllByRole("radio").length).toBe(5); expect(acc.querySelectorAll(".cv-swatch").length).toBe(5); // a small CV header per colour
+    fireEvent.click(within(acc).getByRole("radio", { name: /Plum/ })); await waitFor(() => expect((within(screen.getByTestId("choice-accent")).getByRole("radio", { name: /Plum/ }) as HTMLInputElement).checked).toBe(true));
     expect(screen.getByText(/Version preview/)).toBeTruthy(); expect(screen.getByRole("button", { name: "Save a copy of everything" })).toBeTruthy();
   });
   it("Delete everything stays off until the exact phrase is typed, then says the app will close", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" })); const go = await screen.findByRole("button", { name: "Delete everything now" }) as HTMLButtonElement;
-    expect(go.disabled).toBe(true); fireEvent.change(screen.getByLabelText("Type delete everything"), { target: { value: "delete" } }); expect(go.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Type delete everything"), { target: { value: "Delete Everything" } }); expect(go.disabled).toBe(false);
+    expect(go.disabled).toBe(true); fireEvent.change(screen.getByLabelText('Type "delete everything"'), { target: { value: "delete" } }); expect(go.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Type "delete everything"'), { target: { value: "Delete Everything" } }); expect(go.disabled).toBe(false);
     fireEvent.click(go); expect((await screen.findByTestId("deleted")).textContent).toContain("will close");
   });
   it("Export reports how many jobs were saved", async () => {
@@ -616,13 +604,13 @@ describe("Settings search", () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" })); const box = await screen.findByLabelText("Search settings") as HTMLInputElement;
     const names = () => Array.from(document.querySelectorAll(".set-nav-item")).map((b) => b.textContent);
-    expect(names().length).toBe(9);
+    expect(names().length).toBe(8);
     fireEvent.change(box, { target: { value: "token" } }); expect(names()).toEqual(["Telegram (optional)"]);
     fireEvent.change(box, { target: { value: "dark" } }); expect(names()).toEqual(["Appearance"]);
     fireEvent.change(box, { target: { value: "DELETE" } }); expect(names()).toEqual(["Your data"]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Your data"); // the page follows the search: the first match opens
     fireEvent.change(box, { target: { value: "zzzz" } }); expect(names()).toEqual([]); expect(screen.getByText("No settings match that.")).toBeTruthy();
-    fireEvent.change(box, { target: { value: "" } }); expect(names().length).toBe(9);
+    fireEvent.change(box, { target: { value: "" } }); expect(names().length).toBe(8);
   });
 });
 
@@ -670,24 +658,24 @@ describe("small profile and sign-in details", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Settings" })); const f = await screen.findByLabelText("Bot token") as HTMLInputElement; expect(f.type).toBe("password");
     fireEvent.click(screen.getByLabelText("Show the token while I type")); expect(f.type).toBe("text");
   });
-  it("when Claude becomes connected (for example after signing in) a banner says so", async () => {
+  it("when Claude becomes connected (for example after signing in) the status line says so", async () => {
     render(<App bridge={createMockBridge("signedout")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
-    expect((await screen.findByText("Claude is connected", { selector: "strong" }, { timeout: 12000 })).textContent).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
+    await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Claude is connected"), { timeout: 12000 });
   }, 20000);
 });
 
 describe("usage, delete jobs only, restore from a copy", () => {
   it("Settings shows this month's use; delete jobs needs its own phrase; restore describes the copy and needs a phrase", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" })); expect((await screen.findByTestId("usage")).textContent).toContain("Subscription, this month");
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" })); expect((await screen.findByTestId("usage")).textContent).toContain("Claude, this month");
     const go = screen.getByRole("button", { name: "Delete jobs now" }) as HTMLButtonElement; expect(go.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Type delete jobs"), { target: { value: "delete everything" } }); expect(go.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Type delete jobs"), { target: { value: "Delete Jobs" } }); expect(go.disabled).toBe(false); fireEvent.click(go);
+    fireEvent.change(screen.getByLabelText('Type "delete jobs"'), { target: { value: "delete everything" } }); expect(go.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Type "delete jobs"'), { target: { value: "Delete Jobs" } }); expect(go.disabled).toBe(false); fireEvent.click(go);
     expect((await screen.findByTestId("settings-msg")).textContent).toContain("Deleted 4 jobs");
     fireEvent.click(screen.getByRole("button", { name: "Choose a copy…" })); expect((await screen.findByTestId("restore-found")).textContent).toContain("holds 12 jobs and a profile");
     const rg = screen.getByRole("button", { name: "Replace everything with this copy" }) as HTMLButtonElement; expect(rg.disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText("Type replace everything"), { target: { value: "replace everything" } }); expect(rg.disabled).toBe(false); fireEvent.click(rg);
+    fireEvent.change(screen.getByLabelText('Type "replace everything"'), { target: { value: "replace everything" } }); expect(rg.disabled).toBe(false); fireEvent.click(rg);
     expect((await screen.findByTestId("restored")).textContent).toContain("will close");
   });
 });
@@ -821,59 +809,56 @@ describe("light and dark", () => {
   });
 });
 
-describe("OpenAI on the Connect screen", () => {
+describe("ChatGPT on the Connect screen", () => {
   afterEach(() => setService("claude"));
-  it("offers both services; choosing OpenAI re-words the screen (ChatGPT plan, OpenAI API key) and the status line", async () => {
+  it("offers both services as tabs; choosing ChatGPT re-words the screen (ChatGPT plan, no API key) and the status line", async () => {
     render(<App bridge={createMockBridge("fresh")} />);
     await screen.findByTestId("connect");
-    expect(screen.getByRole("button", { name: "Claude" }).getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "OpenAI (ChatGPT plan or API key)" }));
-    expect(await screen.findByRole("button", { name: "Use my ChatGPT plan" })).toBeTruthy(); expect(screen.getByRole("button", { name: "Use an OpenAI API key" })).toBeTruthy();
-    expect(screen.getByTestId("beta-note").textContent).toContain("Beta"); // the OpenAI option is a beta and says so
-    expect(screen.getByTestId("connect").textContent).not.toMatch(/Claude subscription/);
+    expect(screen.getByRole("tab", { name: "Claude" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "ChatGPT" }));
+    expect(await screen.findByRole("button", { name: "Connect ChatGPT" })).toBeTruthy();
+    expect(screen.getByTestId("plan-line").textContent).toBe("Uses your own ChatGPT plan. OpenAI decides how plans may be used.");
+    expect(screen.getByTestId("beta-note").textContent).toContain("Beta"); expect(screen.getByTestId("beta-note").textContent).not.toMatch(/API key/i);
+    expect(screen.getByTestId("connect").textContent).not.toMatch(/Claude subscription|API key/);
     await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("OpenAI is not connected"));
   });
-  it("the ChatGPT plan needs its own notice ticked, then offers 'Continue with ChatGPT', shows the sign-in link on the sign-in host and can be cancelled", async () => {
+  it("Connect ChatGPT shows the sign-in link on the sign-in host, has no code to paste, and can be cancelled", async () => {
     render(<App bridge={createMockBridge("fresh")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "OpenAI (ChatGPT plan or API key)" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Use my ChatGPT plan" }));
-    const notice = await screen.findByTestId("notice"); expect(notice.textContent).toContain("Using your ChatGPT plan");
-    const cont = screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement; expect(cont.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(cont);
-    fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "ChatGPT" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
     const link = await screen.findByTestId("signin-link", undefined, { timeout: 3000 }); expect(link.textContent).toMatch(/^https:\/\/auth\.openai\.com\//);
-    expect(screen.queryByTestId("signin-code")).toBeNull(); // no code to paste on this path
+    expect(screen.queryByTestId("signin-code")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByTestId("signin")).toBeNull());
   });
-  it("when the plan is connected the screen says 'Using ChatGPT plan', links to Manage usage and offers Disconnect", async () => {
+  it("when the plan is connected there is ONE card: 'Using ChatGPT plan' with Test connection, Usage, Disconnect and Use a different account", async () => {
     render(<App bridge={createMockBridge("openai")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Use my ChatGPT plan" })); // mock: choose the plan, tick, sign in
-    fireEvent.click(await screen.findByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect ChatGPT" }));
     await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Using ChatGPT plan"), { timeout: 9000 }); // connected: the app moves on to the New job form
     fireEvent.click(document.querySelector('nav button[aria-label="Settings"]')!);
-    const box = await screen.findByTestId("plan-in-use");
-    expect(box.textContent).toContain("Using ChatGPT plan"); expect(screen.getByRole("button", { name: "Manage usage" })).toBeTruthy(); expect(screen.getByRole("button", { name: "Use a different ChatGPT account" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect ChatGPT" }));
-    await waitFor(() => expect(screen.queryByTestId("plan-in-use")).toBeNull());
+    const box = await screen.findByTestId("connection-card");
+    expect(box.textContent).toContain("Using ChatGPT plan"); expect(screen.getAllByTestId("connection-card").length).toBe(1);
+    for (const n of ["Test connection", "Usage", "Disconnect", "Use a different account"]) expect(within(box).getByRole("button", { name: n })).toBeTruthy();
+    fireEvent.click(within(box).getByRole("button", { name: "Disconnect" }));
+    await waitFor(() => expect(screen.queryByTestId("connection-card")).toBeNull());
   }, 20000);
   it("switching service from a connected app asks first: staying changes nothing, switching re-words the screen", async () => {
     render(<App bridge={createMockBridge("connected")} />);
     await screen.findByTestId("new-job-form"); fireEvent.click(document.querySelector('nav button[aria-label="Settings"]')!);
-    const openai = await screen.findByRole("button", { name: "OpenAI (ChatGPT plan or API key)" }); fireEvent.click(openai);
-    const box = await screen.findByTestId("switch-confirm"); expect(box.textContent).toContain("Switch to OpenAI?"); expect(box.textContent).toContain("add the ad again as a new job");
+    fireEvent.click(await screen.findByRole("tab", { name: "ChatGPT" }));
+    const box = await screen.findByTestId("switch-confirm"); expect(box.textContent).toContain("Switch to ChatGPT?"); expect(box.textContent).toContain("add the ad again as a new job");
     fireEvent.click(screen.getByRole("button", { name: "Stay with Claude" })); await waitFor(() => expect(screen.queryByTestId("switch-confirm")).toBeNull());
     const choice = () => screen.getByTestId("provider-choice").querySelectorAll("button");
-    expect(choice()[0].getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(choice()[1]); fireEvent.click(await screen.findByRole("button", { name: "Switch to OpenAI" }));
-    await waitFor(() => expect(choice()[1].getAttribute("aria-pressed")).toBe("true"));
+    expect(choice()[0].getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(choice()[1]); fireEvent.click(await screen.findByRole("button", { name: "Switch to ChatGPT" }));
+    await waitFor(() => expect(choice()[1].getAttribute("aria-selected")).toBe("true"));
   });
-  it("the screens' own privacy wording names the chosen service: nothing says text goes to Claude when OpenAI is chosen, and Claude wording is unchanged otherwise", () => {
-    setService("claude"); const c = JSON.stringify(ONBOARDING);
-    setService("openai"); const o = JSON.stringify(ONBOARDING);
+  it("the screens' own wording names the chosen service: nothing says Claude when OpenAI is chosen, and Claude wording is unchanged otherwise", () => {
+    setService("claude"); const c = JSON.stringify(JOB_NEW);
+    setService("openai"); const o = JSON.stringify(JOB_NEW);
     expect(c).toContain("Claude"); expect(o).not.toContain("Claude"); expect(o).toContain("OpenAI");
     expect(branded({ a: "Claude reads it", b: ["Claude"], c: (n: number) => `Claude ${n}` }).c(2)).toBe("OpenAI 2");
     setService("claude"); expect(branded({ a: "Claude reads it" }).a).toBe("Claude reads it");
   });
+  it("the first-run guide's own words do not name one service (provider-neutral)", () => { setService("claude"); const c = JSON.stringify(ONBOARDING); expect(c).not.toMatch(/Claude|API key|subscription/); });
 });

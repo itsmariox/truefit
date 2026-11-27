@@ -15,24 +15,19 @@ describe("accessibility (axe)", () => {
   it("first-run guide, every step", async () => {
     render(<App bridge={createMockBridge("onboarding")} />); await screen.findByTestId("onboarding"); expect(await violations()).toEqual([]);
     fireEvent.click(screen.getByTestId("ob-next")); expect(await violations()).toEqual([]); fireEvent.click(screen.getByTestId("ob-next")); await screen.findByTestId("connect"); expect(await violations()).toEqual([]);
-    fireEvent.click(await screen.findByRole("button", { name: "Use an API key" })); fireEvent.change(await screen.findByLabelText("API key"), { target: { value: "sk-ant-api03-fakekeyfakekeyfake" } }); fireEvent.click(screen.getByRole("button", { name: "Save and test" }));
-    await screen.findByTestId("ob-connected", undefined, { timeout: 4000 }); fireEvent.click(screen.getByTestId("ob-next")); await screen.findByTestId("ob-cv"); expect(await violations()).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Connect Claude" }));
+    await screen.findByTestId("ob-connected", undefined, { timeout: 9000 }); fireEvent.click(screen.getByTestId("ob-next")); await screen.findByTestId("ob-cv"); expect(await violations()).toEqual([]);
   });
-  it("Connect screen, notice, key form", async () => {
+  it("Connect screen, the sign-in in progress, and the connected card", async () => {
     render(<App bridge={createMockBridge("fresh")} />); await screen.findByTestId("connect"); expect(await violations()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Use my Claude subscription" })); await screen.findByTestId("notice"); expect(await violations()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Connect Claude" })); await screen.findByTestId("signin"); expect(await violations()).toEqual([]);
   });
-  it("Connect screen with OpenAI chosen: the service choice and the ChatGPT-plan notice", async () => {
-    render(<App bridge={createMockBridge("fresh")} />); fireEvent.click(await screen.findByRole("button", { name: "OpenAI (ChatGPT plan or API key)" }));
-    await screen.findByRole("button", { name: "Use my ChatGPT plan" }); expect(await violations()).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: "Use my ChatGPT plan" })); await screen.findByTestId("notice"); expect(await violations()).toEqual([]);
+  it("Connect screen with ChatGPT chosen: the tabs and the one line under Connect", async () => {
+    render(<App bridge={createMockBridge("fresh")} />); fireEvent.click(await screen.findByRole("tab", { name: "ChatGPT" }));
+    await screen.findByRole("button", { name: "Connect ChatGPT" }); expect(await violations()).toEqual([]);
   });
-  it("OpenAI API key form", async () => {
-    render(<App bridge={createMockBridge("fresh")} />); fireEvent.click(await screen.findByRole("button", { name: "OpenAI (ChatGPT plan or API key)" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Use an OpenAI API key" })); await screen.findByTestId("key-form"); expect(await violations()).toEqual([]);
-  });
-  it("API key form", async () => {
-    render(<App bridge={createMockBridge("fresh")} />); fireEvent.click(await screen.findByRole("button", { name: "Use an API key" })); await screen.findByTestId("key-form"); expect(await violations()).toEqual([]);
+  it("Settings > AI with the connected card", async () => {
+    render(<App bridge={createMockBridge("connected")} />); await go("Settings"); await screen.findByTestId("connection-card"); expect(await violations()).toEqual([]);
   });
   it("New job, a job's verdict, History, Settings", async () => {
     render(<App bridge={createMockBridge("jobs")} />); await screen.findByTestId("new-job-form"); expect(await violations()).toEqual([]);

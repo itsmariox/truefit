@@ -1,7 +1,7 @@
 // DEVELOPMENT ONLY (never part of a build): a pretend bridge so every screen can be looked at in a plain browser. It uses the REAL wording catalogue from the engine, and a small
 // state machine that behaves like the main process (choose, tick, sign in, save a key, test). Open the page with ?scenario=NAME (see SCENARIOS).
-import { ACTION_LABELS, PLAN_LINE, describeSignInEvent, describeSignInResult, describeState, describeTest, type Message } from "../../../../engine/src/access/messages.ts";
-import { OPENAI_ACTION_LABELS, describeOpenAISignInEvent, describeOpenAISignInResult, describeOpenAIState, describeOpenAITest } from "../../../../engine/src/access/messages-openai.ts";
+import { ACTION_LABELS, PLAN_LINE, describeTesting, describeSignInEvent, describeSignInResult, describeState, describeTest, type Message } from "../../../../engine/src/access/messages.ts";
+import { OPENAI_ACTION_LABELS, describeOpenAITesting, describeOpenAISignInEvent, describeOpenAISignInResult, describeOpenAIState, describeOpenAITest } from "../../../../engine/src/access/messages-openai.ts";
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { INVALID, channels, type AccessView, type ChannelName, type CreateJobOutcome, type CvAppBridge, type EventMap, type Result, type SignInProgress, type StartStatus, type UiJobDetail, type UiJobRow, type UiMessage, type UiVerdict } from "../../shared/contract.ts";
 
@@ -44,10 +44,10 @@ export function createMockBridge(scenario: string): CvAppBridge {
     const j: MJob = { text, row: { id, title: t, status, verdict: null, fit: null, needsYou: false, updated: new Date().toISOString() }, detail: { id, title: t, status, source, url: null, note: null, verdict: null, coach: null, pause: null, queue: null, build: { state: "none", question: null, layoutWhy: null, pdf: false, versions: 0 }, extras: [] } };
     jobs.unshift(j); return j;
   };
-  const finishAnalysis = (j: MJob, silent = false) => { const v = verdictFor(j.text), t = titles(j.text); j.row = { ...j.row, title: t, status: "analysed", verdict: v.verdict, fit: v.fit, updated: new Date().toISOString() }; j.detail = { ...j.detail, title: t, status: "analysed", verdict: v, coach: `${VERDICT_LINE[v.verdict]}, ${v.fit}%: ${t}\n\n${v.summary}`, queue: null, pause: null }; pushRows(); };
+  const finishAnalysis = (j: MJob) => { const v = verdictFor(j.text), t = titles(j.text); j.row = { ...j.row, title: t, status: "analysed", verdict: v.verdict, fit: v.fit, updated: new Date().toISOString() }; j.detail = { ...j.detail, title: t, status: "analysed", verdict: v, coach: `${VERDICT_LINE[v.verdict]}, ${v.fit}%: ${t}\n\n${v.summary}`, queue: null, pause: null }; pushRows(); };
   const VERDICT_LINE = { apply: "Apply", long_shot: "Long shot", skip: "Skip" } as const;
   if (scenario === "jobs") {
-    for (const t of ["Marketing director at Brightwell Home", "Marketing contractor, Larkfield", "Marketing executive at Acme"]) { const j = addJob(t, "analysed"); finishAnalysis(j, true); }
+    for (const t of ["Marketing director at Brightwell Home", "Marketing contractor, Larkfield", "Marketing executive at Acme"]) { const j = addJob(t, "analysed"); finishAnalysis(j); }
     const p = addJob("Paused sample ad", "paused"); p.row = { ...p.row, title: "Bramble Studio, Content Lead", needsYou: true }; p.detail = { ...p.detail, title: "Bramble Studio, Content Lead", status: "paused", pause: ui({ id: "pause.auth", tone: "warn", title: "Claude needs you to sign in again", body: "Your sign-in has run out or was ended. Nothing is lost: the job is paused, and you can press Resume after you sign in.", actions: ["resume"], details: "" }) };
   }
   // ---- profile (pretend) ----
@@ -144,13 +144,14 @@ export function createMockBridge(scenario: string): CvAppBridge {
       mode = "subscription"; state = { kind: "not_connected", mode }; progress({ type: "starting" });
       const L = oai() ? "https://auth.openai.com/api/accounts/authorize?preview=1" : "https://claude.ai/oauth/authorize?code=preview";
       signingIn = [setTimeout(() => progress({ type: "link", url: L }, L), 700), setTimeout(() => progress({ type: "waiting_for_browser" }, L), 1400),
-        ...(oai() ? [] : [setTimeout(() => progress({ type: "code_requested" }, L, true), 2400)]), setTimeout(() => finish(true), oai() ? 5000 : 9000)];
+        ...(oai() ? [] : [setTimeout(() => progress({ type: "code_requested" }, L, true), 2400)]), setTimeout(() => finish(true), oai() ? 3000 : 3500)];
       return { started: true };
     },
     "access:cancelSignIn": () => { signingIn.forEach(clearTimeout); signingIn = []; emit("access:signin", { running: false, message: uiP((oai() ? describeOpenAISignInResult : describeSignInResult)({ ok: false, reason: "cancelled" })), link: null, awaitingCode: false }); return { cancelled: true }; },
     "access:submitCode": () => { signingIn.forEach(clearTimeout); finish(true); return { accepted: true }; },
   };
-  function finish(okay: boolean) { signingIn = []; if (okay) state = { kind: "connected", mode: "subscription", plan: oai() ? null : "Pro", expiresAt: oai() ? null : day(30), daysLeft: oai() ? null : 30 }; emit("access:signin", { running: false, message: uiP((oai() ? describeOpenAISignInResult : describeSignInResult)({ ok: okay } as never)), link: null, awaitingCode: false }); changed(); }
+  function finish(okay: boolean) { signingIn = []; if (okay) { emit("access:signin", { running: true, message: uiP(oai() ? describeOpenAITesting() : describeTesting()), link: null, awaitingCode: false }); setTimeout(() => done(true), 600); } else done(false); }
+  function done(okay: boolean) { if (okay) state = { kind: "connected", mode: "subscription", plan: oai() ? null : "Pro", expiresAt: oai() ? null : day(30), daysLeft: oai() ? null : 30 }; emit("access:signin", { running: false, message: uiP((oai() ? describeOpenAISignInResult : describeSignInResult)({ ok: okay } as never)), link: null, awaitingCode: false }); changed(); }
 
   return {
     invoke: (async (channel: ChannelName, request?: unknown): Promise<Result<unknown>> => {

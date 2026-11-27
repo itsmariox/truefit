@@ -19,7 +19,7 @@ try {
   const host = createHost({ start: () => startApp(deps), onReady: () => undefined }); await host.start();
   const opened: string[] = [], revealed: string[] = [];
   const h = createJobsHandlers({ host, push: () => undefined, fetchAd: async () => { throw new Error("no"); }, openPath: async (f) => { opened.push(f); return ""; }, reveal: (f) => { revealed.push(f); } });
-  const core = host.core()!; core.access.chooseMode("subscription"); core.access.acceptNotice(); core.profile.save(priya);
+  const core = host.core()!; core.access.chooseMode("subscription"); core.profile.save(priya);
   const c = await h["jobs:create"]({ text: "A marketing role at a fictional shop with weekly emails and reporting. ".repeat(8), force: undefined }); if (c.outcome !== "created") throw new Error("create");
   await h["jobs:analyse"]({ id: c.job.id }); await settle(core);
   let d = await h["jobs:get"]({ id: c.job.id });

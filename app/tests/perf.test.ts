@@ -12,7 +12,7 @@ const root = mkdtempSync(path.join(os.tmpdir(), "cvapp-perf-")); mkdirSync(path.
 const time = async <T,>(f: () => Promise<T> | T) => { const t = performance.now(); const r = await f(); return { r, ms: Math.round(performance.now() - t) }; };
 try {
   const R = rig(root); let host = createHost({ start: () => startApp(R.deps()), onReady: () => undefined }); await host.start(); let core = host.core()!;
-  core.access.chooseMode("subscription"); core.access.acceptNotice(); core.profile.save(priya);
+  core.access.chooseMode("subscription"); core.profile.save(priya);
   const made = await time(async () => { for (let i = 0; i < 300; i++) { const r = await core.jobs.create(`Job number ${i} at Company${i % 40}: weekly campaigns, reporting and events for a team in city ${i}. `.repeat(6)); if (!r.ok) throw new Error("create " + i); } });
   console.log(`   created 300 jobs in ${made.ms} ms`);
   const jobs = createJobsHandlers({ host, push: () => undefined, fetchAd: async () => { throw new Error("no"); } });

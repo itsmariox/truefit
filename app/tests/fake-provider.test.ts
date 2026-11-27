@@ -35,7 +35,7 @@ try {
   const deps = { ...R.deps(), base, query: (() => { claudeCalls++; throw new Error("the Claude query must not be used when a provider is given"); }) as never, renderer: new ChromeCliRenderer(), fonts: await loadFonts() };
   const host = createHost({ start: () => startApp(deps), onReady: () => undefined }); await host.start();
   const h = createJobsHandlers({ host, push: () => undefined, fetchAd: async () => { throw new Error("no"); }, openPath: async () => "", reveal: () => undefined });
-  const core = host.core()!; core.access.chooseMode("subscription"); core.access.acceptNotice(); core.profile.save(priya);
+  const core = host.core()!; core.access.chooseMode("subscription"); core.profile.save(priya);
   const c = await h["jobs:create"]({ text: "A marketing role at a fictional shop with weekly emails and reporting. ".repeat(8), force: undefined }); if (c.outcome !== "created") throw new Error("create");
   await h["jobs:analyse"]({ id: c.job.id }); await settle(core);
   ok("2. analyse runs through the provider: the job is analysed", (await h["jobs:get"]({ id: c.job.id }))?.status === "analysed");

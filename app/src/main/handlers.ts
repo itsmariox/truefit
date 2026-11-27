@@ -32,7 +32,7 @@ export function createCoreHandlers(d: { host: Host; now?: () => Date; push: { si
     "access:chooseProvider": async ({ provider }) => { core().access.chooseProvider(provider); return changed(); },
     "access:signOut": async ({ forget }) => { const r = await core().access.disconnect(forget); await changed(); return r; },
     "access:test": async (): Promise<ActionResult> => {
-      const c = core(), mode = c.settings.get().settings["claude.mode"];
+      const c = core();
       const r = await c.access.testConnection();
       const w = words(c.access.provider());
       const message = r.ok === false && r.kind === ("not_chosen" as never) ? toUi(w.state({ kind: "not_chosen" }, now()), w.labels) : toUi(w.test(r as never, { now: now(), mode: "subscription" }), w.labels);

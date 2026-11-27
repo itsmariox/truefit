@@ -67,7 +67,7 @@ export function Connect({ bridge, initial, onView, embedded }: { bridge: CvAppBr
       {embedded ? null : <h1 className="page-title">Connect to {serviceName()}</h1>}
       {!signin && (
         <div className="row tabs" role="tablist" aria-label="AI service" data-testid="provider-choice">
-          {(["claude", "openai"] as const).map((p) => <Button key={p} kind={provider === p ? "primary" : undefined} role="tab" aria-selected={provider === p} aria-pressed={provider === p} disabled={busy} onClick={() => choose(p)} data-testid={`tab-${p}`}>{NAMES[p]}</Button>)}
+          {(["claude", "openai"] as const).map((p) => <Button key={p} kind={provider === p ? "primary" : undefined} role="tab" aria-selected={provider === p} disabled={busy} onClick={() => choose(p)} data-testid={`tab-${p}`}>{NAMES[p]}</Button>)}
         </div>
       )}
       {provider === "openai" && !signin && <p className="muted small" data-testid="beta-note"><strong>Beta.</strong> Connecting to ChatGPT is new and has not been tried with many accounts yet. If something doesn't work, tell us what happened, or switch to Claude.</p>}

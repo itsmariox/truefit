@@ -27,7 +27,7 @@ try {
   const early = await core.jobs.create(AD("Acme"));
   ok("2. a job cannot be created before there is a profile (a plain reason, nothing is written)", !early.ok && early.reason === "no_profile" && !existsSync(path.join(root, "data", JOBS_DIR)) || (!early.ok && readdirSync(path.join(root, "data", JOBS_DIR)).length === 0));
   const events: CoreEvent[] = []; core.onEvent((e) => events.push(e)); core.onEvent(() => { throw new Error("a broken screen"); });
-  const saved = core.profile.save(priya); core.access.chooseMode("subscription"); core.access.acceptNotice();
+  const saved = core.profile.save(priya); core.access.chooseMode("subscription");
   ok("3. a saved profile is kept and used from then on", saved.ok && core.profile.get()?.identity.name === priya.identity.name && !!priya.identity.name);
 
   // 4. a job through the queue
@@ -89,9 +89,9 @@ try {
   ok("17. and Resume finishes it", (await s4.core.jobs.get(c7.job.id))?.status === "analysed");
 
   // 18. delete everything: files, secrets, then the Keychain item
-  await s4.core.access.saveKey("sk-ant-FAKE-test-key").catch(() => undefined); await R.secrets.set(SECRET_NAMES.claudeApiKey, "sk-ant-FAKE-x");
+  await R.secrets.set(SECRET_NAMES.openaiPlan, "plan-FAKE-x");
   const del = await s4.core.deleteEverything(true);
-  ok("18. 'delete everything' removes the data and the secrets, and removes the Keychain item AFTER the files", del.ok && !existsSync(path.join(root, "data", DB_FILE)) && (await R.secrets.get(SECRET_NAMES.claudeApiKey)) === null && L.removed.length + R.removed.length >= 1 && (L.order.concat(R.order)).every((o) => o === "keychain-after-files"));
+  ok("18. 'delete everything' removes the data and the secrets, and removes the Keychain item AFTER the files", del.ok && !existsSync(path.join(root, "data", DB_FILE)) && (await R.secrets.get(SECRET_NAMES.openaiPlan)) === null && L.removed.length + R.removed.length >= 1 && (L.order.concat(R.order)).every((o) => o === "keychain-after-files"));
 } finally { rmSync(root, { recursive: true, force: true }); }
 
 // 19-21. problems at start-up are returned as outcomes, never thrown, and nothing is opened that is not safe
@@ -112,11 +112,11 @@ try {
     ok("21. 'start fresh' gives an empty app and keeps the damaged file aside (never deleted)", fresh.core.profile.get() === null && readdirSync(path.join(root2, "data")).some((n) => n.startsWith(DB_FILE) && n !== DB_FILE)); await fresh.core.shutdown({ finalBackup: false });
   } finally { rmSync(root2, { recursive: true, force: true }); }
 }
-ok("22. the pause kind is read back from a job's note for every pausable kind (used after a restart and when the queue entry is not there yet); an unknown note gives 'other'", kindFromNote("Claude needs you to sign in again.") === "auth" && kindFromNote("You've reached your Claude usage limit.") === "rate_limit" && kindFromNote("Claude couldn't be reached.") === "unavailable" && kindFromNote("There's a problem with your Claude account or billing.") === "account" && kindFromNote("Claude took too long to answer.") === "timeout" && kindFromNote("Your monthly spend limit has been reached.") === "cap" && kindFromNote("anything else") === "other" && kindFromNote(undefined) === "other");
+ok("22. the pause kind is read back from a job's note for every pausable kind (used after a restart and when the queue entry is not there yet); an unknown note gives 'other'", kindFromNote("Claude needs you to sign in again.") === "auth" && kindFromNote("You've reached your Claude usage limit.") === "rate_limit" && kindFromNote("Claude couldn't be reached.") === "unavailable" && kindFromNote("There's a problem with your Claude account or billing.") === "account" && kindFromNote("Claude took too long to answer.") === "timeout" && kindFromNote("Your monthly spend limit has been reached.") === "other" && kindFromNote("anything else") === "other" && kindFromNote(undefined) === "other");
 {
   const root3 = mkdtempSync(path.join(os.tmpdir(), "cvapp-core3-")); mkdirSync(path.join(root3, "tmp"));
   try {
-    const R = rig(root3); const { core } = await ready(await startApp(R.deps())); core.access.chooseMode("subscription"); core.access.acceptNotice(); core.profile.save(priya);
+    const R = rig(root3); const { core } = await ready(await startApp(R.deps())); core.access.chooseMode("subscription"); core.profile.save(priya);
     const a = await core.jobs.create(AD("Queue A")), b = await core.jobs.create(AD("Queue B")); if (!a.ok || !b.ok) throw new Error("create");
     R.script.next = "auth"; core.jobs.analyse(a.job); await settle(); const pausedA = core.queue.snapshot().blocked;
     R.script.next = "ok"; const calls = R.script.calls; let done = false; const tp = core.telegramPipeline()!.analyse(b.job).then(() => { done = true; }); await new Promise((r) => setTimeout(r, 300));

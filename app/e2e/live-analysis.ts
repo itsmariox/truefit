@@ -15,7 +15,7 @@ try {
   const real = await realDeps({ engineDir: engine, userDataDir: root, appName: "CVAppLive", tmpDir: path.join(root, "tmp"), safeStorage: { isAsyncEncryptionAvailable: async () => true, encryptStringAsync: async (s: string) => Buffer.from(s), decryptStringAsync: async (b: Buffer) => ({ shouldReEncrypt: false, result: b.toString() }) } });
   const host = createHost({ start: () => startApp({ ...real, secrets: new MemorySecretStore() }), onReady: () => undefined }); await host.start();
   const core = host.core(); if (!core) throw new Error("the core did not start: " + host.status().phase);
-  core.access.chooseMode("subscription"); core.access.acceptNotice(); core.profile.save(JSON.parse(readFileSync(path.join(engine, "tests", "fixtures", "profile-priya.json"), "utf8")));
+  core.access.chooseMode("subscription"); core.profile.save(JSON.parse(readFileSync(path.join(engine, "tests", "fixtures", "profile-priya.json"), "utf8")));
   const h = createJobsHandlers({ host, push: () => undefined, fetchAd: async () => { throw new Error("no links in this run"); } });
   const ad = "Marketing Executive at Brightwell Home (a fictional company). Leeds, hybrid, £34,000 to £38,000. You will run weekly email campaigns, write social posts and report on results in Google Analytics. Two years of marketing experience required. ".repeat(2);
   const c = await h["jobs:create"]({ text: ad, force: undefined }); if (c.outcome !== "created") throw new Error("not created: " + JSON.stringify(c));

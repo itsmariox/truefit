@@ -21,7 +21,7 @@ function fake(o: { available?: boolean; reEncrypt?: boolean } = {}): SafeStorage
 }
 const dir = await mkdtemp(path.join(tmpdir(), "cvapp-secret-")); const sdir = path.join(dir, "secrets");
 try {
-  const s = new SafeStorageSecretStore(sdir, fake()); const NAME = SECRET_NAMES.claudeApiKey ?? Object.values(SECRET_NAMES)[0];
+  const s = new SafeStorageSecretStore(sdir, fake()); const NAME = SECRET_NAMES.telegramBotToken;
   check("nothing saved yet: get returns null (not an error)", (await s.get(NAME)) === null);
   await s.set(NAME, "sk-ant-FAKE-test-key-123");
   check("round trip: what was saved comes back", (await s.get(NAME)) === "sk-ant-FAKE-test-key-123");
@@ -41,7 +41,7 @@ try {
   { const big = "x".repeat(6000); let okBig = false, refusedHuge = false, refusedOther = false;
     try { await s.set("openai-plan-signin", big); okBig = (await s.get("openai-plan-signin")) === big; } catch { /* checked below */ }
     try { await s.set("openai-plan-signin", "x".repeat(24_001)); } catch { refusedHuge = true; }
-    try { await s.set("openai-api-key", "x".repeat(2001)); } catch { refusedOther = true; }
+    try { await s.set("telegram-bot-token", "x".repeat(2001)); } catch { refusedOther = true; }
     check("the ChatGPT sign-in record may be long (up to 24,000 characters); every other secret keeps the 2,000 limit", okBig && refusedHuge && refusedOther); }
   const off = new SafeStorageSecretStore(path.join(dir, "s2"), fake({ available: false })); let m2 = ""; try { await off.set(NAME, "k"); } catch (e) { m2 = (e as Error).message; }
   check("when secure storage is unavailable, saving fails plainly and writes nothing", m2.includes("not available") && (await off.available()) === false && !(await readdir(dir)).includes("s2"));

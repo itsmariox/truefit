@@ -17,7 +17,7 @@ try {
   const pushes: UiJobRow[][] = []; const fetched: string[] = []; let linkOk = true;
   const h = createJobsHandlers({ host, push: (r) => pushes.push(r), fetchAd: async (u) => { fetched.push(u); if (!linkOk) throw new Error("login wall at /Users/x"); return { url: u, text: AD("Linked Co") }; } });
   const core = host.core()!, thrown = async (f: () => unknown) => { try { await f(); return false; } catch { return true; } };
-  core.access.chooseMode("subscription"); core.access.acceptNotice();
+  core.access.chooseMode("subscription");
 
   const early = await h["jobs:create"]({ text: AD("Acme"), force: undefined });
   ok("1. with no profile a job is refused with the plain reason 'no_profile' and nothing is written", early.outcome === "refused" && early.reason === "no_profile" && (await h["jobs:list"](undefined)).length === 0);
