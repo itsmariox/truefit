@@ -25,7 +25,7 @@ export async function startFakeOpenAIWorld(o: { analysis: object; apiFail?: () =
     "POST /v1/responses": (r, res) => { bearers.push(r.headers.authorization); const f = o.apiFail?.(); if (f) return httpError(res, f.status, f.body);
       const gate = /# Job ad check/.test(r.body.instructions); (gate ? gateModels : otherModels).push(r.body.model);
       const isAd = /\b(role|job|position|vacancy|responsibilit\w*|requirements?|experience|salary|apply|candidate)\b/i.test(String(r.body.input?.[0]?.content ?? "")); // the pretend gate reads the words, like a careful person
-      sse(res, completed(gate ? { is_job_ad: isAd, confidence: "high", kind: isAd ? "job_ad" : "question_or_chat", reason: "pretend" } : /Fit analysis/.test(r.body.instructions) ? o.analysis : { message: "ok" }, { input_tokens: 1500, output_tokens: 200, input_tokens_details: { cached_tokens: 0 } })); },
+      sse(res, completed(gate ? { is_job_ad: isAd, confidence: "high", kind: isAd ? "job_ad" : "question_or_chat", reason: "pretend" } : /# CV import/.test(r.body.instructions) ? { roles: [], skills: [], education: [] } : /Fit analysis/.test(r.body.instructions) ? o.analysis : { message: "ok" }, { input_tokens: 1500, output_tokens: 200, input_tokens_details: { cached_tokens: 0 } })); },
   });
   url = srv.url;
   return { srv, url, authorize, tokens, revokes, bearers, gateModels, otherModels, close: () => srv.close() };

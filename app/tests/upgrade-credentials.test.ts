@@ -31,10 +31,11 @@ try {
   await old.set("claude-api-key", "sk-ant-LEGACY-KEY-0000000000"); await old.set("openai-api-key", "sk-LEGACY-OPENAI-000000000000"); await old.set(SECRET_NAMES.openaiPlan, PLAN); await old.set(SECRET_NAMES.telegramBotToken, "123456:LEGACY-TELEGRAM-TOKEN");
   const legacyFiles = LEGACY_SECRET_NAMES.map((n) => path.join(sdir, `${n}.bin`));
   ok("setup: the three kinds of secret really are encrypted files on disk (two of them legacy API keys)", legacyFiles.every((f) => existsSync(f)) && readdirSync(sdir).length === 4);
-  // an old settings database too: API-key mode, the notice dates, a spend limit, notifications
-  { const R = rig(root); const d = R.deps(); mkdirSync(path.join(root, "data"), { recursive: true }); const s0 = await startApp({ ...d, secrets: old }); if (s0.status !== "ready") throw new Error("setup"); const db = s0.core.db;
-    for (const [kk, v] of Object.entries({ "claude.mode": "apiKey", "claude.noticeAcceptedAt": "2026-11-01T10:00:00.000Z", "spend.monthlyCapUsd": 20, "notify.failed": false })) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", kk, JSON.stringify(v), new Date().toISOString());
-    await s0.core.shutdown({ finalBackup: false }); }
+  // an old settings database too (made with the engine's store, NOT with the new app start-up, so nothing has cleaned anything yet)
+  { const { openStore } = await import("../../engine/src/store/open.ts"); mkdirSync(path.join(root, "data"), { recursive: true }); const o = await openStore(path.join(root, "data"), { now: new Date() }); if (o.status !== "ok") throw new Error("setup");
+    for (const [kk, v] of Object.entries({ "claude.mode": "apiKey", "claude.noticeAcceptedAt": "2026-11-01T10:00:00.000Z", "spend.monthlyCapUsd": 20, "notify.failed": false })) o.db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", kk, JSON.stringify(v), new Date().toISOString());
+    o.db.close(); }
+  ok("immediately before the upgrade: ALL FOUR encrypted files exist (both legacy API keys, the plan sign-in, the Telegram token) and the old settings are in the database", legacyFiles.every((f) => existsSync(f)) && readdirSync(sdir).sort().join() === "claude-api-key.bin,openai-api-key.bin,openai-plan-signin.bin,telegram-bot-token.bin");
 
   // ---- RESTART with the new version: a fresh store object on the same folder and the same Keychain key ----
   const removedKeychain: string[] = []; const encryptsBefore = k.encrypts;

@@ -38,7 +38,7 @@ const make = (p: Provider, over: object = {}) => createSdkRunner({ profile: priy
 { const f = fake({ type: "finished", usage: null, answer: { message: "x" } }), d = job(); writeFileSync(path.join(d, "team.json"), "{}"); const r = await make(f.provider)(d, "coach", "company-brief");
   ok("provider: the company brief is the one call that asks for web search, and it is passed on", r.code === EXIT.ok && f.seen[0].web === true && existsSync(path.join(d, "coach-company-brief.json"))); }
 { // preflight: a provider that refuses stops the call before anything is sent
-  const f = fake({ type: "finished", usage: null, answer: {} }, { preflight: ["no credential for this provider"] }); 
+  const f = fake({ type: "finished", usage: null, answer: {} }, { preflight: ["no credential for this provider"] });
   const d = job(), r = await make(f.provider, { mode: "subscription" })(d, "analyst");
   ok("provider: a preflight problem is an isolation failure, nothing is sent, the preflight saw the chosen mode", r.code === EXIT.isolation && /call not started: no credential/.test(r.log) && f.seen.length === 0 && f.pre[0] === "subscription"); }
 { const f = fake({ type: "breach", problems: ["unexpected tools: Bash"] }), d = job(), recs: any[] = [];

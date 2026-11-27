@@ -3,7 +3,7 @@
 // account or key is involved, and the real Claude program is never used. Needs a screen. Run: npm run e2e:packaged-openai
 import { _electron as electron } from "playwright-core";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,15 +14,14 @@ const exe = path.join(bundle, "Contents", "MacOS", "Truefit");
 // Real screenshots of the running app for the report (CVAPP_EVIDENCE_DIR).
 const evidence = process.env.CVAPP_EVIDENCE_DIR; if (evidence) mkdirSync(evidence, { recursive: true });
 const shot = async (page: any, name: string) => { if (evidence) await page.screenshot({ path: path.join(evidence, `${name}.png`) }); };
-// The guide has no skip and no "finish" button (its last step is the profile): a test that is not about the guide marks it done through the real settings channel and reloads the page.
-async function finishGuideForTest(page: any) { await page.evaluate(() => (window as any).cvapp.invoke("settings:set", { patch: { onboardingDone: true } })); await page.reload(); }
 let failures = 0; const check = (n: string, c: boolean, extra = "") => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : "  " + extra)); };
 const SERVICE = "CVAppPkgOai Safe Storage", has = () => { try { execFileSync("/usr/bin/security", ["find-generic-password", "-s", SERVICE], { stdio: "ignore" }); return true; } catch { return false; } };
 if (!existsSync(exe)) { console.error("build the test bundle first: node scripts/package.ts --test"); process.exit(2); }
 if (has()) { console.error("a leftover test Keychain item exists:  security delete-generic-password -s \"" + SERVICE + "\""); process.exit(2); }
 const data = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkgoai-")), claudeDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkgoai-claude-"));
+const cvDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkgoai-cv-")), cvFile = path.join(cvDir, "cv.txt"); writeFileSync(cvFile, "Marketing Executive, Acme Retail, 2020 to now. Ran weekly email campaigns and reported in Google Analytics. ".repeat(3));
 const world = await startFakeOpenAIWorld({ analysis: analysis("Acme Retail") });
-const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkgOai", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_OPENAI_BASE: world.url, CVAPP_FAKE_BROWSER: "1", CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json") } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
+const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkgOai", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_OPENAI_BASE: world.url, CVAPP_FAKE_BROWSER: "1", CVAPP_CV_FILE: cvFile, CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json") } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
 delete env.CVAPP_FAKE_CLAUDE; delete env.CVAPP_FAKE_PROVIDER;
 const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => { const f = path.join(d, e.name); return e.isDirectory() ? walk(f) : e.isFile() ? [f] : []; }); // real files only: Chromium leaves dangling "Singleton" links here
 const app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
@@ -42,7 +41,11 @@ try {
   check("the real safeStorage Keychain item now exists (the sign-in is stored encrypted)", has());
   const leaked = walk(data).filter((f) => { try { const t = readFileSync(f).toString("latin1"); return /ACCESS-NEW|REFRESH-1|ey[A-Za-z0-9_-]{20,}\.ey/.test(t); } catch { return false; } });
   check("no token appears in readable form anywhere in the app's data folder", leaked.length === 0, leaked.join(", "));
-  await finishGuideForTest(page); await page.waitForSelector('[data-testid="main"]', { timeout: 30000 });
+  // The guide's last step through the UI: Next, then import a CV (the pretend OpenAI answers the import). That finishes the guide; a reload must NOT show it again.
+  await page.click('[data-testid="ob-next"]'); await page.click('[data-testid="ob-cv"]'); await page.click('[data-testid="cv-choose"]'); await page.waitForSelector('[data-testid="main"]', { timeout: 60000 });
+  check("with ChatGPT connected, the guide's last step completes through the UI (import a CV) and lands on Home", /Using ChatGPT plan/.test(await page.textContent('[data-testid="status-line"]') ?? "") && (await page.locator('[data-testid="onboarding"]').count()) === 0);
+  await page.reload(); await page.waitForSelector('[data-testid="main"]', { timeout: 30000 });
+  check("after a reload the guide stays complete (it is not shown again)", (await page.locator('[data-testid="onboarding"]').count()) === 0 && /Using ChatGPT plan/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
   await page.click('button[aria-label="New job"]');
   await page.fill("#ad-input", "A marketing role at a fictional shop, weekly emails and reporting in Google Analytics. ".repeat(6)); await page.click('button[aria-label="Analyse this job"]');
   await page.waitForSelector('[data-testid="verdict"]', { timeout: 60000 });
