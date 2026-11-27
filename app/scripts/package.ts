@@ -47,7 +47,8 @@ if (!test) {
 const resources = path.join(bundle, "Contents", "Resources");
 const archive = path.join(resources, "app.asar");
 const mainFiles = asar.listPackage(archive, { isPack: false }).filter((f) => /[\\/]out[\\/]main[\\/].*\.js$/.test(f)).map((f) => f.replace(/^[\\/]/, ""));
-const hasFake = mainFiles.some((f) => asar.extractFile(archive, f).toString("utf8").includes(MARKER)); // the fake may be in a separate chunk
+const hasFake = mainFiles.some((f) => asar.extractFile(archive, f).toString("utf8").includes(MARKER));
+const hasHooks = mainFiles.some((f) => /CVAPP_CLAUDE_BINARY|CVAPP_TEST_CHOSEN/.test(asar.extractFile(archive, f).toString("utf8"))); // the fake may be in a separate chunk
 // Every module the main process loads at run time must be inside the archive. Modules named in OPTIONAL are loaded inside a try/catch by a library (checked by hand, see ISSUES.md).
 const OPTIONAL = new Set(["@napi-rs/canvas"]);
 const inArchive = new Set(asar.listPackage(archive, { isPack: false }).filter((f) => /node_modules[\\/].*package\.json$/.test(f)).map((f) => f.replace(/^.*node_modules[\\/]/, "").replace(/[\\/]package\.json$/, "").replace(/\\/g, "/")));
@@ -62,6 +63,6 @@ const voiceModel = path.join(resources, "voice", "models", "Xenova", "whisper-ti
 const voiceReady = existsSync(voiceModel) && existsSync(ortBinding) && inArchive.has("@huggingface/transformers"); if (!voiceReady) { console.error("THE SPEECH MODEL OR ITS RUNTIME IS MISSING FROM THE BUNDLE"); process.exit(1); }
 writeFileSync(path.join(out, "build-info.json"), JSON.stringify({ variant, size, hasFake, claudeUnpacked: existsSync(claude), voiceReady }, null, 2));
 console.log(`bundle: ${bundle}\nsize: ${size}\nfake Claude inside: ${hasFake}\nClaude program unpacked: ${existsSync(claude)}`);
-if (!test && hasFake) { console.error("THE RELEASE BUILD CONTAINS THE TEST HOOKS"); process.exit(1); }
+if (!test && (hasFake || hasHooks)) { console.error("THE RELEASE BUILD CONTAINS THE TEST HOOKS"); process.exit(1); }
 if (test && !hasFake) { console.error("the test build is missing the fake Claude"); process.exit(1); }
 void readFileSync;

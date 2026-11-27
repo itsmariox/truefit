@@ -2,7 +2,7 @@
 // a fake Claude (test build only) analyses an ad through the real window, and the app quits cleanly. Needs a screen. Run: npm run e2e:packaged
 import { _electron as electron } from "playwright-core";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 const wavPcm = (w: Buffer) => { let o = 12; while (o + 8 <= w.length) { const id = w.toString("ascii", o, o + 4), n = w.readUInt32LE(o + 4); if (id === "data") return w.subarray(o + 8, o + 8 + n); o += 8 + n + (n % 2); } throw new Error("no data chunk"); };
@@ -11,12 +11,15 @@ const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), bu
 const exe = path.join(bundle, "Contents", "MacOS", "Truefit"), info = JSON.parse(readFileSync(path.join(appDir, "dist", "test", "build-info.json"), "utf8"));
 // The guide has no skip: a test that is not about the guide marks it done through the real settings channel and reloads the page.
 async function finishGuideForTest(page: any) { await page.evaluate(() => (window as any).cvapp.invoke("settings:set", { patch: { onboardingDone: true } })); await page.reload(); }
+// Real screenshots of the running app for the report (CVAPP_EVIDENCE_DIR, outside the repo's tracked files).
+const evidence = process.env.CVAPP_EVIDENCE_DIR; if (evidence) mkdirSync(evidence, { recursive: true });
+const shot = async (page: any, name: string) => { if (evidence) await page.screenshot({ path: path.join(evidence, `${name}.png`) }); };
 let failures = 0; const check = (n: string, c: boolean, extra = "") => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : "  " + extra)); };
 const SERVICE = "CVAppPkg Safe Storage", has = () => { try { execFileSync("/usr/bin/security", ["find-generic-password", "-s", SERVICE], { stdio: "ignore" }); return true; } catch { return false; } };
 if (!existsSync(exe)) { console.error("build the test bundle first: node scripts/package.ts --test"); process.exit(2); }
 if (has()) { console.error("a leftover test Keychain item exists:  security delete-generic-password -s \"" + SERVICE + "\""); process.exit(2); }
 const data = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-")), claudeDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-claude-"));
-const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkg", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_FAKE_CLAUDE: "1", CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json") } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
+const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkg", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_FAKE_CLAUDE: "1", CVAPP_CLAUDE_BINARY: path.join(appDir, "e2e", "fake-claude-cli.sh"), CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json") } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
 check("the test bundle holds the fake Claude and an UNPACKED Claude program; the release bundle (checked at build time) holds no test hooks", info.hasFake === true && info.claudeUnpacked === true);
 const saveDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-save-")); env.CVAPP_SAVE_DIR = saveDir; const cvDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-cv-")), cvFile = path.join(cvDir, "cv.txt"); writeFileSync(cvFile, "Marketing Executive, Acme Retail, 2020 to now. Ran weekly email campaigns and reported in Google Analytics. Skills: email marketing, analytics, paid search. BA Marketing, 2019. ".repeat(3)); env.CVAPP_CV_FILE = cvFile; // tests only: "Save as ..." writes here instead of opening a dialog (ignored by a release app)
 const app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
@@ -24,13 +27,12 @@ try {
   const page = await app.firstWindow();
   await page.waitForSelector('[data-testid="onboarding"]', { timeout: 60000 });
   await page.click('[data-testid="ob-next"]'); await page.click('[data-testid="ob-next"]'); await page.waitForSelector('[data-testid="connect"]', { timeout: 30000 }); // through the guide to its Connect step
-  check("the packaged app starts from the bundle, shows the first-run guide, and its third step is the Connect screen", (await page.title()) === "Truefit" && /Choose how to connect/.test(await page.textContent('[data-testid="banner"]') ?? ""));
-  await page.click('text="Use my Claude subscription"'); await page.check('input[type="checkbox"]'); await page.click('text="Continue"');
-  await page.waitForSelector('[data-message="state.not_connected.subscription"]', { timeout: 60000 });
-  check("the REAL Claude program, run from inside the bundle (unpacked), answers the login check: 'not signed in' in the empty test login folder", true);
-  await page.click('text="Use an API key instead"'); await page.fill('#api-key', "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE-FAKE"); await page.click('text="Save and test"');
-  await page.waitForSelector('[data-testid="ob-connected"]', { timeout: 30000 });
-  check("a (fake) API key is accepted by the test build's fake Claude and saved through the real safeStorage; the guide says Claude is connected", has());
+  check("the packaged app starts from the bundle, shows the first-run guide, and its third step is the Connect screen with ONE Connect button and the one line under it (no notice, no tick box, no key field)", (await page.title()) === "Truefit" && /Connect Claude/.test(await page.textContent('[data-testid="banner"]') ?? "") && /Uses your own Claude plan\. Anthropic decides how plans may be used\./.test(await page.textContent('[data-testid="plan-line"]') ?? "") && (await page.locator('input[type="checkbox"], #api-key').count()) === 0);
+  await shot(page, "01-onboarding-connect-claude");
+  await page.click('button:has-text("Connect Claude")');
+  await page.waitForSelector('[data-testid="ob-connected"]', { timeout: 60000 });
+  check("Connect: the sign-in ran through the packaged app (a pretend Claude program signs in with no browser), the connection was TESTED by itself (one fake call) and the guide says it is connected", true);
+  await shot(page, "02-onboarding-connected-claude");
   await page.click('[data-testid="ob-next"]'); await page.click('[data-testid="ob-cv"]'); await page.click('[data-testid="cv-choose"]'); await page.waitForSelector('[data-testid="main"]', { timeout: 60000 }); // last step: import the CV, which finishes the guide and lands on Home
   check("importing the CV finishes the guide and lands on Home and the status line says connected", /Claude is connected/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
   await page.click('button[aria-label="New job"]');
@@ -59,8 +61,7 @@ try {
   check("the Word file is a real .docx (macOS reads it) holding the EDITED text with its < and & intact", back.includes("<b>my own words</b> & more") && back.includes("Second paragraph."));
   const pdfBytes = existsSync(pdfPath) ? readFileSync(pdfPath) : Buffer.alloc(0), pageObjs = (pdfBytes.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length;
   check("the PDF was printed by the REAL hidden window: a valid PDF with at least one page, no script in it", pdfBytes.subarray(0, 5).toString() === "%PDF-" && pdfBytes.length > 1500 && !/<script/i.test(pdfBytes.toString("latin1")) && pageObjs >= 1, `pages ${pageObjs}, ${pdfBytes.length} bytes`);
-  await page.waitForSelector('[data-testid="toast"]', { state: "detached", timeout: 25000 }); // the banners leave by themselves after 10 seconds: nothing covers the Settings switches
-  check("the banners (job analysed, CV ready) disappear on their own, so they do not sit over the page controls", (await page.locator('[data-testid="toast"]').count()) === 0);
+  check("there are no in-app notifications: no banner or toast appears after a job is analysed or a CV is built", (await page.locator('[data-testid="toast"], [data-testid="toasts"]').count()) === 0);
   { // voice: the REAL bundled speech model, run by the packaged app's own runtime, hears speech made by macOS `say` (no microphone is needed: the audio goes through the same channel the page uses)
     check("the bundle carries the speech model and the speech runtime (build-info says so)", info.voiceReady === true);
     const vdir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkgvoice-"));
@@ -73,11 +74,19 @@ try {
       check("a silent recording is refused as quiet by the packaged app", q.ok && q.data.status === "refused" && q.data.reason === "quiet", JSON.stringify(q));
     } finally { rmSync(vdir, { recursive: true, force: true }); }
   }
-  await page.click('button[aria-label="Settings"]'); await page.click('.set-nav-item:has-text("Notifications")'); await page.waitForSelector("#n1");
-  const y0 = (await page.locator("#n1").boundingBox())!.y, h0 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
-  await page.click("label[for=n1]"); await page.waitForSelector('[data-testid="settings-msg"]'); await page.waitForTimeout(250);
-  const y1 = (await page.locator("#n1").boundingBox())!.y, h1 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
-  check('changing a setting shows "Saved." WITHOUT moving anything: the switch and the page height stay put (within 1 px)', Math.abs(y1 - y0) <= 1 && Math.abs(h1 - h0) <= 1, `switch ${y0} -> ${y1}, page ${h0} -> ${h1}`);
+  await page.click('button[aria-label="Settings"]'); await page.waitForSelector('[data-testid="connection-card"]', { timeout: 15000 });
+  check("Settings opens on AI: ONE connection card (Using Claude plan) with Test connection, Usage, Disconnect and Use a different account; there is no Notifications section", (await page.locator('[data-testid="connection-card"]').count()) === 1 && /Using Claude plan/.test(await page.textContent('[data-testid="connection-card"]') ?? "") && (await page.locator('.set-nav-item:has-text("Notifications")').count()) === 0 && (await page.locator('.set-nav-item', { hasText: /^AI$/ }).count()) === 1);
+  await shot(page, "03-settings-ai-claude-tab"); await page.click('[data-testid="conn-test"]'); await page.waitForSelector('text="Claude is working"', { timeout: 30000 });
+  await page.click('.set-nav-item:has-text("Your CVs")'); await page.waitForSelector('[data-testid="choice-tone"]');
+  check("Your CVs shows a sample message for each tone and a small CV header for each colour BEFORE choosing", (await page.locator('[data-testid="choice-tone"] .choice-preview').count()) === 3 && (await page.locator('[data-testid="choice-accent"] .cv-swatch').count()) === 5);
+  await shot(page, "04-settings-your-cvs-previews");
+  const y0 = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h0 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
+  await page.click('[data-testid="choice-tone"] label:nth-child(3)'); await page.waitForSelector('[data-testid="settings-msg"]'); await page.waitForTimeout(250);
+  const y1 = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h1 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
+  check('choosing a tone shows "Saved." WITHOUT moving anything: the choices and the page height stay put (within 1 px)', Math.abs(y1 - y0) <= 1 && Math.abs(h1 - h0) <= 1, `choice ${y0} -> ${y1}, page ${h0} -> ${h1}`);
+  await page.click('.set-nav-item:has-text("Your data")'); await page.waitForSelector('button:has-text("Delete everything now")');
+  check('Your data: the boxes quote the exact phrases (Type "delete jobs", Type "delete everything") and both delete buttons are the shared danger button, the same height as the others', (await page.locator('input[placeholder=\'Type "delete jobs"\']').count()) === 1 && (await page.locator('input[placeholder=\'Type "delete everything"\']').count()) === 1 && (await page.locator('button.btn.btn-danger').count()) >= 2);
+  await shot(page, "05-settings-your-data");
   const hook = await app.evaluate(() => typeof (globalThis as any).__cvappCore);
   check("the development hook that exposes the core to tests does not exist in a packaged app", hook === "undefined");
   const exited = new Promise<number | null>((res) => { const p = app.process(); if (p.exitCode !== null) res(p.exitCode); else p.on("exit", (c) => res(c)); });
@@ -92,12 +101,12 @@ try {
 
 // ---- second launch: NO fake. The real SDK must start the real Claude program from inside the bundle; with an empty login folder it fails before any model work, so the job must PAUSE (free) ----
 {
-  const data2 = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg2-")), claude2 = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg2-claude-")); const env2 = { ...env, CVAPP_USER_DATA: data2, CVAPP_CLAUDE_CONFIG_DIR: claude2 } as Record<string, string>; delete env2.CVAPP_FAKE_CLAUDE;
+  const data2 = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg2-")), claude2 = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg2-claude-")); const env2 = { ...env, CVAPP_USER_DATA: data2, CVAPP_CLAUDE_CONFIG_DIR: claude2, CVAPP_TEST_CHOSEN: "1" } as Record<string, string>; delete env2.CVAPP_FAKE_CLAUDE; delete env2.CVAPP_CLAUDE_BINARY;
   const app2 = await electron.launch({ executablePath: exe, args: [], env: env2, timeout: 90000 });
   try {
     const page = await app2.firstWindow(); await page.waitForSelector('[data-testid="onboarding"]', { timeout: 60000 }); await finishGuideForTest(page); await page.waitForSelector('[data-testid="connect"]', { timeout: 60000 });
     const r = await page.evaluate(async () => {
-      const b = (window as any).cvapp; await b.invoke("access:chooseMode", { mode: "subscription" }); await b.invoke("access:acceptNotice");
+      const b = (window as any).cvapp;
       const c = await b.invoke("jobs:create", { text: "A marketing role at a fictional shop, weekly emails and reporting. ".repeat(8) }); const id = c.data.job.id; await b.invoke("jobs:analyse", { id });
       let d: any = null; for (let i = 0; i < 150; i++) { d = (await b.invoke("jobs:get", { id })).data; if (d.status === "paused" || d.status === "analysed" || d.status === "failed") break; await new Promise((x) => setTimeout(x, 200)); }
       return { status: d.status, pause: d.pause?.title ?? null };

@@ -23,11 +23,11 @@ try {
   await page.waitForSelector('[data-testid="onboarding"]', { timeout: 30000 });
   check("a first launch shows the first-run guide (the promise, a sample verdict ring) and not the app", /Know if a job is worth it before you apply/.test(await page.textContent('[data-testid="onboarding"]') ?? "") && (await page.locator('[data-testid="fit-ring"]').count()) === 1 && (await page.locator('nav[aria-label="Pages"]').count()) === 0);
   await finishGuideForTest(page); await page.waitForSelector('[data-testid="connect"]', { timeout: 30000 });
-  check("the app starts and the window shows the Connect screen with the approved first message (nothing chosen yet), from the REAL main process", (await page.title()) === "Truefit" && /Choose how to connect to Claude/.test(await page.textContent('[data-testid="banner"]') ?? "") && /Claude is not connected/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
-  await page.click('text="Use my Claude subscription"'); await page.waitForSelector('[data-testid="notice"]');
-  const disabledBefore = await page.isDisabled('text="Continue"'); await page.check('input[type="checkbox"]'); await page.click('text="Continue"');
-  await page.waitForSelector('[data-message="state.not_connected.subscription"]', { timeout: 30000 });
-  check("the real flow works end to end: choosing the subscription shows the notice (Continue disabled until ticked); after the tick the REAL Claude program reports no login in the empty test folder and the page shows 'You're not signed in to Claude'", disabledBefore === true && /You're not signed in to Claude/.test(await page.textContent('[data-testid="banner"]') ?? ""));
+  check("the app starts and the window shows the Connect screen with the approved first message (nothing chosen yet), from the REAL main process", (await page.title()) === "Truefit" && /Connect Claude/.test(await page.textContent('[data-testid="banner"]') ?? "") && /Claude is not connected/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
+  // Pressing Connect would open the real sign-in in a real browser, so the test chooses the plan through the development hook and lets the REAL Claude program answer the free login check.
+  await app.evaluate(async () => { for (let i = 0; i < 100 && !(globalThis as any).__cvappCore; i++) await new Promise((r) => setTimeout(r, 100)); (globalThis as any).__cvappCore.access.chooseMode("subscription"); });
+  await page.click('button[aria-label="New job"]'); await page.reload(); await page.waitForSelector('[data-message="state.not_connected.subscription"]', { timeout: 30000 });
+  check("the real flow works: with the plan chosen, the REAL Claude program reports no login in the empty test folder and the page shows 'You're not signed in to Claude' with ONE Connect button and the one line under it", /You're not signed in to Claude/.test(await page.textContent('[data-testid="banner"]') ?? "") && /Uses your own Claude plan/.test(await page.textContent('[data-testid="plan-line"]') ?? "") && (await page.locator('input[type="checkbox"]').count()) === 0);
   const probe = await page.evaluate(async () => {
     const b = (window as any).cvapp;
     return {
@@ -41,7 +41,7 @@ try {
   check("through the bridge: an unknown channel is forbidden, a malformed request is refused, an unknown extra field is refused, a link to another site is NOT opened, and a real call answers", !probe.unknownChannel.ok && probe.unknownChannel.error.code === "forbidden" && probe.badRequest.error.code === "invalid_request" && probe.extraField.error.code === "invalid_request" && probe.evilLink.ok && probe.evilLink.data.opened === false && probe.info.ok && probe.info.data.name === "Truefit");
   // ---- the app core, started by the real main process (4d) ----
   const started0 = await app.evaluate(async () => { for (let i = 0; i < 100 && !(globalThis as any).__cvappCore; i++) await new Promise((r) => setTimeout(r, 100)); const c = (globalThis as any).__cvappCore; return c ? { ok: true, state: (await c.access.state()).kind, queue: c.queue.snapshot().entries.length } : { ok: false }; });
-  check("the main process starts the app core: the data folder and database are created in the app's own data folder and the access state follows what the page just did (subscription chosen, no login: 'not_connected')", started0.ok === true && existsSync(path.join(data, "data", "app.db")) && started0.state === "not_connected" && started0.queue === 0, JSON.stringify({ mainOut: mainOut.join("").slice(0, 600), started0, files: existsSync(path.join(data, "data")) ? readdirSync(path.join(data, "data")) : [] }));
+  check("the main process starts the app core: the data folder and database are created in the app's own data folder and the access state follows what the page just did (plan chosen, no login: 'not_connected')", started0.ok === true && existsSync(path.join(data, "data", "app.db")) && started0.state === "not_connected" && started0.queue === 0, JSON.stringify({ mainOut: mainOut.join("").slice(0, 600), started0, files: existsSync(path.join(data, "data")) ? readdirSync(path.join(data, "data")) : [] }));
   // ---- jobs (4f): a fictional profile, a real job through the real bridge; the real Claude program has NO login here, so the job must PAUSE (no model work, no quota) ----
   const profileJson = readFileSync(path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json"), "utf8");
   await app.evaluate(({}, json) => { (globalThis as any).__cvappCore.profile.save(JSON.parse(json)); }, profileJson);
@@ -52,11 +52,9 @@ try {
     return { outcome: c.data.outcome, queued: a.data.queued, status: d.status, pause: d.pause?.title ?? null, resume: (d.pause?.actions ?? []).map((x: any) => x.label), json: JSON.stringify(d) };
   });
   check("a job made through the real bridge is analysed by the REAL runner: with no Claude login it PAUSES with the approved sign-in message and a Resume button (nothing sent, nothing spent), and no folder path reaches the page", flow.outcome === "created" && flow.queued === true && flow.status === "paused" && flow.pause === "Claude needs you to sign in again" && flow.resume.includes("Resume") && !flow.json.includes(data), JSON.stringify(flow).slice(0, 400));
-  // ---- notifications (4g): the paused job above must show up in the Dock badge, the in-app banner and the menu-bar state ----
-  const badge = await app.evaluate(async ({ app: a }) => { for (let i = 0; i < 50 && a.dock?.getBadge() !== "1"; i++) await new Promise((r) => setTimeout(r, 100)); return a.dock?.getBadge() ?? null; });
-  await page.waitForSelector('[data-testid="toast"]', { timeout: 10000 });
-  const toast = await page.textContent('[data-testid="toast"]');
-  check("the paused job shows in the real Dock badge ('1'), as an in-app banner with an Open button, nothing crashes without macOS notifications", badge === "1" && /A job is paused/.test(toast ?? "") && (await page.isVisible('text="Open"')), JSON.stringify({ badge, toast }));
+  // ---- no notifications: the paused job above shows no banner and no Dock badge ----
+  const badge = await app.evaluate(async ({ app: a }) => { await new Promise((r) => setTimeout(r, 500)); return a.dock?.getBadge() ?? ""; });
+  check("a paused job raises no Dock badge and no in-app banner (there are no notifications any more)", badge === "" && (await page.locator('[data-testid="toast"]').count()) === 0, JSON.stringify({ badge }));
   const round = await app.evaluate(async ({ safeStorage }) => { const okAsync = await safeStorage.isAsyncEncryptionAvailable(); const blob = await safeStorage.encryptStringAsync("sk-ant-FAKE-e2e-roundtrip"); const back = await safeStorage.decryptStringAsync(blob); return { okAsync, plainOnDisk: blob.toString("latin1").includes("FAKE-e2e"), back: back.result }; });
   check("the REAL safeStorage (async) encrypts and decrypts a fake key, and what it produces holds no plain text", round.okAsync && !round.plainOnDisk && round.back === "sk-ant-FAKE-e2e-roundtrip");
   check("the key's Keychain item exists under the test-only name", keychainHas());

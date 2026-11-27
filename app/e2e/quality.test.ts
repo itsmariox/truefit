@@ -20,7 +20,7 @@ try {
     ["connect", async () => { await page.click('button[aria-label="New job"]'); }], ["history", async () => { await page.click('button[aria-label="History"]'); }],
     ["profile-top", async () => { await page.click('button[aria-label="My profile"]'); }], ...(["Experience", "Skills", "Studies", "Languages & more", "What I want"] as const).map((n): [string, () => Promise<void>] => [`profile-${n.toLowerCase().replace(/\W+/g, "-")}`, async () => { await page.click('button[aria-label="My profile"]'); if (await page.locator('[data-testid="edit-open"]').count()) await page.click('[data-testid="edit-open"]'); await page.click(`.dna-nav button:has-text("${n}")`); }]),
     ["settings", async () => { await page.click('button[aria-label="Settings"]'); }],
-    ...(["Notifications", "Your CVs", "Start up", "Telegram", "Usage", "Your data", "About"] as const).map((n): [string, () => Promise<void>] => [`settings-${n.toLowerCase().replace(/\W+/g, "-")}`, async () => { await page.click('button[aria-label="Settings"]'); await page.click(`.set-nav-item:has-text("${n}")`); }]),
+    ...(["AI", "Your CVs", "Start up", "Telegram", "Usage", "Your data", "About"] as const).map((n): [string, () => Promise<void>] => [`settings-${n.toLowerCase().replace(/\W+/g, "-")}`, async () => { await page.click('button[aria-label="Settings"]'); await page.click(`.set-nav-item:has-text("${n}")`); }]),
   ];
 // The guide's last step (start your profile) can only be reached once Claude is connected, which a normal build cannot do without a login: it is covered by the component and accessibility tests instead.
 const onboardingSteps: [string, () => Promise<void>][] = [

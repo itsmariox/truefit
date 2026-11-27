@@ -63,7 +63,7 @@ const host = createHost({
   log,
   start: async () => {
     // Packaged: the Claude program lives UNPACKED next to the archive (a program cannot be run from inside it).
-    const claudeBinaryPath = app.isPackaged ? path.join(process.resourcesPath, "app.asar.unpacked", "node_modules", "@anthropic-ai", `claude-agent-sdk-${process.platform}-${process.arch}`, "claude") : undefined;
+    const claudeBinaryPath = TEST_BUILD && process.env.CVAPP_CLAUDE_BINARY ? process.env.CVAPP_CLAUDE_BINARY /* test build only: a pretend `claude` program that answers the status check and the sign-in */ : app.isPackaged ? path.join(process.resourcesPath, "app.asar.unpacked", "node_modules", "@anthropic-ai", `claude-agent-sdk-${process.platform}-${process.arch}`, "claude") : undefined;
     let query: unknown, provider: unknown; if (TEST_BUILD && process.env.CVAPP_FAKE_CLAUDE && process.env.CVAPP_TEST_PROFILE) query = (await import("./core/fake-claude.ts")).fakeQuery(process.env.CVAPP_TEST_PROFILE);
     // Test build only: the agents answer through a pretend AI SERVICE (the provider seam) instead of a pretend Claude program. The connect screens still use the fake Claude above.
     if (TEST_BUILD && process.env.CVAPP_FAKE_PROVIDER && process.env.CVAPP_TEST_PROFILE) provider = (await import("./core/fake-provider.ts")).fakeProvider(process.env.CVAPP_TEST_PROFILE);
@@ -83,6 +83,7 @@ const host = createHost({
   onReady: (core) => {
     core.backup.start();
     setAppearance(core.settings.get().settings.appearance);
+    if (TEST_BUILD && process.env.CVAPP_TEST_CHOSEN === "1") core.access.chooseMode("subscription"); // the test build only: start as if the user had pressed Connect (the real program then answers the login check)
     if (TEST_BUILD && process.env.CVAPP_TEST_PROFILE && !core.profile.get()) { try { core.profile.save(JSON.parse(readFileSync(process.env.CVAPP_TEST_PROFILE, "utf8"))); } catch { /* the test build only */ } }
     try { rmSync(path.join(app.getPath("userData"), "data", "notices.json"), { force: true }); } catch { /* the saved banners of an older version: not used any more */ }
     core.onEvent((e) => { if (e.type === "step") push("jobs:step", { jobId: e.jobId, scope: e.scope, name: e.name, phase: e.phase }); });
