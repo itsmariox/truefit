@@ -102,6 +102,9 @@ export function describeSignInResult(r: SignInResult): Message {
   }
 }
 
+// Shown while the app tests the connection by itself right after a sign-in.
+export const describeTesting = (): Message => M("signin.testing", "info", "Testing the connection…", "This takes a moment.", [], "event=testing");
+
 // ---------- "Test connection" ----------
 export function describeTest(r: TestResult, o: { now: Date; mode: Mode }): Message {
   if (r.ok) return M("test.ok", "ok", "Claude is working", "The test went through. You're ready to start a job.", [], detail("test=ok", r.ms));

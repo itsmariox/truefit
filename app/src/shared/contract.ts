@@ -34,8 +34,7 @@ export const boolean: Validator<boolean> = (x) => (typeof x === "boolean" ? x : 
 // What the page is shown. The main process builds the wording from the approved message catalogue; the page only displays it (a button is an id plus its label).
 export type UiAction = { id: string; label: string };
 export type UiMessage = { id: string; tone: "ok" | "info" | "warn" | "error"; title: string; body: string; actions: UiAction[]; details: string };
-export type UiNotice = { title: string; intro: string; points: { heading: string; text: string }[]; checkbox: string };
-export type AccessView = { provider: "claude" | "openai"; message: UiMessage; kind: string; mode: "subscription" | "apiKey" | null; noticeAccepted: boolean; connected: boolean; notice: UiNotice };
+export type AccessView = { provider: "claude" | "openai"; message: UiMessage; kind: string; mode: "subscription" | null; connected: boolean; planLine: string; plan: string | null };
 export type UiBackup = { id: string; createdAt: string | null; reason: string | null };
 export type StartPhase = "starting" | "ready" | "damaged" | "too-new" | "upgrade-failed" | "failed";
 export type StartStatus = { phase: StartPhase; backups: UiBackup[] };
@@ -45,7 +44,7 @@ export type ActionResult = { view: AccessView; message: UiMessage | null };
 export type UiHistory = { rows: UiJobRow[]; total: number };
 export type UiSummary = { jobs: number; analysed: number; built: number; avgFit: number | null; apply: number; long_shot: number; skip: number };
 export type ImportPick = { status: "picked"; jobs: number; createdAt: string; hasProfile: boolean } | { status: "cancelled" } | { status: "invalid" };
-export type UiSettings = { onboardingDone: boolean; usage: string[]; tone: string; accent: string; appearance: string; notify: { analysed: boolean; cvReady: boolean; needsInput: boolean; failed: boolean }; updateCheck: boolean; startAtLogin: boolean; capUsd: number | null; tones: string[]; accents: string[]; version: string };
+export type UiSettings = { onboardingDone: boolean; usage: string[]; tone: string; accent: string; appearance: string; updateCheck: boolean; startAtLogin: boolean; tones: string[]; accents: string[]; version: string };
 export type SettingsSaveResult = { ok: true; settings: UiSettings } | { ok: false; errors: string[] };
 export type SaveTextResult = { status: "saved" } | { status: "cancelled" } | { status: "failed" };
 export type ExportResult = { status: "saved"; jobs: number; files: number; bytes: number } | { status: "cancelled" } | { status: "failed" };
@@ -60,8 +59,6 @@ export type ProfileImportResult = { status: "ok"; profile: Record<string, unknow
 export type VoiceResponse = { status: "ok"; text: string } | { status: "refused"; reason: "too_short" | "too_long" | "quiet" | "nothing_heard" | "unavailable" | "bad_audio" };
 export type ImportFileResult = { status: "picked"; text: string; kind: "pdf" | "docx" | "text" } | { status: "cancelled" } | { status: "refused"; reason: "too_big" | "unsupported" | "unreadable" | "empty" };
 export type ProfileSaveResult = { ok: true; warnings: string[]; gate: ProfileGate; updatedAt: string; profile?: Record<string, unknown> } | { ok: false; errors: string[] };
-// ---- notices (4g): the in-app banner that stands in for macOS notifications (an unsigned app cannot send those) ----
-export type UiBanner = { id: string; kind: "analysed" | "built" | "needs_input" | "paused" | "failed"; jobId: string; title: string; body: string; at: string };
 // ---- jobs (4f) ----
 export type UiJobRow = { id: string; title: string; status: string; verdict: "apply" | "long_shot" | "skip" | null; fit: number | null; needsYou: boolean; updated: string };
 export type UiRule = { rule: string; status: "ok" | "fail" | "unclear"; note: string };
@@ -88,15 +85,12 @@ export const channels = {
   "app:copy": { request: object({ text: string(6000) }), description: "put text on the clipboard (diagnostics)" },
   // ---- Claude access (4e) ----
   "access:get": { request: none, description: "the state of the connection, as a message" },
-  "access:chooseMode": { request: object({ mode: oneOf("subscription", "apiKey") }), description: "choose subscription or API key" },
-  "access:acceptNotice": { request: none, description: "the user ticked the subscription notice" },
-  "access:saveKey": { request: object({ key: string(500, 1) }), description: "check an API key with one tiny call and save it if it works" },
   "access:test": { request: none, description: "test the connection with one tiny call" },
-  "access:signIn": { request: none, description: "start the sign-in in the user's browser; progress arrives as events" },
+  "access:signIn": { request: none, description: "connect: start the sign-in in the user's browser, then test the connection by itself; progress arrives as events" },
   "access:cancelSignIn": { request: none, description: "cancel the sign-in" },
   "access:submitCode": { request: object({ code: string(500, 1) }), description: "paste the code the browser page showed" },
-  "access:chooseProvider": { request: object({ provider: oneOf("claude", "openai") }), description: "choose which AI service answers: Claude or OpenAI (forgets the chosen way to connect)" },
-  "access:signOut": { request: object({ forget: boolean }), description: "disconnect ChatGPT: end the session at OpenAI and remove the saved sign-in from this Mac; forget also drops the registration, to use a different ChatGPT account" },
+  "access:chooseProvider": { request: object({ provider: oneOf("claude", "openai") }), description: "choose which AI service answers: Claude or ChatGPT (forgets the chosen way to connect)" },
+  "access:signOut": { request: object({ forget: boolean }), description: "disconnect the chosen service from this app. ChatGPT: end the session at OpenAI and remove the saved sign-in from this Mac (forget also drops the registration, to use a different account). Claude: the app forgets the connection; the Claude login on this Mac is left alone" },
   // ---- history, settings, data (7) ----
   "history:search": { request: object({ text: string(200), verdict: optional(oneOf("apply", "long_shot", "skip")), sort: optional(oneOf("newest", "oldest", "fit", "company")), offset: optional(string(7)) }), description: "search and filter the jobs; 200 rows a page, the next page starts at the given offset" },
   "history:summary": { request: none, description: "counts for the History page" },
@@ -123,9 +117,6 @@ export const channels = {
   "voice:mic": { request: none, description: "ask macOS for permission to use the microphone (it shows its own question the first time) and say what the answer is" },
   "voice:transcribe": { request: object({ audio: string(1_400_000, 4) }), description: "turn a recording (16 kHz mono, 16-bit, base64) into text on this Mac with the bundled speech model; the audio is never stored and never leaves the computer" },
   "profile:save": { request: object({ profile: jsonObject(400_000), baseUpdatedAt: optional(string(40)) }), description: "validate and save the whole profile (the engine's own checks run in the main process); refused when baseUpdatedAt is older than the stored profile (it changed in the meantime, for example by an import)" },
-  // ---- notices (4g) ----
-  "notices:list": { request: none, description: "the banners waiting for the user" },
-  "notices:dismiss": { request: object({ id: string(40, 1) }), description: "dismiss one banner" },
   // ---- jobs (4f) ----
   "jobs:list": { request: none, description: "the jobs for the sidebar" },
   "jobs:get": { request: object({ id: string(100, 1) }), description: "one job with its verdict" },
@@ -143,11 +134,10 @@ export type RequestOf<C extends ChannelName> = Exclude<ReturnType<(typeof channe
 export type ResponseMap = {
   "app:info": AppInfo; "app:openLink": { opened: boolean }; "app:ready": { shown: boolean };
   "app:status": StartStatus; "app:recover": StartStatus; "app:startFresh": StartStatus; "app:copy": { copied: boolean };
-  "access:get": AccessView; "access:chooseMode": AccessView; "access:acceptNotice": AccessView; "access:saveKey": ActionResult; "access:test": ActionResult;
+  "access:get": AccessView; "access:test": ActionResult;
   "history:search": UiHistory; "history:summary": UiSummary; "settings:get": UiSettings; "settings:set": SettingsSaveResult; "data:export": ExportResult; "data:saveText": SaveTextResult; "data:delete": { deleted: boolean; warnings: string[] }; "data:deleteJobs": { deleted: boolean; jobs: number }; "data:importPick": ImportPick; "data:importConfirm": { imported: boolean };
   "telegram:status": UiTelegram; "telegram:saveToken": { ok: boolean; botName: string | null; reason: string | null; status: UiTelegram }; "telegram:pair": UiTelegram; "telegram:cancelPair": UiTelegram; "telegram:disconnect": UiTelegram;
   "profile:get": ProfileView; "profile:overview": ProfileOverview; "profile:card": ProfileCardResult; "voice:mic": { access: "granted" | "denied" | "restricted" | "unknown" }; "voice:transcribe": VoiceResponse; "profile:save": ProfileSaveResult; "profile:import": ProfileImportResult; "profile:importFile": ImportFileResult;
-  "notices:list": UiBanner[]; "notices:dismiss": { dismissed: boolean };
   "jobs:list": UiJobRow[]; "jobs:get": UiJobDetail | null; "jobs:create": CreateJobOutcome; "jobs:analyse": { queued: boolean; reason: string | null; note?: string | null }; "jobs:resume": { queued: boolean; reason: string | null; note?: string | null }; "jobs:build": { queued: boolean; reason: string | null; note?: string | null }; "jobs:extra": { queued: boolean; reason: string | null; note?: string | null }; "jobs:openPdf": { opened: boolean }; "jobs:reveal": { shown: boolean }; "jobs:skip": { skipped: boolean };
   "access:signIn": { started: boolean }; "access:cancelSignIn": { cancelled: boolean }; "access:submitCode": { accepted: boolean }; "access:chooseProvider": AccessView; "access:signOut": { cleared: boolean; revoked: boolean };
 };
@@ -158,13 +148,12 @@ export const CHANNEL_NAMES = Object.keys(channels) as ChannelName[];
 export type EventMap = {
   "app:visibility": { visible: boolean };   // the window was hidden or shown (menu bar app: the app keeps running when the window closes)
   "access:signin": SignInProgress;          // progress of the sign-in; `running: false` carries the final message
-  "app:notice": UiBanner;                  // a new banner (job analysed, CV ready, needs you, paused, failed)
   "jobs:step": { jobId: string; scope: string; name: string; phase: "start" | "done" }; // which step of a run has begun or ended (the page shows the agents at work)
   "jobs:changed": { rows: UiJobRow[] };      // any job or the queue changed: the page re-reads what it shows
   "access:changed": AccessView;             // the connection state changed (for the status line and banners)
 };
 export type EventName = keyof EventMap;
-export const EVENT_NAMES: EventName[] = ["app:visibility", "access:signin", "access:changed", "jobs:changed", "jobs:step", "app:notice"];
+export const EVENT_NAMES: EventName[] = ["app:visibility", "access:signin", "access:changed", "jobs:changed", "jobs:step"];
 
 // What the preload script puts on `window.cvapp`.
 export interface CvAppBridge {

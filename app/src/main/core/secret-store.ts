@@ -4,14 +4,14 @@
 // Keychain that will not open): the access layer shows that as "could not read your saved key", never as "no key".
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { SECRET_NAMES, MAX_SECRET_LENGTH, DEFAULT_MAX_SECRET_LENGTH, type SecretStore } from "../../../../engine/src/store/secrets.ts";
+import { SECRET_NAMES, LEGACY_SECRET_NAMES, MAX_SECRET_LENGTH, DEFAULT_MAX_SECRET_LENGTH, type SecretStore } from "../../../../engine/src/store/secrets.ts";
 
 export interface SafeStorageLike {
   isAsyncEncryptionAvailable(): Promise<boolean>;
   encryptStringAsync(plain: string): Promise<Buffer>;
   decryptStringAsync(encrypted: Buffer): Promise<{ shouldReEncrypt: boolean; result: string }>;
 }
-const KNOWN = new Set<string>(Object.values(SECRET_NAMES));
+const KNOWN = new Set<string>([...Object.values(SECRET_NAMES), ...LEGACY_SECRET_NAMES]); // the legacy names are known only so the two old API-key files can be deleted
 
 export class SafeStorageSecretStore implements SecretStore {
   private dir: string; private safe: SafeStorageLike;

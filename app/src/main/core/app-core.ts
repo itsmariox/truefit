@@ -9,12 +9,12 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { createAccessRuntime } from "../../../../engine/src/access/runtime.ts";
 import { localAdCheck } from "../../../../engine/src/access/adgate.ts";
-import { connectWithKey, testConnection, type TestResult } from "../../../../engine/src/access/connect.ts";
+import { testConnection, type TestResult } from "../../../../engine/src/access/connect.ts";
 import { createSignIn, type SignInEvent, type SignInHandle, type SignInResult } from "../../../../engine/src/access/signin.ts";
 import { createOpenAISignIn, type OpenAISignInEvent, type OpenAISignInHandle, type OpenAISignInResult } from "../../../../engine/src/access/openai-signin.ts";
-import { connectWithOpenAIKey, testOpenAIConnection } from "../../../../engine/src/access/openai-connect.ts";
+import { testOpenAIConnection } from "../../../../engine/src/access/openai-connect.ts";
 import { OPENAI_AUTH_BASE } from "../../../../engine/src/access/openai-plan.ts";
-import { SECRET_NAMES } from "../../../../engine/src/store/secrets.ts";
+import { LEGACY_SECRET_NAMES } from "../../../../engine/src/store/secrets.ts";
 import type { Provider } from "../../../../engine/src/access/state.ts";
 import { APP_NAME } from "../../shared/contract.ts";
 import { describeOtherService, otherService } from "../../../../engine/src/access/job-service.ts";
@@ -34,7 +34,7 @@ import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2, saveProfile, savePro
 import { migrateV1ToV2 } from "../../../../engine/src/profile-v2.ts";
 import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
 import { applyCardAction, reviewCards } from "../../../../engine/src/profile-review.ts";
-import { getSettings, setSettings, type Settings } from "../../../../engine/src/store/settings-store.ts";
+import { dropRemovedSettings, getSettings, setSettings, type Settings } from "../../../../engine/src/store/settings-store.ts";
 import { allJobs, searchJobs, upsertJob, type HistoryQuery } from "../../../../engine/src/store/jobs-index.ts";
 import { createBackup, scheduledBackup, type BackupInfo } from "../../../../engine/src/store/backup.ts";
 import { deleteEverything } from "../../../../engine/src/store/delete.ts";
@@ -50,7 +50,7 @@ export type CoreDeps = {
   dataDir: string; now?: () => Date; log?: (line: string) => void;
   secrets: SecretStore; query: QueryFn; statusRunner: StatusRunner; claudeBinary: string | null;
   renderer: PdfRenderer; fonts: FontUrls;
-  base: Omit<RunnerDeps, "profile" | "query" | "mode" | "apiKey" | "beforeCall" | "onUsage">;
+  base: Omit<RunnerDeps, "profile" | "query" | "mode" | "beforeCall" | "onUsage">;
   pipelineConfig: PipelineConfig; maxAdChars?: number;
   timers?: Timers; backupEveryMs?: number;
   openUrl?: (url: string) => Promise<void>;                                   // opens a link in the user's browser (the shell passes it); the core only ever hands it the OpenAI sign-in address
@@ -93,7 +93,7 @@ export type CoreEvent =
   | { type: "recovery"; event: WatchEvent["type"] };       // "recovered" or "can_try": Claude works again, the user may press Resume
 export type AppCore = Awaited<ReturnType<typeof createCore>>;
 
-const PAUSE_KINDS: PauseKind[] = ["auth", "rate_limit", "unavailable", "account", "timeout", "cap"];
+const PAUSE_KINDS: PauseKind[] = ["auth", "rate_limit", "unavailable", "account", "timeout"]; // a job paused by the removed spend limit reads back as "other": it still has its Resume button
 // A paused job's note IS the title of its pause message (one set of words), so after a restart the kind can be read back from it.
 export const kindFromNote = (note: string | undefined): PauseKind => PAUSE_KINDS.find((k) => note === catalogue(k, { now: new Date(0) }).title + ".") ?? "other";
 const norm = (t: string) => t.toLowerCase().replace(/\s+/g, " ").trim();
@@ -104,6 +104,11 @@ async function createCore(d: CoreDeps, db: Db) {
   const listeners = new Set<(e: CoreEvent) => void>(); const emit = (e: CoreEvent) => { for (const l of [...listeners]) { try { l(e); } catch { /* a screen's handler never breaks the core */ } } };
   let profile: Profile | null = (() => { const p = loadProfile(db); return p.status === "ok" ? p.profile : null; })();
   let shuttingDown = false, watcher: WatchHandle | null = null, signIn: SignInHandle | null = null;
+
+  // ---- upgrade clean-up (v0.0.2): the API-key way to connect, the notices and the spend limit are gone ----
+  // Delete just the two obsolete API-key files. NEVER the Keychain key that protects the secret files: the ChatGPT sign-in and the Telegram bot token still use it.
+  for (const n of LEGACY_SECRET_NAMES) { try { await d.secrets.delete(n); } catch { log("an old saved key could not be removed"); } }
+  try { dropRemovedSettings(db); } catch { log("old settings could not be cleaned up"); }
 
   // ---- access ----
   const runtime = createAccessRuntime({ db, secrets: d.secrets, statusRunner: d.statusRunner, query: d.query, now, timers: d.timers, base: d.base, openai: d.openai });
@@ -203,22 +208,15 @@ async function createCore(d: CoreDeps, db: Db) {
       state: (): Promise<AccessState> => runtime.access.state(),
       provider: (): Provider => runtime.access.provider(),
       chooseProvider: (p: Provider) => runtime.access.chooseProvider(p),
-      chooseMode: (m: "subscription" | "apiKey" | null) => runtime.access.chooseMode(m),
-      acceptNotice: () => runtime.access.acceptNotice(),
+      chooseMode: (m: "subscription" | null) => runtime.access.chooseMode(m),
       describePause: (kind: Parameters<typeof runtime.describePause>[0]) => runtime.describePause(kind),
-      saveKey: (key: string) => runtime.access.provider() === "openai"
-        ? connectWithOpenAIKey(key, { makeProvider: (k) => d.base.provider ?? runtime.openaiKeyProvider(k), db, access: runtime.access, now }) // a fake provider (test build) is used for the key check too, so a test never calls the real service
-        : connectWithKey(key, { query: d.query, env: d.base.env, db, access: runtime.access, now, tmpRoot: d.tmpDir }),
       async testConnection(): Promise<TestResult | { ok: false; kind: "not_chosen" }> {
         const mode = getSettings(db).settings["claude.mode"]; if (!mode) return { ok: false, kind: "not_chosen" };
         let r: TestResult;
         if (runtime.access.provider() === "openai") {
-          let provider = d.base.provider ?? runtime.openaiProvider;
-          if (mode === "apiKey" && !d.base.provider) { let k: string | null = null; try { k = await d.secrets.get(SECRET_NAMES.openaiApiKey); } catch { return { ok: false, kind: "not_started", why: "the saved key could not be read" }; } if (!k) return { ok: false, kind: "not_started", why: "no API key is saved" }; provider = runtime.openaiKeyProvider(k); }
-          r = await testOpenAIConnection({ provider, mode, db, now });
+          r = await testOpenAIConnection({ provider: d.base.provider ?? runtime.openaiProvider, mode, db, now });
         } else {
-          let apiKey: string | undefined; if (mode === "apiKey") { try { apiKey = (await d.secrets.get("claude-api-key")) ?? undefined; } catch { return { ok: false, kind: "not_started", why: "the saved key could not be read" }; } }
-          r = await testConnection({ query: d.query, mode, apiKey, env: d.base.env, configDir: d.base.configDir, db, now, tmpRoot: d.tmpDir });
+          r = await testConnection({ query: d.query, mode, env: d.base.env, configDir: d.base.configDir, db, now, tmpRoot: d.tmpDir });
         }
         if (r.ok) runtime.access.recordSuccess(); else if (r.kind === "access" && r.error) runtime.access.recordError(r.error);
         return r;
@@ -235,8 +233,12 @@ async function createCore(d: CoreDeps, db: Db) {
       },
       cancelSignIn: () => { signIn?.cancel(); openaiSignInHandle?.cancel(); },
       submitCode: (code: string) => signIn?.submitCode(code) ?? false,
-      // Disconnect ChatGPT: end the session at OpenAI (best effort), then ALWAYS clear the saved sign-in. The Claude side has no such action.
-      async signOutOpenAI(forget = false): Promise<{ cleared: boolean; revoked: boolean }> { const r = await openaiSignIn.signOut({ forget }); runtime.access.signedIn(); return { cleared: r.cleared, revoked: r.revoked }; },
+      // Disconnect. ChatGPT: end the session at OpenAI (best effort), then ALWAYS clear the saved sign-in. Claude: the Claude login belongs to Claude's own program and may be the one the user
+      // uses in their terminal, so the app NEVER signs it out; it only forgets that it is connected (the screen shows "Connect Claude" again).
+      async disconnect(forget = false): Promise<{ cleared: boolean; revoked: boolean }> {
+        if (runtime.access.provider() === "openai") { const r = await openaiSignIn.signOut({ forget }); runtime.access.signedIn(); return { cleared: r.cleared, revoked: r.revoked }; }
+        runtime.access.chooseMode(null); return { cleared: true, revoked: false };
+      },
     },
 
     profile: {

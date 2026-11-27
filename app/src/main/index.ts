@@ -2,7 +2,7 @@
 // NOTE (found in the 4a spike): never write `await app.whenReady()` at the top level of this file: in an ES-module main it never returns. Use the callback form below.
 import "./quiet.ts";
 import { app, BrowserWindow, dialog, Menu, Tray, ipcMain, nativeImage, nativeTheme, clipboard, powerMonitor, safeStorage, session, shell, systemPreferences } from "electron";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { APP_NAME, type AppInfo, type EventName, type EventMap } from "../shared/contract.ts";
@@ -16,7 +16,6 @@ import { createDataHandlers } from "./data-handlers.ts";
 import { createProfileHandlers } from "./profile-handlers.ts";
 import { createJobsHandlers, toRow } from "./jobs-handlers.ts";
 import { ElectronPdfRenderer } from "./core/electron-pdf.ts";
-import { createNotifier } from "./core/notifier.ts";
 import { fetchJobAd } from "../../../engine/src/fetchlink.ts";
 import { realDeps } from "./core/boot.ts";
 import { createVoice, whisperTranscriber } from "./voice.ts";
@@ -49,24 +48,9 @@ function createWindow() {
   win.once("ready-to-show", () => { /* shown when the page says it is ready (app:ready) */ });
 }
 
-let trayState = { text: "Idle", title: "" };
-const refreshTrayMenu = () => { if (tray) { tray.setContextMenu(Menu.buildFromTemplate([{ label: trayState.text, enabled: false }, { type: "separator" }, ...life.trayMenu()])); tray.setTitle(trayState.title); tray.setToolTip(`${APP_NAME}: ${trayState.text}`); } };
+// The menu-bar icon and its menu stay; the icon no longer changes to signal job events (there are no notifications any more).
+const refreshTrayMenu = () => { if (tray) { tray.setContextMenu(Menu.buildFromTemplate(life.trayMenu())); tray.setToolTip(APP_NAME); } };
 let pdfRenderer: ElectronPdfRenderer | null = null; // the same hidden print window also writes "Save as PDF" for extras
-const noticesFile = () => path.join(app.getPath("userData"), "data", "notices.json");
-const KINDS = new Set(["analysed", "built", "needs_input", "paused", "failed"]);
-const noticeStorage = {
-  read: () => { try { const a = JSON.parse(readFileSync(noticesFile(), "utf8")); return Array.isArray(a) ? a.filter((b) => b && typeof b.id === "string" && typeof b.jobId === "string" && KINDS.has(b.kind) && typeof b.title === "string" && typeof b.body === "string" && typeof b.at === "string").slice(0, 8) : []; } catch { return []; } },
-  write: (list: unknown[]) => { try { mkdirSync(path.dirname(noticesFile()), { recursive: true, mode: 0o700 }); writeFileSync(noticesFile(), JSON.stringify(list), { mode: 0o600 }); } catch { /* ignore */ } },
-};
-const notifier = createNotifier({
-  storage: noticeStorage as never,
-  settings: () => host.core()!.settings.get().settings,
-  windowVisible: () => !!win && !win.isDestroyed() && win.isVisible() && win.isFocused(),
-  push: (n) => push("app:notice", n),
-  tray: (state, needs, working) => { trayState = state === "needs_you" ? { text: needs === 1 ? "1 job needs you" : `${needs} jobs need you`, title: ` ${needs}` } : state === "working" ? { text: working === 1 ? "Working on 1 job" : `Working on ${working} jobs`, title: " …" } : { text: "Idle", title: "" }; refreshTrayMenu(); },
-  dock: { bounce: () => { try { app.dock?.bounce("informational"); } catch { /* no Dock in some sessions */ } }, badge: (t) => { try { app.dock?.setBadge(t); } catch { /* ignore */ } } },
-});
-
 function createTray() {
   // A small template image (black with transparency) that macOS tints for light and dark menu bars.
   const img = nativeImage.createFromPath(path.join(HERE, "../../assets/trayTemplate.png")); img.setTemplateImage(true);
@@ -100,8 +84,8 @@ const host = createHost({
     core.backup.start();
     setAppearance(core.settings.get().settings.appearance);
     if (TEST_BUILD && process.env.CVAPP_TEST_PROFILE && !core.profile.get()) { try { core.profile.save(JSON.parse(readFileSync(process.env.CVAPP_TEST_PROFILE, "utf8"))); } catch { /* the test build only */ } }
-    void core.jobs.states().then((js) => notifier.seed(js));
-    core.onEvent((e) => { if (e.type === "job") notifier.onJob(e.job); else if (e.type === "step") push("jobs:step", { jobId: e.jobId, scope: e.scope, name: e.name, phase: e.phase }); else if (e.type === "queue") notifier.onQueue(e.snapshot.running); });
+    try { rmSync(path.join(app.getPath("userData"), "data", "notices.json"), { force: true }); } catch { /* the saved banners of an older version: not used any more */ }
+    core.onEvent((e) => { if (e.type === "step") push("jobs:step", { jobId: e.jobId, scope: e.scope, name: e.name, phase: e.phase }); });
     powerMonitor.on("resume", () => host.core()?.backup.onWake());
     life.addCleanup({ name: "app core", run: () => core.shutdown() });
     if (!app.isPackaged) (globalThis as { __cvappCore?: AppCore }).__cvappCore = core;
@@ -117,7 +101,7 @@ const handlers: Handlers = {
   ...createVoiceHandlers({ micAccess: async () => { if (process.platform !== "darwin") return "granted"; let s = systemPreferences.getMediaAccessStatus("microphone"); if (s === "not-determined") { await systemPreferences.askForMediaAccess("microphone").catch(() => false); s = systemPreferences.getMediaAccessStatus("microphone"); } return s === "granted" ? "granted" : s === "denied" ? "denied" : s === "restricted" ? "restricted" : "unknown"; }, voice: createVoice({ onError: (e) => log(`speech to text failed: ${String((e as Error)?.message ?? e).slice(0, 300)}`), transcriber: whisperTranscriber(app.isPackaged ? path.join(process.resourcesPath, "voice", "models") : path.join(HERE, "../../voice/models")) }) }),
   ...createProfileHandlers({ host, chooseCvFile: async () => { if (OVERRIDES && process.env.CVAPP_CV_FILE) return process.env.CVAPP_CV_FILE; /* tests only: no dialog, a fixed file (ignored by a release app) */ const r = await dialog.showOpenDialog(win ?? undefined as never, { title: "Choose your CV", properties: ["openFile"], filters: [{ name: "CV (PDF, Word or text)", extensions: ["pdf", "docx", "txt", "md"] }] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; } }),
   ...createTelegramHandlers({ host }),
-  ...createDataHandlers({ host, version: app.getVersion(), setAppearance, jobsChanged: () => { void host.core()?.jobs.states().then((js) => { notifier.seed(js); push("jobs:changed", { rows: js.map(toRow) }); }); },
+  ...createDataHandlers({ host, version: app.getVersion(), setAppearance, jobsChanged: () => { void host.core()?.jobs.states().then((js) => { push("jobs:changed", { rows: js.map(toRow) }); }); },
     chooseImportFile: async () => { const r = await dialog.showOpenDialog(win ?? undefined as never, { title: "Choose an export to restore", properties: ["openFile"], filters: [{ name: "Zip file", extensions: ["zip"] }] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; }, setLoginItem: (on) => { try { app.setLoginItemSettings({ openAtLogin: on }); } catch { /* not allowed in some sessions */ } }, afterDelete: () => void life.quit(),
     renderPdf: (html) => { if (!pdfRenderer) throw new Error("not ready"); return pdfRenderer.renderPdf(html); },
     chooseTextFile: async (suggested, format) => {
@@ -125,8 +109,6 @@ const handlers: Handlers = {
       const r = await dialog.showSaveDialog(win ?? undefined as never, { title: `Save as a ${format === "txt" ? "text" : format === "docx" ? "Word" : "PDF"} file`, defaultPath: suggested, filters: [{ name: format === "txt" ? "Text file" : format === "docx" ? "Word document" : "PDF", extensions: [format] }] }); return r.canceled || !r.filePath ? null : r.filePath;
     },
     chooseExportFile: async () => { const r = await dialog.showSaveDialog(win ?? undefined as never, { title: "Save a copy of everything", defaultPath: `${APP_NAME}-export.zip`, filters: [{ name: "Zip file", extensions: ["zip"] }] }); return r.canceled || !r.filePath ? null : r.filePath; } }),
-  "notices:list": () => notifier.list(),
-  "notices:dismiss": ({ id }) => ({ dismissed: notifier.dismiss(id) }),
   ...createJobsHandlers({ host, fetchAd: (url) => fetchJobAd(url), openPath: (f) => shell.openPath(f), reveal: (f) => shell.showItemInFolder(f), push: (rows) => push("jobs:changed", { rows }) }),
 };
 

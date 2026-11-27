@@ -69,6 +69,8 @@ export function describeOpenAISignInResult(r: OpenAISignInResult): Message {
   }
 }
 
+export const describeOpenAITesting = (): Message => M("oai.signin.testing", "info", "Testing the connection…", "This takes a moment.", [], "event=testing");
+
 export function describeOpenAITest(r: TestResult, o: { now: Date; mode: Mode }): Message {
   if (r.ok) return M("oai.test.ok", "ok", "OpenAI is working", "The test went through. You're ready to start a job.", [], detail("test=ok", r.ms));
   switch (r.kind) {
