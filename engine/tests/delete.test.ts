@@ -120,7 +120,7 @@ const snapshot = (d: string) => filesUnder(d).map((f) => path.relative(d, f) + "
   ok("it is refused while a job is running, with nothing deleted", !busyR.ok && /still running/.test(busyR.error) && W.secrets.data.size === 2 && loadProfile(W.db).status === "ok");
   await PL.saveStateFile({ id: "id2", dir: path.join(W.jobsDir, "job-2"), status: "analysed", created: NOW.toISOString(), updated: NOW.toISOString(), source: "text", company: canary(2) } as never, NOW);
   // keychain refuses
-  W.secrets.failDelete.add(SECRET_NAMES.telegramBotToken); const snapBeforeKeychain = snapshot(W.dataDir);
+  W.secrets.failDelete.add(SECRET_NAMES.openaiPlan); const snapBeforeKeychain = snapshot(W.dataDir);
   const kc = await D.deleteEverything({ dataDir: W.dataDir, db: W.db, secrets: W.secrets, confirmed: true, tmpDir: W.tmp });
   ok("if the Keychain refuses to remove an item, NOTHING in the data folder is deleted, the user is told which Keychain item failed and which were already removed, and to try again", !kc.ok && /Keychain/.test(kc.error) && /already removed/.test(kc.error) && snapshot(W.dataDir) === snapBeforeKeychain && loadProfile(W.db).status === "ok" && existsSync(path.join(W.dataDir, "Backups")) && searchJobs(W.db).total === 3);
   W.secrets.failDelete.clear();
@@ -129,7 +129,7 @@ const snapshot = (d: string) => filesUnder(d).map((f) => path.relative(d, f) + "
   mkdirSync(path.join(W.tmp, "cvapp-agent-left"));
   const r = await D.deleteEverything({ dataDir: W.dataDir, db: W.db, secrets: W.secrets, confirmed: true, tmpDir: W.tmp });
   ok("delete everything removes the database and its log files, the damaged copy set aside, backups, all jobs and import leftovers, and this app's temp folders", r.ok && ["app.db", "Backups", "jobs", "jobs.replaced-old", `${DB_FILE}.damaged-2026-11-16`].every((n) => r.removed.includes(n)) && r.tempRemoved === 1 && !existsSync(path.join(W.dataDir, "Backups")) && !existsSync(path.join(W.dataDir, "jobs")) && !existsSync(path.join(W.dataDir, DB_FILE)));
-  ok("on the retry the remaining Keychain item is removed too: both the Claude API key and the Telegram bot token are gone (the first one went on the first attempt)", r.ok && r.secretsRemoved.join() === SECRET_NAMES.telegramBotToken && W.secrets.data.size === 0);
+  ok("on the retry the remaining Keychain item is removed too: both the ChatGPT sign-in and the Telegram bot token are gone (the first one went on the first attempt)", r.ok && r.secretsRemoved.join() === SECRET_NAMES.openaiPlan && W.secrets.data.size === 0);
   { const S = new MemorySecretStore(); await S.set(SECRET_NAMES.openaiPlan, "tokens"); const W5 = await world(1); let sawSecret = false;
     const r5 = await D.deleteEverything({ dataDir: W5.dataDir, db: W5.db, secrets: S, confirmed: true, tmpDir: W5.tmp, beforeSecrets: async () => { sawSecret = (await S.get(SECRET_NAMES.openaiPlan)) === "tokens"; return "ChatGPT could not be told to end the connection"; } });
     ok("a 'before the secrets are deleted' step runs while the saved tokens still exist (so the ChatGPT session can be ended at OpenAI), its warning is reported, and the secrets are then removed", r5.ok && sawSecret && r5.warnings.includes("ChatGPT could not be told to end the connection") && S.data.size === 0); }

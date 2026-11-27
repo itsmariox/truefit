@@ -10,7 +10,7 @@ import path from "node:path";
 import type { Db } from "./db.ts";
 import { removeJob } from "./jobs-index.ts";
 import { loadState } from "../pipeline.ts";
-import { SECRET_NAMES, type SecretStore } from "./secrets.ts";
+import { LEGACY_SECRET_NAMES, SECRET_NAMES, type SecretStore } from "./secrets.ts";
 import { BACKUPS_DIR, DB_FILE, JOBS_DIR, MARKER, SECRETS_DIR, TELEGRAM_DIR } from "./open.ts";
 
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
@@ -75,7 +75,7 @@ export async function deleteEverything(o: { dataDir: string; db: Db; secrets: Se
   if (o.beforeSecrets) { try { const w = await o.beforeSecrets(); if (w) warnings.push(w); } catch (e) { warnings.push(`a first cleanup step failed: ${(e as Error).message.slice(0, 120)}`); } }
   // Secrets first: if the Keychain refuses, NOTHING else is touched, so the user can simply try again.
   const secretsRemoved: string[] = [];
-  for (const name of Object.values(SECRET_NAMES)) {
+  for (const name of [...Object.values(SECRET_NAMES), ...LEGACY_SECRET_NAMES]) { // the removed API-key files too, if an old install left them
     try { if (await o.secrets.delete(name)) secretsRemoved.push(name); }
     catch { return { ok: false, error: `could not remove "${name}" from the Keychain; no data was deleted from the folder${secretsRemoved.length ? ` (already removed from the Keychain: ${secretsRemoved.join(", ")})` : ""}: try again` }; }
   }
