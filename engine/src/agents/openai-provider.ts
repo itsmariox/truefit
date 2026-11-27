@@ -76,10 +76,10 @@ export function createOpenAIProvider(d: OpenAIProviderDeps): ModelProvider {
         return fail(call, { text: scrub(`HTTP ${res.status}${code ? " " + code : ""}: ${String(message)}`), type: openaiErrorType(res.status, code), status: res.status, resetsAt }, source);
       }
       if (!res.body) return fail(call, { text: "the service sent no stream", type: "server_error", status: res.status }, source);
-      let buf = "", bytes = 0, completed: any = null, failed: any = null, incomplete: any = null, errEvent: any = null, streamed = "";
+      let buf = "", bytes = 0, completed: any = null, failed: any = null, incomplete: any = null, errEvent: any = null, streamed = "", itemsDone = "";
       const reader = res.body.getReader(), dec = new TextDecoder();
       try {
-        for (;;) {
+        outer: for (;;) {
           const { done, value } = await reader.read(); if (done) break;
           bytes += value.byteLength; if (bytes > MAX_STREAM_BYTES) { await reader.cancel().catch(() => undefined); return fail(call, { text: "the answer was larger than allowed", type: "unknown" }, source); }
           const r = sseEvents(buf + dec.decode(value, { stream: true })); buf = r.rest;
@@ -88,24 +88,34 @@ export function createOpenAIProvider(d: OpenAIProviderDeps): ModelProvider {
             else if (ev?.type === "response.completed") completed = ev.response;
             else if (ev?.type === "response.failed") failed = ev.response;
             else if (ev?.type === "response.incomplete") incomplete = ev.response;
+            else if (ev?.type === "response.output_item.done" && ev.item?.type === "message") itemsDone += textOf({ output: [ev.item] }).text; // the text can arrive here when `completed.output` is empty
             else if (ev?.type === "error") errEvent = ev;
+            // a terminal event ends the answer: do not wait for the server to close the connection (it may hold it open, which would turn a finished answer into a 300 s timeout)
+            if (completed || failed || incomplete || errEvent) { await reader.cancel().catch(() => undefined); break outer; }
           }
         }
-      } catch (e) { if (o.timedOut()) return { type: "timeout" }; if (!completed && !failed && !incomplete && !errEvent) throw e; }
+      } catch (e) {
+        if (o.timedOut()) return { type: "timeout" };
+        if (!completed && !failed && !incomplete && !errEvent) throw new Error(`network error: the answer stream was interrupted (${e instanceof Error ? e.message : String(e)})`); // reported as "unavailable": the job pauses and keeps its finished steps
+      }
       if (o.timedOut() && !completed) return { type: "timeout" };
       const u = (completed ?? failed ?? incomplete)?.usage;
       const tokens = u ? { input: Number(u.input_tokens) || 0, cachedInput: Number(u.input_tokens_details?.cached_tokens) || 0, cacheWrite: Number(u.input_tokens_details?.cache_write_tokens) || 0, output: Number(u.output_tokens) || 0 } : null;
       const usage = tokens ? { inTokens: tokens.input, outTokens: tokens.output, costUsd: openaiCostUsd(call.model, tokens) ?? 0 } : null;
       // success only on response.completed (OpenAI: "Treat inference as successful only after receiving response.completed")
       if (!completed) {
-        const e = failed?.error ?? errEvent?.error ?? errEvent ?? null, code: string | undefined = e?.code ?? (incomplete ? "incomplete" : undefined);
-        const text = scrub(incomplete ? `the answer was cut short (${incomplete.incomplete_details?.reason ?? "incomplete"})` : e ? `${code ?? "error"}: ${e.message ?? ""}` : "the stream ended without response.completed");
-        return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: ${text}`, type: incomplete ? "max_output_tokens" : code || e ? openaiErrorType(code === "subscription_sharing_usage_limit_exceeded" ? 429 : null, code) : "server_error", status: null, text, apiKeySource: source, resetsAt } };
+        const e = failed?.error ?? errEvent?.error ?? errEvent ?? null, code: string | undefined = typeof e === "object" && e && e.code ? String(e.code) : incomplete ? "incomplete" : undefined;
+        const emsg = typeof e === "string" ? e : typeof e?.message === "string" ? e.message : e?.message ? JSON.stringify(e.message) : "";
+        const reason = String(incomplete?.incomplete_details?.reason ?? "incomplete");
+        const text = scrub(incomplete ? `the answer was cut short (${reason})` : e ? `${code ?? "error"}: ${emsg}` : "the stream ended without response.completed");
+        return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: ${text}`, type: incomplete ? (reason === "max_output_tokens" ? "max_output_tokens" : "unknown") : code || e ? openaiErrorType(code === "subscription_sharing_usage_limit_exceeded" ? 429 : null, code) : "server_error", status: null, text, apiKeySource: source, resetsAt } };
       }
-      const { text, refusal } = textOf(completed), raw = text || streamed;
+      if (completed.status === "incomplete") { const reason = String(completed.incomplete_details?.reason ?? "incomplete"), t = scrub(`the answer was cut short (${reason})`); return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: ${t}`, type: reason === "max_output_tokens" ? "max_output_tokens" : "unknown", status: null, text: t, apiKeySource: source, resetsAt } }; }
+      const { text, refusal } = textOf(completed), raw = text || itemsDone || streamed;
       if (refusal) return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: the model refused`, type: "invalid_request", status: null, text: scrub(`refused: ${refusal}`), apiKeySource: source, resetsAt } };
+      if (!raw.trim()) return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: the model returned no text`, type: "unknown", status: null, text: "the model returned no text", apiKeySource: source, resetsAt } };
       let answer: unknown; try { answer = JSON.parse(raw); } catch { return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: the answer was not valid JSON`, type: "unknown", status: null, text: "the answer was not valid JSON", apiKeySource: source, resetsAt } }; }
-      if (!answer || typeof answer !== "object") return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: the answer was not an object`, type: "unknown", status: null, text: "the answer was not an object", apiKeySource: source, resetsAt } };
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) return { type: "finished", usage, answer: null, failure: { msg: `${call.role} failed: the answer was not an object`, type: "unknown", status: null, text: "the answer was not an object", apiKeySource: source, resetsAt } };
       return { type: "finished", usage, answer };
     },
   };

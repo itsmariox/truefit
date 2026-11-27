@@ -83,6 +83,36 @@ const streamCase = async (events: object[] | null, mode: "subscription" | "apiKe
   try { await run(createOpenAIProvider({ getAuth: auth(), baseUrl: srv.url + "/v1" })); } catch { threw = true; }
   ok("network: a dropped connection with nothing said throws (the runner turns that into an `unavailable` pause)", threw); await srv.close(); }
 
+// ---- stream edge cases found in review (2026-11-27) ----
+{ const ans = JSON.stringify({ message: "ok" });
+  const srv = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, completed({ message: "kept open" }), { keepOpen: true }) });
+  const t0 = Date.now(), out = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: srv.url + "/v1" }), call(), "subscription", 4000);
+  ok("stream: a finished answer is returned at once even if the server keeps the connection open", out.type === "finished" && (out.answer as any)?.message === "kept open" && Date.now() - t0 < 2000); await srv.close();
+  const s2 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, [
+    { type: "response.output_item.done", item: { type: "message", content: [{ type: "output_text", text: ans }] } },
+    { type: "response.completed", response: { status: "completed", output: [], usage: { input_tokens: 10, output_tokens: 5 } } }]) });
+  const o2 = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s2.url + "/v1" }));
+  ok("stream: text that arrives only in response.output_item.done is used when completed.output is empty", o2.type === "finished" && (o2.answer as any)?.message === "ok"); await s2.close();
+  const s3 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, [{ type: "response.completed", response: { status: "completed", output: [] } }]) });
+  const o3 = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s3.url + "/v1" })) as any;
+  ok("stream: no text anywhere is reported as 'the model returned no text', not as invalid JSON", o3.failure?.text === "the model returned no text"); await s3.close();
+  const s4 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, [{ type: "response.completed", response: { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, output: [{ type: "message", content: [{ type: "output_text", text: "{\"mess" }] }] } }]) });
+  const o4 = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s4.url + "/v1" })) as any;
+  ok("stream: a completed event with status incomplete is a cut-short failure, not a JSON error", o4.failure?.type === "max_output_tokens" && /cut short/.test(o4.failure.text)); await s4.close();
+  const s5 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, [{ type: "response.incomplete", response: { incomplete_details: { reason: "content_filter" } } }]) });
+  const o5 = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s5.url + "/v1" })) as any;
+  ok("stream: a content-filter stop is not mislabelled as running out of tokens", o5.failure?.type === "unknown" && /content_filter/.test(o5.failure.text)); await s5.close();
+  const s6 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, [{ type: "response.failed", response: { error: "plain string error" } }]) });
+  const o6 = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s6.url + "/v1" })) as any;
+  ok("stream: a failure whose error is a plain string keeps its text", /plain string error/.test(o6.failure?.text ?? "")); await s6.close();
+  const s7 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => sse(res, [{ type: "response.completed", response: { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "[1,2]" }] }] } }]) });
+  const o7 = await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s7.url + "/v1" })) as any;
+  ok("stream: a top-level JSON array is not accepted as an answer", o7.failure?.text === "the answer was not an object"); await s7.close();
+  const s8 = await startFakeOpenAI({ "POST /v1/responses": (_r, res) => { res.statusCode = 200; res.setHeader("Content-Type", "text/event-stream"); res.write(`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "{\"a\"" })}\n\n`); setTimeout(() => res.socket?.destroy(), 50); } });
+  let msg = ""; try { await run(createOpenAIProvider({ getAuth: auth(), baseUrl: s8.url + "/v1" })); } catch (e) { msg = (e as Error).message; }
+  const { exitCodeFor } = await import("../src/agents/errors.ts");
+  ok("stream: a connection dropped half-way through an answer is an 'unavailable' pause (the job keeps its finished steps), not a permanent failure", exitCodeFor(undefined, msg) === EXIT.unavailable); await s8.close(); }
+
 // ---- cost table ----
 ok("cost: gpt-6.2-sol, no cache: 100K in + 100K out = $1.20", openaiCostUsd("gpt-6.2-sol", { input: 1e5, output: 1e5 }) === 1.2);
 ok("cost: above 272K input tokens the input rate doubles and the output rate is 1.5x", openaiCostUsd("gpt-6.2-sol", { input: 300_000, output: 1000 }) === Math.round(((300_000 * 2 * 2 + 1000 * 10 * 1.5) / 1e6) * 1e8) / 1e8);
