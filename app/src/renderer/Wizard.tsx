@@ -1,5 +1,5 @@
 // "Start from scratch" (first run): one short screen per thing a CV needs to pass an applicant-tracking system and to meet the app's start gate (see engine/src/profile.ts, meetsStartGate,
-// and engine/src/cv/ats.ts): name and place, contact, each job with at least 3 achievements, skills, education, languages and certificates, where to work, and the right to work.
+// and engine/src/cv/ats.ts): name and place, contact, each job with at least 3 achievements, skills, education, languages and certificates, where to work, and the countries you can work in.
 // Plain fields with hints, suggestions and dictation. Nothing here goes to Claude: it is saved straight into the profile on this Mac. The person may leave at any time ("finish later");
 // whatever is complete is saved and the profile page shows what is still missing.
 import { useState } from "react";
@@ -7,14 +7,17 @@ import type { CvAppBridge } from "../shared/contract.ts";
 import { DictBox } from "./Dictate.tsx";
 import { emptyProfile, list, uid, type P } from "./Profile.tsx";
 import { ONBOARDING as T } from "./onboarding-messages.ts";
-import { Button, Checkbox, Field, SelectField } from "./ui.tsx";
+import { Button, ChipChoices, Checkbox, Field, SelectField } from "./ui.tsx";
+import { CountryPicker, CurrencyPicker } from "./Pickers.tsx";
+import { PROFILE as PT } from "./profile-messages.ts";
+import { countryFromText, currencyForCountry } from "../../../engine/src/profile-countries.ts";
 
 const W = T.wizard, MIN_WINS = 3, MIN_SKILLS = 3, MODES = ["onsite", "hybrid", "remote"] as const, LEVELS = ["native", "fluent", "professional", "basic"] as const;
 type Level = (typeof LEVELS)[number]; type Mode = (typeof MODES)[number];
 type Job = { title: string; company: string; location: string; sm: string; sy: string; em: string; ey: string; current: boolean; wins: string[] };
-type D = { name: string; city: string; country: string; email: string; phone: string; linkedin: string; jobs: Job[]; skills: string[]; edu: string[]; langs: { name: string; level: Level }[]; certs: string[]; loc: string; modes: Mode[]; targets: string; rtw: string; sponsor: boolean };
+type D = { name: string; city: string; country: string; email: string; phone: string; linkedin: string; github: string; website: string; jobs: Job[]; skills: string[]; edu: string[]; langs: { name: string; level: Level }[]; certs: string[]; loc: string; modes: Mode[]; targets: string; levels: string[]; pay: string; currency: string; countries: string[]; sponsorAll: boolean };
 const newJob = (): Job => ({ title: "", company: "", location: "", sm: "", sy: "", em: "", ey: "", current: true, wins: [] });
-const blank = (): D => ({ name: "", city: "", country: "", email: "", phone: "", linkedin: "", jobs: [newJob()], skills: [], edu: [], langs: [], certs: [], loc: "", modes: [], targets: "", rtw: "", sponsor: false });
+const blank = (): D => ({ name: "", city: "", country: "", email: "", phone: "", linkedin: "", github: "", website: "", jobs: [newJob()], skills: [], edu: [], langs: [], certs: [], loc: "", modes: [], targets: "", levels: [], pay: "", currency: "", countries: [], sponsorAll: false });
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const ymOk = (m: string, y: string) => { const mm = Number(m), yy = Number(y); return Number.isInteger(mm) && mm >= 1 && mm <= 12 && Number.isInteger(yy) && yy >= 1950 && yy <= 2100; };
 const jobOk = (j: Job) => !!j.title.trim() && !!j.company.trim() && ymOk(j.sm, j.sy) && (j.current || (ymOk(j.em, j.ey) && Number(j.ey) * 12 + Number(j.em) >= Number(j.sy) * 12 + Number(j.sm)));
@@ -23,13 +26,15 @@ const dateBad = (j: Job) => ymOk(j.sm, j.sy) && !j.current && ymOk(j.em, j.ey) &
 // Only what is complete is saved: a job without a title, employer and valid start date is left out (the engine refuses undated roles).
 export function toProfile(d: D): P {
   const p = emptyProfile(), loc = d.loc.trim() || d.city.trim();
-  p.identity = { name: d.name.trim(), city: d.city.trim(), country: d.country.trim(), ...(d.email.trim() ? { email: d.email.trim() } : {}), ...(d.phone.trim() ? { phone: d.phone.trim() } : {}), ...(d.linkedin.trim() ? { linkedin: d.linkedin.trim() } : {}) };
+  p.identity = { name: d.name.trim(), city: d.city.trim(), country: d.country.trim(), ...(d.email.trim() ? { email: d.email.trim() } : {}), ...(d.phone.trim() ? { phone: d.phone.trim() } : {}), ...(d.linkedin.trim() ? { linkedin: d.linkedin.trim() } : {}), ...(d.github.trim() ? { github: d.github.trim() } : {}), ...(d.website.trim() ? { website: d.website.trim() } : {}) };
   p.roles = d.jobs.filter(jobOk).map((j) => ({ id: uid("r"), title: j.title.trim(), company: j.company.trim(), location: j.location.trim(), start: { y: Number(j.sy), m: Number(j.sm) }, end: j.current ? ("present" as const) : { y: Number(j.ey), m: Number(j.em) }, status: "verified" as const, bullets: j.wins.map((t) => ({ id: uid("b"), text: t, tags: [], status: "verified" as const })) }));
   p.skills = d.skills.map((name) => ({ name, status: "verified" as const }));
   p.education = d.edu.map((text) => ({ id: uid("e"), text, status: "verified" as const }));
   if (d.langs.length || d.certs.length) p.extras = { languages: d.langs.map((l) => ({ id: uid("l"), name: l.name, level: l.level, status: "verified" as const })), certifications: d.certs.map((name) => ({ id: uid("c"), name, status: "verified" as const })), projects: [] };
   p.rules.location = { current: loc, targets: list(d.targets), workModes: d.modes, cvLocationLines: d.city.trim() ? [[d.city.trim(), d.country.trim()].filter(Boolean).join(", ")] : [] };
-  p.rules.rightToWork = { statement: d.rtw.trim(), needsSponsorship: d.sponsor };
+  p.rules.seniority = { levels: d.levels };
+  const amount = Math.round(Number(d.pay)); if (d.pay.trim() && Number.isFinite(amount) && amount > 0) p.rules.salaryFloor = { amount, currency: d.currency || currencyForCountry(countryFromText(d.country)) };
+  p.rules.workAuthorisedCountries = d.sponsorAll ? [] : d.countries; p.rules.sponsorshipEverywhere = d.sponsorAll;
   return p;
 }
 
@@ -39,8 +44,8 @@ const Items = ({ items, onRemove, label }: { items: string[]; onRemove: (i: numb
 export function Wizard({ bridge, onSave, onBack }: { bridge: CvAppBridge; onSave: () => void; onBack: () => void }) {
   const [d, setD] = useState<D>(blank), [i, setI] = useState(0), [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null), [draft, setDraft] = useState(""), [lang, setLang] = useState(""), [level, setLevel] = useState<Level>("fluent");
   const set = (patch: Partial<D>) => setD((x) => ({ ...x, ...patch })), setJob = (n: number, patch: Partial<Job>) => setD((x) => ({ ...x, jobs: x.jobs.map((j, k) => (k === n ? { ...j, ...patch } : j)) }));
-  const steps = ["you", "contact", ...d.jobs.flatMap((_, n) => [`job${n}`, `wins${n}`]), "more", "skills", "edu", "extras", "where", "rtw"], key = steps[i], n = key.startsWith("job") || key.startsWith("wins") ? Number(key.replace(/\D/g, "")) : 0, job = d.jobs[n], last = i === steps.length - 1;
-  const valid: Record<string, boolean> = { you: !!(d.name.trim() && d.city.trim() && d.country.trim()), contact: /\S+@\S+\.\S+/.test(d.email.trim()), more: true, skills: d.skills.length >= MIN_SKILLS, edu: true, extras: true, where: !!((d.loc.trim() || d.city.trim()) && d.modes.length), rtw: !!d.rtw.trim() };
+  const steps = ["you", "contact", ...d.jobs.flatMap((_, n) => [`job${n}`, `wins${n}`]), "more", "skills", "edu", "extras", "where", "level", "rtw"], key = steps[i], n = key.startsWith("job") || key.startsWith("wins") ? Number(key.replace(/\D/g, "")) : 0, job = d.jobs[n], last = i === steps.length - 1;
+  const valid: Record<string, boolean> = { you: !!(d.name.trim() && d.city.trim() && d.country.trim()), contact: /\S+@\S+\.\S+/.test(d.email.trim()), more: true, skills: d.skills.length >= MIN_SKILLS, edu: true, extras: true, where: !!((d.loc.trim() || d.city.trim()) && d.modes.length), level: d.levels.length > 0, rtw: d.sponsorAll || d.countries.length > 0 };
   const ok = key.startsWith("job") ? jobOk(job) : key.startsWith("wins") ? job.wins.length >= MIN_WINS : valid[key];
   const go = (to: number) => { setProblem(null); setDraft(""); setI(to); };
   const save = async (partial: boolean) => {
@@ -68,7 +73,9 @@ export function Wizard({ bridge, onSave, onBack }: { bridge: CvAppBridge; onSave
       {key === "contact" && <><h1 className="ob-title">{W.contact.title}</h1><p className="ob-body">{W.contact.body}</p>
         <Field id="w-email" label={W.contact.email} type="email" value={d.email} placeholder={W.contact.ph.email} hint={W.contact.emailHint} autoComplete="email" onChange={(v) => set({ email: v })} />
         <Field id="w-phone" label={`${W.contact.phone} (${W.optional.toLowerCase()})`} type="tel" value={d.phone} placeholder={W.contact.ph.phone} autoComplete="tel" onChange={(v) => set({ phone: v })} />
-        <Field id="w-linkedin" label={W.contact.linkedin} value={d.linkedin} placeholder={W.contact.ph.linkedin} hint={W.contact.linkedinHint} onChange={(v) => set({ linkedin: v })} /></>}
+        <Field id="w-linkedin" label={W.contact.linkedin} value={d.linkedin} placeholder={W.contact.ph.linkedin} hint={W.contact.linkedinHint} onChange={(v) => set({ linkedin: v })} />
+        <Field id="w-github" label={`${W.contact.github} (${W.optional.toLowerCase()})`} value={d.github} placeholder={W.contact.ph.github} onChange={(v) => set({ github: v })} />
+        <Field id="w-website" label={`${W.contact.website} (${W.optional.toLowerCase()})`} value={d.website} placeholder={W.contact.ph.website} hint={W.contact.optionalLinksHint} onChange={(v) => set({ website: v })} /></>}
       {key.startsWith("job") && <><h1 className="ob-title">{d.jobs.length === 1 && n === 0 ? W.job.title : W.job.titleN(n + 1)}</h1><p className="ob-body">{W.job.body}</p>
         <DictBox bridge={bridge} id="w-title" label={W.job.jobTitle} hint={W.job.hint} value={job.title} placeholder={W.job.ph.title} onChange={(v) => setJob(n, { title: v })} />
         <DictBox bridge={bridge} id="w-company" label={W.job.company} value={job.company} placeholder={W.job.ph.company} onChange={(v) => setJob(n, { company: v })} />
@@ -105,10 +112,13 @@ export function Wizard({ bridge, onSave, onBack }: { bridge: CvAppBridge; onSave
         <Field id="w-loc" label={W.where.current} value={d.loc || d.city} onChange={(v) => set({ loc: v })} />
         <div className="field-row"><span className="label" id="w-modes">{W.where.modes}</span><div className="wiz-chips" role="group" aria-labelledby="w-modes">{MODES.map((m) => <Chip key={m} on={d.modes.includes(m)} testid={`mode-${m}`} onClick={() => set({ modes: d.modes.includes(m) ? d.modes.filter((x) => x !== m) : [...d.modes, m] })}>{W.where.modeLabels[m]}</Chip>)}</div></div>
         <Field id="w-targets" label={W.where.targets} value={d.targets} placeholder={W.where.targetsPh} hint={W.where.targetsHint} onChange={(v) => set({ targets: v })} /></>}
+      {key === "level" && <><h1 className="ob-title">{W.level.title}</h1><p className="ob-body">{W.level.body}</p>
+        <ChipChoices idPrefix="w-lv" legend={W.level.levels} options={["entry", "junior", "mid", "senior", "lead", "executive"].map((v) => ({ value: v, label: W.level.levelNames[v] }))} selected={d.levels} onChange={(v) => set({ levels: v })} />
+        <div className="pay-row"><div className="pay-amount"><Field id="w-pay" label={W.level.pay} type="number" min={0} value={d.pay} onChange={(v) => set({ pay: v })} /></div>
+          <div className="pay-currency"><CurrencyPicker id="w-cur" label={W.level.currency} value={d.currency || currencyForCountry(countryFromText(d.country))} onChange={(v) => set({ currency: v })} words={{ search: PT.rules.currencySearch, none: PT.rules.currencyNone, results: PT.pickers.results }} /></div></div></>}
       {key === "rtw" && <><h1 className="ob-title">{W.rtw.title}</h1><p className="ob-body">{W.rtw.body}</p>
-        <Field id="w-rtw" label={W.rtw.label} value={d.rtw} placeholder={W.rtw.ph} hint={W.rtw.hint} onChange={(v) => set({ rtw: v })} />
-        <p className="muted small">{W.rtw.suggest}</p><div className="wiz-chips">{W.rtw.suggestions.map((s) => <Chip key={s} on={d.rtw === s} onClick={() => set({ rtw: s })}>{s}</Chip>)}</div>
-        <Checkbox id="w-sponsor" label={W.rtw.sponsor} checked={d.sponsor} onChange={(v) => set({ sponsor: v })} /></>}
+        <CountryPicker id="w-countries" label={W.rtw.label} value={d.countries} ownCountry={countryFromText(d.country)} words={PT.pickers} hint={W.rtw.note} onChange={(v) => set({ countries: v, ...(v.length ? { sponsorAll: false } : {}) })} />
+        <Checkbox id="w-sponsor" label={W.rtw.sponsor} checked={d.sponsorAll} onChange={(v) => set({ sponsorAll: v, ...(v ? { countries: [] } : {}) })} /></>}
       {problem && <p role="alert" className="problem" data-testid="wiz-problem">{problem}</p>}
       <p className="muted small">{W.privacy}</p>
       <div className="wiz-nav">

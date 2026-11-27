@@ -76,3 +76,8 @@ export function findCurrencies(query: string, limit = 8): { code: string; name: 
   const common = ["GBP", "EUR", "USD", "CAD", "AUD", "CHF", "JPY", "INR"], rank = (c: { code: string }) => (common.includes(c.code) ? common.indexOf(c.code) : 99);
   return CURRENCIES.map((c) => ({ c, s: score(c) })).filter((x) => x.s < 9).sort((a, b) => a.s - b.s || rank(a.c) - rank(b.c)).slice(0, limit).map((x) => x.c);
 }
+
+// A sensible first currency for a person's own country (the picker starts here; it is only a starting point, never stored until the person enters an amount).
+const EURO = new Set(["AT", "BE", "HR", "CY", "EE", "FI", "FR", "DE", "GR", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PT", "SK", "SI", "ES"]);
+const OWN: Record<string, string> = { GB: "GBP", US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", CH: "CHF", JP: "JPY", IN: "INR", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", RO: "RON", BG: "BGN", BR: "BRL", MX: "MXN", ZA: "ZAR", SG: "SGD", HK: "HKD", AE: "AED", CN: "CNY", KR: "KRW", TR: "TRY", IL: "ILS", NG: "NGN", KE: "KES", EG: "EGP", PH: "PHP", ID: "IDR", MY: "MYR", TH: "THB", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", IS: "ISK", UA: "UAH" };
+export const currencyForCountry = (code: string | null | undefined): string => (code && EURO.has(code) ? "EUR" : (code && OWN[code]) || "USD");

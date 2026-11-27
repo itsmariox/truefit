@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import type { ProfileOverview } from "../shared/contract.ts";
 import { PROFILE as T } from "./profile-messages.ts";
-import { Rules, YMInputs, dateProblem, list, uid, type P, type Role, type Sec } from "./Profile.tsx";
+import { Rules, YMInputs, dateProblem, uid, type P, type Role, type Sec } from "./Profile.tsx";
 import { Button, Checkbox, Icon, Input, SelectField, TextAreaField } from "./ui.tsx";
 
 const NavButton = ({ id, children }: { id: string; children: ReactNode }) => <button type="button" className="dna-nav-item" onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" })}>{children}</button>;
@@ -31,7 +31,7 @@ function FactField({ id, label, value, onChange, type = "text", mark, wide, requ
   return <div className={`q${wide ? " q-wide" : ""}`}><label htmlFor={id}>{label}{mark}</label><input id={id} className="field" type={type} value={value} autoComplete="off" aria-required={required || undefined} aria-describedby={miss ? `${id}-req` : undefined} onBlur={() => setTouched(true)} onChange={(e) => onChange(e.target.value)} />{miss && <span id={`${id}-req`} className="field-hint" data-testid="required-hint">{T.details.required}</span>}</div>;
 }
 function Facts({ p, edit, unchecked }: Sec & { unchecked: string[] }) {
-  const i = p.identity, set = (k: keyof P["identity"]) => (v: string) => edit((d) => { (d.identity as Record<string, string>)[k] = v; }), rt = p.rules.rightToWork;
+  const i = p.identity, set = (k: keyof P["identity"]) => (v: string) => edit((d) => { (d.identity as Record<string, string>)[k] = v; });
   const mark = (k: string) => (unchecked.includes(k) ? <span className="check-mark" data-testid="check-mark">{T.dna.checkThis}</span> : null);
   return (
     <div className="facts-card"><p className="facts-lock"><Icon name="lock" />{T.dna.factsNote}</p>
@@ -42,9 +42,9 @@ function Facts({ p, edit, unchecked }: Sec & { unchecked: string[] }) {
         <FactField id="d-email" type="email" label={T.details.email} value={i.email ?? ""} onChange={set("email")} mark={mark("email")} required />
         <FactField id="d-phone" label={T.details.phone} value={i.phone ?? ""} onChange={set("phone")} mark={mark("phone")} />
         <FactField id="d-li" label={T.details.linkedin} value={i.linkedin ?? ""} onChange={set("linkedin")} mark={mark("linkedin")} />
-        <FactField id="ru-rtw" label={T.rules.rtw} value={rt.statement} onChange={(v) => edit((d) => { d.rules.rightToWork.statement = v; })} wide required />
+        <FactField id="d-gh" label={T.details.github} value={i.github ?? ""} onChange={set("github")} />
+        <FactField id="d-web" label={T.details.website} value={i.website ?? ""} onChange={set("website")} />
       </div>
-      <div className="q"><Checkbox id="ru-sp" label={T.rules.sponsor} checked={rt.needsSponsorship} onChange={(c) => edit((d) => { d.rules.rightToWork.needsSponsorship = c; })} /></div>
       <p className="muted small">{T.details.note}</p>
     </div>
   );
@@ -74,13 +74,13 @@ function RoleCard({ r, ri, edit, startOpen, focus }: { r: Role; ri: number; edit
           <Checkbox id={`r${ri}-cur`} label={T.roles.current} checked={r.end === "present"} onChange={(c) => edit((d) => { d.roles[ri].end = c ? "present" : null; })} />
           <Q id={`r${ri}-l`} label={T.roles.location} value={r.location} onChange={(v) => edit((d) => { d.roles[ri].location = v; })} />
         </div>
+        <Checkbox id={`r${ri}-ov`} label={T.rules.ownVenture} checked={!!r.ownVenture} onChange={(c) => edit((d) => { if (c) d.roles[ri].ownVenture = true; else delete d.roles[ri].ownVenture; })} />
         {dateProblem(r) && <p role="alert" className="problem small" data-testid="date-problem">{dateProblem(r)}</p>}
         <ul className="ach-list">
           {r.bullets.map((b, bi) => (
             <li key={b.id} className="ach" data-testid="bullet" onBlur={dropWhenBlank(blankBullet(b), () => edit((d) => { const x = d.roles[ri]?.bullets.find((q) => q.id === b.id); if (x && blankBullet(x)) d.roles[ri].bullets.splice(d.roles[ri].bullets.indexOf(x), 1); }))}>
               <div className="ach-text"><StatusMark verified={b.status !== "draft"} /><TextAreaField id={`b-${b.id}`} label={T.roles.bulletHint} srOnlyLabel rows={2} placeholder={T.roles.bulletHint} value={b.text} onChange={(v) => edit((d) => { d.roles[ri].bullets[bi].text = v; d.roles[ri].bullets[bi].status = "verified"; })} />{b.status === "draft" ? <Mark /> : <span className="ach-tag" aria-hidden="true">{T.dna.stats.verifiedTag}</span>}</div>
               <div className="ach-more">
-                <div className="q"><label htmlFor={`bt-${b.id}`}>{T.roles.tags}</label><input id={`bt-${b.id}`} className="quiet" value={b.tags.join(", ")} autoComplete="off" onChange={(e) => edit((d) => { d.roles[ri].bullets[bi].tags = list(e.target.value); })} /></div>
                 <Button onClick={() => edit((d) => { d.roles[ri].bullets.splice(bi, 1); })}>{T.roles.removeBullet}</Button>
               </div>
             </li>

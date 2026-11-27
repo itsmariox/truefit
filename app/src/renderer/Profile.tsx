@@ -5,22 +5,24 @@ import type { CvAppBridge, ProfileGate, ProfileOverview, UiMessage } from "../sh
 import { PROFILE as T } from "./profile-messages.ts";
 import { Dna } from "./ProfileDna.tsx";
 import { Banner, Button, ChipChoices, Checkbox, Field, Input, TagInput, TextAreaField } from "./ui.tsx";
+import { CountryPicker, CurrencyPicker } from "./Pickers.tsx";
+import { countryFromText, currencyForCountry } from "../../../engine/src/profile-countries.ts";
 
 export type Status = "draft" | "verified";
 export type YM = { y: number; m: number } | null;
 export type Bullet = { id: string; text: string; tags: string[]; status: Status; onlyForFocus?: number[] };
 export type Focus = { id: number; name: string; headline: string; leadTags: string[]; status: Status };
-export type Role = { id: string; title: string; company: string; location: string; start: YM; end: YM | "present"; status: Status; bullets: Bullet[]; story?: { text: string; status: Status } };
+export type Role = { id: string; title: string; company: string; location: string; start: YM; end: YM | "present"; status: Status; bullets: Bullet[]; story?: { text: string; status: Status }; ownVenture?: boolean };
 export type Skill = { name: string; status: Status; group?: string };
 export type Edu = { id: string; text: string; status: Status };
 export type DoNot = { id: string; kind: "phrase" | "skill" | "gap"; text: string; note: string };
 export type Extras = { languages: { id: string; name: string; level: "native" | "fluent" | "professional" | "basic"; status: Status }[]; certifications: { id: string; name: string; issuer?: string; year?: number; status: Status }[]; projects: { id: string; name: string; text: string; status: Status }[] };
 export type P = {
-  extras?: Extras; schemaVersion: number; identity: { name: string; email?: string; phone?: string; linkedin?: string; city: string; country: string };
+  extras?: Extras; schemaVersion: number; identity: { name: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string; city: string; country: string };
   roles: Role[]; skills: Skill[]; education: Edu[]; focusTypes: Focus[]; doNotUse: DoNot[];
-  rules: { salaryFloor: { amount: number; currency: string } | null; location: { current: string; targets: string[]; workModes: ("onsite" | "hybrid" | "remote")[]; cvLocationLines: string[] }; seniority: { levels: string[]; avoid: string[] }; rightToWork: { statement: string; needsSponsorship: boolean }; avoidRoles: string[]; availability?: string };
+  rules: { salaryFloor: { amount: number; currency: string } | null; location: { current: string; targets: string[]; workModes: ("onsite" | "hybrid" | "remote")[]; cvLocationLines: string[] }; seniority: { levels: string[] }; workAuthorisedCountries: string[]; sponsorshipEverywhere: boolean; availability?: string };
 };
-export const emptyProfile = (): P => ({ schemaVersion: 1, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [], avoid: [] }, rightToWork: { statement: "", needsSponsorship: false }, avoidRoles: [] } });
+export const emptyProfile = (): P => ({ schemaVersion: 3, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
 const withFocus = (x: P): P => ({ ...x, focusTypes: x.focusTypes ?? [] });
 export const uid = (p: string) => p + Math.random().toString(36).slice(2, 9);
 export const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
@@ -125,16 +127,24 @@ export function dateProblem(r: Role): string | null {
   if (r.start && r.end && r.end !== "present" && r.end.y * 12 + r.end.m < r.start.y * 12 + r.start.m) return "This role ends before it starts.";
   return null;
 }
-// The levels offered as chips. The engine stores seniority levels as plain text (its fixtures use "entry" and "mid"), so these are the values saved; a level already saved that is not listed here still shows, ticked.
-const LEVELS = ["entry", "junior", "mid", "senior", "lead"];
+// The levels offered as chips (the engine's LEVELS). A level already saved that is not listed here still shows, ticked, so nothing a person chose is hidden.
+const LEVELS = ["entry", "junior", "mid", "senior", "lead", "executive"];
+const PICK = { ...T.pickers };
 export function Rules({ p, edit }: Sec) {
-  const r = p.rules; const mode = (m: "onsite" | "hybrid" | "remote") => (c: boolean) => edit((d) => { const s = new Set(d.rules.location.workModes); if (c) s.add(m); else s.delete(m); d.rules.location.workModes = [...s]; });
+  const r = p.rules, own = countryFromText(p.identity.country), [cur, setCur] = useState(r.salaryFloor?.currency ?? currencyForCountry(own));
+  useEffect(() => { if (r.salaryFloor?.currency) setCur(r.salaryFloor.currency); }, [r.salaryFloor?.currency]);
+  const mode = (m: "onsite" | "hybrid" | "remote") => (c: boolean) => edit((d) => { const s = new Set(d.rules.location.workModes); if (c) s.add(m); else s.delete(m); d.rules.location.workModes = [...s]; });
+  const setAmount = (v: string) => edit((d) => { d.rules.salaryFloor = v === "" || !Number.isFinite(Number(v)) ? null : { amount: Math.max(0, Math.round(Number(v))), currency: cur }; });
+  const setCurrency = (c: string) => { setCur(c); edit((d) => { if (d.rules.salaryFloor) d.rules.salaryFloor.currency = c; }); };
   return <>
-    <Field id="ru-sal" label={T.rules.salary} type="number" value={r.salaryFloor?.amount ?? ""} onChange={(v) => edit((d) => { d.rules.salaryFloor = v === "" || !Number.isFinite(Number(v)) ? null : { amount: Math.max(0, Math.round(Number(v))), currency: "GBP" }; })} />
+    <div className="pay-row"><div className="pay-amount"><Field id="ru-sal" label={T.rules.salary} type="number" min={0} value={r.salaryFloor?.amount ?? ""} onChange={setAmount} /></div>
+      <div className="pay-currency"><CurrencyPicker id="ru-cur" label={T.rules.currency} value={cur} onChange={setCurrency} words={{ search: T.rules.currencySearch, none: T.rules.currencyNone, results: PICK.results }} /></div></div>
     <Field id="ru-here" label={T.rules.here} value={r.location.current} onChange={(v) => edit((d) => { d.rules.location.current = v; d.rules.location.cvLocationLines = v.trim() ? [v.trim()] : []; })} />
     <TagInput id="ru-targets" label={T.rules.targets} hint={T.rules.targetsHint} placeholder={T.rules.targetsPlaceholder} listLabel={T.rules.targetsList} removeLabel={T.rules.removeTarget} values={r.location.targets} onChange={(v) => edit((d) => { d.rules.location.targets = v; })} />
     <fieldset className="subcard"><legend>{T.rules.modes}</legend><Checkbox id="ru-m1" label={T.rules.onsite} checked={r.location.workModes.includes("onsite")} onChange={mode("onsite")} /><Checkbox id="ru-m2" label={T.rules.hybrid} checked={r.location.workModes.includes("hybrid")} onChange={mode("hybrid")} /><Checkbox id="ru-m3" label={T.rules.remote} checked={r.location.workModes.includes("remote")} onChange={mode("remote")} /></fieldset>
-    <ChipChoices idPrefix="ru-lv" legend={T.rules.levels} options={[...new Set([...LEVELS, ...r.seniority.levels])].map((v) => ({ value: v, label: v.charAt(0).toUpperCase() + v.slice(1) }))} selected={r.seniority.levels} onChange={(v) => edit((d) => { d.rules.seniority.levels = v; })} />
+    <ChipChoices idPrefix="ru-lv" legend={T.rules.levels} options={[...new Set([...LEVELS, ...r.seniority.levels])].map((v) => ({ value: v, label: T.rules.levelNames[v] ?? v.charAt(0).toUpperCase() + v.slice(1) }))} selected={r.seniority.levels} onChange={(v) => edit((d) => { d.rules.seniority.levels = v; })} />
+    <CountryPicker id="ru-countries" label={T.rules.workIn} value={r.workAuthorisedCountries} ownCountry={own} words={PICK} hint={T.rules.workInHint} onChange={(v) => edit((d) => { d.rules.workAuthorisedCountries = v; if (v.length) d.rules.sponsorshipEverywhere = false; })} />
+    <div className="q"><Checkbox id="ru-sp" label={T.rules.sponsorAll} checked={r.sponsorshipEverywhere} onChange={(c) => edit((d) => { d.rules.sponsorshipEverywhere = c; if (c) d.rules.workAuthorisedCountries = []; })} /><span className="field-hint">{T.rules.sponsorAllNote}</span></div>
     <Field id="ru-av2" label={T.rules.availability} value={r.availability ?? ""} onChange={(v) => edit((d) => { d.rules.availability = v || undefined; })} />
   </>;
 }

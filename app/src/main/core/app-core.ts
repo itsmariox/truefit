@@ -24,13 +24,13 @@ import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { minimalEnv } from "../../../../engine/src/agents/options.ts";
 import type { QueryFn, RunnerDeps } from "../../../../engine/src/agents/runner.ts";
 import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
-import { meetsStartGate, type Profile } from "../../../../engine/src/profile.ts";
+import { emptyProfile, meetsStartGate, type Profile } from "../../../../engine/src/profile.ts";
 import type { PdfRenderer } from "../../../../engine/src/cv/render.ts";
 import type { FontUrls } from "../../../../engine/src/cv/html.ts";
 import { describePause as catalogue, type PauseKind } from "../../../../engine/src/access/messages.ts";
 import type { Db } from "../../../../engine/src/store/db.ts";
 import { BACKUPS_DIR, JOBS_DIR, openStore, recoverFromBackup, startFresh } from "../../../../engine/src/store/open.ts";
-import { loadProfile, loadProfileV2, saveProfile, saveProfileV2 } from "../../../../engine/src/store/profile-store.ts";
+import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2, saveProfile, saveProfileV2 } from "../../../../engine/src/store/profile-store.ts";
 import { migrateV1ToV2, toV1View } from "../../../../engine/src/profile-v2.ts";
 import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
 import { applyCardAction, reviewCards } from "../../../../engine/src/profile-review.ts";
@@ -78,8 +78,8 @@ export async function startApp(d: CoreDeps): Promise<StartResult> {
     recover,
     async startFresh() { const r = await startFresh(d.dataDir, { now: now(), confirmed: true }); if (!r.ok) throw new Error(r.error); r.db.close(); return startApp(d); },
   };
-  // A profile still stored as v1 is backed up ONCE before anything can rewrite it as v2 (reading never writes; the first save or import does).
-  { const pf = o.db.get<{ profile_format: number }>("SELECT profile_format FROM profile WHERE id = 1"); if (pf && pf.profile_format < 2) { const b = await createBackup(o.db, path.join(d.dataDir, BACKUPS_DIR), { reason: "pre-migration", now: now() }); if (!b.ok) d.log?.("the backup before the profile format change could not be made"); } }
+  // A profile still stored in an older format is backed up ONCE before anything can rewrite it in the current one (reading never writes; the first save or import does).
+  { const pf = o.db.get<{ profile_format: number }>("SELECT profile_format FROM profile WHERE id = 1"); if (pf && pf.profile_format < PROFILE_FORMAT_LATEST) { const b = await createBackup(o.db, path.join(d.dataDir, BACKUPS_DIR), { reason: "pre-migration", now: now() }); if (!b.ok) d.log?.("the backup before the profile format change could not be made"); } }
   const core = await createCore(d, o.db);
   return { status: "ready", core, notes: { leftovers: o.leftovers, index: o.index, profile: o.profile, backups: o.backups, created: o.created, migrated: o.migrated } };
 }
@@ -239,7 +239,7 @@ async function createCore(d: CoreDeps, db: Db) {
       // screen shows it as unsaved changes for the user to review. Nothing here ever marks anything verified.
       async importCv(raw: string): Promise<{ ok: true; profile: Profile; added: { roles: number; bullets: number; skills: number; education: number }; notFromCv: number; dropped: number; upgraded: number; proposedName: string | null; updatedAt: string } | { ok: false; reason: "too_short" | "claude"; kind?: "auth" | "rate_limit" | "unavailable" | "account" | "setup" | "isolation" | "other" }> {
         const text = maskForImport(raw); if (text.length < 80) return { ok: false, reason: "too_short" };
-        const base: Profile = profile ? JSON.parse(JSON.stringify(profile)) : ({ schemaVersion: 1, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [], avoid: [] }, rightToWork: { statement: "", needsSponsorship: false }, avoidRoles: [] } } as Profile);
+        const base: Profile = profile ? JSON.parse(JSON.stringify(profile)) : emptyProfile();
         const dir = await mkdtemp(path.join(d.tmpDir ?? os.tmpdir(), "cvapp-import-"));
         try {
           await writeFile(path.join(dir, "cv-source.txt"), text, { mode: 0o600 });

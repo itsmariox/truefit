@@ -440,7 +440,7 @@ describe("My profile", () => {
     render(<App bridge={createMockBridge("noprofile")} />);
     fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
     expect(screen.getByLabelText(PROFILE.details.phone)).toBeTruthy(); expect(PROFILE.details.phone).toContain("(optional)"); expect(PROFILE.details.linkedin).toContain("(optional)");
-    for (const l of [PROFILE.details.name, PROFILE.details.city, PROFILE.details.country, PROFILE.details.email, PROFILE.rules.rtw]) expect(screen.getByLabelText(l).getAttribute("aria-required")).toBe("true");
+    for (const l of [PROFILE.details.name, PROFILE.details.city, PROFILE.details.country, PROFILE.details.email]) expect(screen.getByLabelText(l).getAttribute("aria-required")).toBe("true");
     for (const l of [PROFILE.details.phone, PROFILE.details.linkedin]) expect(screen.getByLabelText(l).getAttribute("aria-required")).toBeNull();
     expect(screen.queryAllByTestId("required-hint").length).toBe(0); // nothing is flagged before a field has been visited
     fireEvent.blur(screen.getByLabelText(PROFILE.details.email)); fireEvent.blur(screen.getByLabelText(PROFILE.details.phone));
@@ -707,7 +707,7 @@ describe("CV import", () => {
 describe("My profile page", () => {
   const openRaw = async (scenario = "jobs") => { render(<App bridge={createMockBridge(scenario)} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile"); };
   it("opens on the page: what Claude can use at a glance, the editable fields, the role written as a sentence, and no persona view button", async () => {
-    await openRaw(); expect(screen.getByTestId("dna-stats").textContent).toMatch(/Verified, used by Claude/); expect(screen.getByLabelText("Full name")).toBeTruthy(); expect(screen.getByTestId("role").textContent).toContain("I work as");
+    await openRaw(); expect(screen.getByTestId("dna-stats").textContent).toMatch(/Verified, used for your jobs and CVs/); expect(screen.getByLabelText("Full name")).toBeTruthy(); expect(screen.getByTestId("role").textContent).toContain("I work as");
     expect(screen.queryByTestId("edit-done")).toBeNull(); expect(screen.queryByText("Persona view")).toBeNull();
   });
   it("a profile with no roles opens in the editor too", async () => {
@@ -759,7 +759,8 @@ describe("first-run guide", () => {
     expect(step()).toBe("skills"); expect(nx().disabled).toBe(true); for (const s of ["Excel", "SQL", "Project management"]) fireEvent.click(screen.getByRole("button", { name: s })); expect(nx().disabled).toBe(false); next();
     expect(step()).toBe("edu"); next(); expect(step()).toBe("extras"); next();
     expect(step()).toBe("where"); expect((screen.getByLabelText("Where you live now") as HTMLInputElement).value).toBe("Leeds"); expect(nx().disabled).toBe(true); fireEvent.click(screen.getByTestId("mode-hybrid")); expect(nx().disabled).toBe(false); next();
-    expect(step()).toBe("rtw"); expect(nx().disabled).toBe(true); fireEvent.click(screen.getByRole("button", { name: "I have the right to work in the UK" })); expect(nx().textContent).toBe("Build my profile"); next();
+    expect(step()).toBe("level"); expect(nx().disabled).toBe(true); fireEvent.click(screen.getByLabelText("Mid")); expect(nx().disabled).toBe(false); next();
+    expect(step()).toBe("rtw"); expect(nx().disabled).toBe(true); expect(screen.getByRole("button", { name: "Add United Kingdom" }).textContent).toContain("your country"); fireEvent.click(screen.getByRole("button", { name: "Add United Kingdom" })); expect(nx().textContent).toBe("Build my profile"); next();
     await screen.findByTestId("main", undefined, { timeout: 5000 }); expect(screen.queryByTestId("onboarding")).toBeNull();
     const g: any = await bridge.invoke("profile:get"); expect(g.data.gate.ok).toBe(true); expect(g.data.profile.roles[0].bullets.length).toBe(3); expect(g.data.profile.identity.email).toBe("sam@example.com");
   }, 40000);

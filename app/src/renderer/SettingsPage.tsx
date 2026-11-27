@@ -65,8 +65,7 @@ export function SettingsPage({ bridge, view, onView, section = "claude", onShowG
           {check("n1", T.notifyLabels.analysed, s.notify.analysed, "notifyAnalysed")}{check("n2", T.notifyLabels.cvReady, s.notify.cvReady, "notifyCvReady")}{check("n3", T.notifyLabels.needsInput, s.notify.needsInput, "notifyNeedsInput")}{check("n4", T.notifyLabels.failed, s.notify.failed, "notifyFailed")}</SettingsCard></>)}
         {sec("cv", T.cv, <SettingsCard>
           <SettingRow id="s-tone" title={T.tone}><Select id="s-tone" value={s.tone} onChange={(v) => void change({ tone: v })} options={s.tones.map((t) => ({ value: t, label: capitalize(t) }))} /></SettingRow>
-          <SettingRow id="s-acc" title={T.accent}><Select id="s-acc" value={s.accent} onChange={(v) => void change({ accent: v })} options={s.accents.map((t) => ({ value: t, label: capitalize(t) }))} /></SettingRow>
-          {check("s-rtw", T.rtw, s.showRightToWork, "showRightToWork")}</SettingsCard>)}
+          <SettingRow id="s-acc" title={T.accent}><Select id="s-acc" value={s.accent} onChange={(v) => void change({ accent: v })} options={s.accents.map((t) => ({ value: t, label: capitalize(t) }))} /></SettingRow></SettingsCard>)}
         {sec("general", T.startup, <SettingsCard>{check("s-login", T.login, s.startAtLogin, "startAtLogin")}</SettingsCard>)}
         {sec("telegram", TG.title, <Telegram bridge={bridge} />)}
         {sec("usage", T.usage, <>

@@ -31,7 +31,7 @@ export async function realDeps(o: { renderer?: PdfRenderer; query?: unknown; pro
     query: (o.query ?? withBinary(query as never, claudeBinary)) as never, claudeBinary, statusRunner: spawnRunner(claudeBinary ?? "/nonexistent-claude"),
     renderer: o.renderer ?? notYetRenderer, fonts,
     base: { ...(o.provider ? { provider: o.provider } : {}), tone: "friendly", config, skillsDir: path.join(o.engineDir, "skills"), tmpRoot: o.tmpDir, env: process.env, now: () => new Date(), configDir: o.configDir },
-    pipelineConfig: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" },
+    pipelineConfig: { accent: "oxford", resumeProfile: "snapshot" },
     keychainKey: keychainKeyRemover({ appName: o.appName, execFile: (file, args) => new Promise((resolve) => execFile(file, args, (err) => resolve({ code: err ? (typeof (err as { code?: unknown }).code === "number" ? ((err as { code: number }).code || 1) : 1) : 0 }))) }),
   };
 }

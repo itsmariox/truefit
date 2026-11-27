@@ -31,6 +31,6 @@ export function rig(root: string, secrets = new MemorySecretStore()) {
   const deps = (): CoreDeps => ({ dataDir: path.join(root, "data"), now: clock, secrets, query: query as never, claudeBinary: null, timers: ft, backupEveryMs: 3_600_000, tmpDir: path.join(root, "tmp"),
     statusRunner: async () => ({ code: 0, stdout: JSON.stringify(status), timedOut: false, failedToStart: false }), renderer: {} as never, fonts: {} as never,
     base: { tone: "friendly", config: { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 5, researchTimeoutSeconds: 5, maxAdChars: 30000 }, skillsDir: path.join(engine, "skills"), tmpRoot: path.join(root, "tmp"), env: { PATH: "/usr/bin" }, now: clock },
-    pipelineConfig: { accent: "oxford", showRightToWork: true, resumeProfile: "snapshot" }, keychainKey: { async remove() { order.push(existsSync(path.join(root, "data", DB_FILE)) ? "keychain-before-files" : "keychain-after-files"); removed.push("item"); return null; } } });
+    pipelineConfig: { accent: "oxford", resumeProfile: "snapshot" }, keychainKey: { async remove() { order.push(existsSync(path.join(root, "data", DB_FILE)) ? "keychain-before-files" : "keychain-after-files"); removed.push("item"); return null; } } });
   return { ft, script, deps, removed, order, secrets, clock };
 }
