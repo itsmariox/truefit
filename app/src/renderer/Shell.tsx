@@ -1,7 +1,7 @@
 // The app's frame (design "Quiet, refined", 2026-11-19): the labelled rail and the job list on the Mac's translucent material, and the main area with its header (page name and the Claude status line) (design/DESIGN.md). History, My profile and the rest of Settings
 // are labelled "coming soon" until their phases; New job shows the Connect screen until Claude is connected, then waits for 4f.
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { AccessView, CvAppBridge, ProfileGate, UiBanner, UiJobRow } from "../shared/contract.ts";
+import { useCallback, useEffect, useState } from "react";
+import type { AccessView, CvAppBridge, ProfileGate, UiJobRow } from "../shared/contract.ts";
 import { Connect } from "./Connect.tsx";
 import { BrandMark, Button, Icon, Input, JobRowButton } from "./ui.tsx";
 import { JobDetail } from "./JobDetail.tsx";
@@ -14,7 +14,6 @@ import { serviceName, setService } from "./service.ts";
 import { PROFILE } from "./profile-messages.ts";
 import { CARD, SHELL } from "./jobs-messages.ts";
 
-export const TOAST_MS = 10_000;
 type Page = "new" | "history" | "profile" | "settings";
 const PAGES: { id: Page; label: string; icon: "compose" | "clock" | "user" | "gear" }[] = [
   { id: "new", label: "New job", icon: "compose" }, { id: "history", label: "History", icon: "clock" }, { id: "profile", label: "My profile", icon: "user" }, { id: "settings", label: "Settings", icon: "gear" },
@@ -22,7 +21,7 @@ const PAGES: { id: Page; label: string; icon: "compose" | "clock" | "user" | "ge
 
 export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvAppBridge; appName: string; startOn?: { page: "new" | "profile"; importCv?: boolean }; onReplayGuide?: () => void }) {
   const [page, setPage] = useState<Page>(startOn?.page ?? "new");
-  const [settingsSection, setSettingsSection] = useState<string>("claude"), [settingsQuery, setSettingsQuery] = useState("");
+  const [settingsSection, setSettingsSection] = useState<string>("ai"), [settingsQuery, setSettingsQuery] = useState("");
   const [view, setView] = useState<AccessView | null>(null);
   const [jobs, setJobs] = useState<UiJobRow[]>([]), [selected, setSelected] = useState<string | null>(null);
   useEffect(() => {
@@ -34,23 +33,11 @@ export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvA
   // Leaving My profile with unsaved changes asks first (the page would otherwise drop them silently).
   const [gate, setGate] = useState<ProfileGate | null>(null), [identity, setIdentity] = useState<string | undefined>(undefined);
   useEffect(() => { let live = true; void bridge.invoke("profile:get").then((r) => { if (live && r.ok) { setGate(r.data.gate); const n = (r.data.profile as { identity?: { name?: unknown } } | null)?.identity?.name; setIdentity(typeof n === "string" && n.trim() ? n.trim() : undefined); } }); return () => { live = false; }; }, [bridge, page]);
-  const [banners, setBanners] = useState<UiBanner[]>([]);
-  useEffect(() => {
-    let live = true;
-    void bridge.invoke("notices:list").then((r) => { if (live && r.ok) setBanners(r.data); });
-    const off = bridge.on("app:notice", (n) => setBanners((b) => [n, ...b.filter((x) => x.id !== n.id)].slice(0, 8)));
-    return () => { live = false; off(); };
-  }, [bridge]);
-  const dismiss = (id: string) => { setBanners((b) => b.filter((x) => x.id !== id)); void bridge.invoke("notices:dismiss", { id }); };
-  // A banner leaves by itself after TOAST_MS (the sidebar dot and the menu bar keep saying that a job needs the user), so it never sits over the page's controls for long.
-  const scheduled = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  useEffect(() => { for (const b of banners) if (!scheduled.current.has(b.id)) scheduled.current.set(b.id, setTimeout(() => { scheduled.current.delete(b.id); dismiss(b.id); }, TOAST_MS)); }, [banners]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { scheduled.current.forEach((t) => clearTimeout(t)); }, []);
-  const open = (id: string | null) => { setSelected(id); setPage("new"); if (id) banners.filter((b) => b.jobId === id).forEach((b) => dismiss(b.id)); };
+  const open = (id: string | null) => { setSelected(id); setPage("new"); };
   useEffect(() => {
     let live = true;
     void bridge.invoke("access:get").then((r) => { if (live && r.ok) { setService(r.data.provider); setView(r.data); } });
-    const off = bridge.on("access:changed", (v) => { setService(v.provider); setView((old) => { if (old && !old.connected && v.connected) setBanners((b) => [{ id: `local-${Date.now()}`, kind: "analysed" as const, jobId: "", title: `${serviceName()} is connected`, body: "You can paste a job ad now.", at: new Date().toISOString() }, ...b].slice(0, 8)); return v; }); });
+    const off = bridge.on("access:changed", (v) => { setService(v.provider); setView(v); });
     return () => { live = false; off(); };
   }, [bridge]);
   const onView = useCallback((v: AccessView) => { setService(v.provider); setView(v); }, []);
@@ -92,20 +79,10 @@ export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvA
       <div className="stage">
         <header className="topbar">
           <span className="crumb" data-testid="crumb">{crumb}</span>
-          <button type="button" className={`status ${view?.connected ? "status-ok" : "status-warn"}`} onClick={() => { setSettingsSection("claude"); setPage("settings"); }} data-testid="status-line">
+          <button type="button" className={`status ${view?.connected ? "status-ok" : "status-warn"}`} onClick={() => { setSettingsSection("ai"); setPage("settings"); }} data-testid="status-line">
             <Icon name={view?.connected ? "check" : "warn"} /><span>{status}</span>
           </button>
         </header>
-        {banners.length > 0 && (
-          <div className="toasts" role="region" aria-label="Updates" data-testid="toasts">
-            {banners.slice(0, 3).map((b) => (
-              <div key={b.id} className={`toast toast-${b.kind}`} role="status" data-testid="toast">
-                <div className="toast-text"><strong>{b.title}</strong><span>{b.body}</span></div>
-                <div className="row"><Button kind="primary" onClick={() => open(b.jobId)}>Open</Button><Button onClick={() => dismiss(b.id)}>Dismiss</Button></div>
-              </div>
-            ))}
-          </div>
-        )}
         <main className="main" data-testid="main" data-page={page}>
           {page === "new" && (selected ? <JobDetail bridge={bridge} id={selected} onOpenProfile={() => setPage("profile")} onOpen={open} /> : !(view && view.connected) ? <Connect bridge={bridge} initial={view} onView={onView} /> : gate && !gate.ok ? <ProfileSetup gate={gate} onOpen={() => setPage("profile")} /> : <NewJob bridge={bridge} onOpen={open} recent={jobs} />)}
           {page === "settings" && <SettingsPage bridge={bridge} view={view} onView={onView} section={settingsSection} onShowGuide={onReplayGuide} />}

@@ -9,17 +9,16 @@ const HISTORY_RAW = {
 };
 const SETTINGS_RAW = {
   title: "Settings", saved: "Saved.",
-  claude: "Claude", notify: "Notifications", notifyNote: "These show inside the app, in the menu bar and on the Dock icon.",
-  notifyLabels: { analysed: "A job has been analysed", cvReady: "A CV is ready", needsInput: "A job needs my answer", failed: "A job is paused or didn't finish" },
-  cv: "Your CVs", tone: "Tone of Claude's messages", accent: "CV accent colour", rtw: "Show my right to work on the CV",
-  startup: "Start up", login: "Open the app when I log in", cap: "Monthly spend limit for an API key (US dollars, leave empty for none)", capSave: "Save limit",
-  data: "Your data", dataNote: "Everything stays on this Mac. Nothing is sent anywhere except what Claude needs to do its work.",
+  ai: "AI",
+  cv: "Your CVs", tone: "Tone of messages", toneNote: "Used for cover notes and messages to recruiters. This is how each one sounds.", accent: "CV accent colour", accentNote: "The colour of your name and headings. This is how the top of your CV looks.", rtw: "Show my right to work on the CV",
+  startup: "Start up", login: "Open the app when I log in",
+  data: "Your data", dataNote: "Everything stays on this Mac. Nothing is sent anywhere except what the AI service you chose needs to do its work.",
   export: "Save a copy of everything", exported: (n: number) => `Saved ${n} job${n === 1 ? "" : "s"} to the file you chose.`, exportFailed: "The copy couldn't be saved.",
-  delete: "Delete everything", deleteNote: "This removes your profile, jobs, CVs, saved key and settings from this Mac. It can't be undone. Type \"delete everything\" to confirm.", deleteLabel: "Type delete everything", deleteGo: "Delete everything now", deleted: "Everything was deleted. The app will close.",
-  searchLabel: "Search settings", searchNone: "No settings match that.", usage: "Usage", none: "Nothing used yet this month.",
-  deleteJobs: "Delete jobs and CVs", deleteJobsNote: "This removes every job, CV and extra, and keeps your profile and settings. It can't be undone. Type \"delete jobs\" to confirm.", deleteJobsLabel: "Type delete jobs", deleteJobsGo: "Delete jobs now", jobsDeleted: (n: number) => `Deleted ${n} job${n === 1 ? "" : "s"}.`,
+  delete: "Delete everything", deleteNote: "This removes your profile, jobs, CVs, saved sign-ins and settings from this Mac. It can't be undone. Type \"delete everything\" to confirm.", deleteLabel: 'Type "delete everything"', deleteGo: "Delete everything now", deleted: "Everything was deleted. The app will close.",
+  searchLabel: "Search settings", searchNone: "No settings match that.", usage: "Usage", usageNote: "How many requests this app made to your AI service. Your plan is not billed per request, so there are no amounts here.", none: "Nothing used yet this month.",
+  deleteJobs: "Delete jobs and CVs", deleteJobsNote: "This removes every job, CV and extra, and keeps your profile and settings. It can't be undone. Type \"delete jobs\" to confirm.", deleteJobsLabel: 'Type "delete jobs"', deleteJobsGo: "Delete jobs now", jobsDeleted: (n: number) => `Deleted ${n} job${n === 1 ? "" : "s"}.`,
   restore: "Restore from a copy", restoreNote: "Use a copy you saved above (for example on a new Mac). It replaces everything here: your profile, jobs and settings.", restorePick: "Choose a copy…", restoreBad: "That file isn't a copy made by this app.",
-  restoreFound: (jobs: number, when: string, profile: boolean) => `This copy was saved ${when} and holds ${jobs} job${jobs === 1 ? "" : "s"}${profile ? " and a profile" : ""}.`, restoreLabel: "Type replace everything", restoreHint: "Type \"replace everything\" to confirm.", restoreGo: "Replace everything with this copy", restored: "Restored. The app will close; open it again to carry on.",
+  restoreFound: (jobs: number, when: string, profile: boolean) => `This copy was saved ${when} and holds ${jobs} job${jobs === 1 ? "" : "s"}${profile ? " and a profile" : ""}.`, restoreLabel: 'Type "replace everything"', restoreHint: "Type \"replace everything\" to confirm.", restoreGo: "Replace everything with this copy", restored: "Restored. The app will close; open it again to carry on.",
   about: "About", guide: "First-run guide", guideNote: "Walk through the welcome steps again. Your profile and settings are not changed.", guideShow: "Show the guide", version: (v: string) => `Version ${v}`, problem: "That wasn't saved. Check the value and try again.",
 };
 const TELEGRAM_RAW = {
@@ -36,6 +35,15 @@ export const APPEARANCE = {
   options: { light: "Light", dark: "Dark", system: "Match my Mac" } as const,
   welcomeTitle: "How would you like it to look?", words: ["theme", "dark mode", "light mode", "colours"],
 };
+
+// What each tone sounds like: the same short message to a recruiter, three ways. Fixed examples: choosing a tone never calls an AI service.
+export const TONE_SAMPLES: Record<string, string> = {
+  friendly: "Hi Sam, I saw the Marketing Executive role at Brightwell Home and I'd love to hear more. I've run email campaigns for three years and enjoy turning the numbers into clear next steps. Could we find 15 minutes this week?",
+  neutral: "Hello Sam, I am writing about the Marketing Executive role at Brightwell Home. I have three years of experience running email campaigns and reporting on the results. I would welcome a short call this week.",
+  concise: "Hello Sam. I'm interested in the Marketing Executive role at Brightwell Home. Three years running email campaigns. Free for a 15-minute call this week?",
+};
+// The colours of the CV accent choices, for the little previews only (the engine's own table, engine/src/cv/html.ts, is what the CV uses; a test keeps the two equal).
+export const ACCENT_HEX: Record<string, string> = { oxford: "#002147", forest: "#1b4332", plum: "#4a1942", slate: "#2b3a4a", charcoal: "#222222" };
 
 // The tables the screens read: worded for the chosen AI service (see service.ts).
 export const HISTORY = branded(HISTORY_RAW);

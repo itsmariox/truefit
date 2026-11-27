@@ -1,10 +1,10 @@
-// Settings (phase 7): Claude (the Connect screen), notifications, CV defaults, start-up, spend limit, your data (export, delete everything with a typed phrase) and About.
+// Settings (phase 7): AI (the Connect screen), look, your CVs, start-up, Telegram, usage, your data (export, delete everything with a typed phrase) and About.
 import { useEffect, useState } from "react";
 import type { AccessView, CvAppBridge, ImportPick, UiSettings, UiTelegram } from "../shared/contract.ts";
 import { Connect } from "./Connect.tsx";
-import { APPEARANCE, SETTINGS as T, TELEGRAM as TG } from "./settings-messages.ts";
+import { ACCENT_HEX, APPEARANCE, SETTINGS as T, TELEGRAM as TG, TONE_SAMPLES } from "./settings-messages.ts";
 import { applyAppearance } from "./theme.ts";
-import { AppearancePicker, Button, Checkbox, Field, Input, Select, SettingRow, SettingsCard, Stack, Switch } from "./ui.tsx";
+import { AppearancePicker, Button, Checkbox, ChoiceCards, CvSwatch, Field, Input, SettingRow, SettingsCard, Stack, Switch } from "./ui.tsx";
 
 function Telegram({ bridge }: { bridge: CvAppBridge }) {
   const [st, setSt] = useState<UiTelegram | null>(null), [show, setShow] = useState(false), [token, setToken] = useState(""), [msg, setMsg] = useState<string | null>(null), [busy, setBusy] = useState(false);
@@ -27,23 +27,22 @@ function Telegram({ bridge }: { bridge: CvAppBridge }) {
 // The sections of Settings, shown one at a time (the list is in the sidebar, see Shell.tsx). Every section stays in the page and the others are hidden by CSS.
 // `words` are the names of the settings inside, so the search box finds "token" in Telegram and "delete" in Your data.
 export const SETTINGS_SECTIONS = [
-  { id: "claude", label: T.claude, icon: "chat", words: ["sign in", "subscription", "api key", "connect", "login"] },
+  { id: "ai", label: T.ai, icon: "chat", words: ["claude", "chatgpt", "openai", "sign in", "plan", "connect", "login", "account", "disconnect", "test connection"] },
   { id: "look", label: APPEARANCE.section, icon: "contrast", words: APPEARANCE.words },
-  { id: "notify", label: T.notify, icon: "bell", words: Object.values(T.notifyLabels) },
   { id: "cv", label: T.cv, icon: "doc", words: [T.tone, T.accent, T.rtw] },
   { id: "general", label: T.startup, icon: "power", words: [T.login] },
   { id: "telegram", label: TG.title, icon: "send", words: [TG.token, "bot", "pair", "phone"] },
-  { id: "usage", label: T.usage, icon: "chart", words: ["requests", "spend", "quota", T.cap, "limit"] },
+  { id: "usage", label: T.usage, icon: "chart", words: ["requests", "usage", "quota", "limit"] },
   { id: "data", label: T.data, icon: "database", words: [T.export, T.restore, T.deleteJobs, T.delete, "backup", "copy"] },
   { id: "about", label: T.about, icon: "info", words: ["version"] },
 ] as const;
 export const filterSections = (q: string) => { const k = q.trim().toLowerCase(); return k ? SETTINGS_SECTIONS.filter((x) => [x.label, ...x.words].some((w) => w.toLowerCase().includes(k))) : SETTINGS_SECTIONS; };
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
-export function SettingsPage({ bridge, view, onView, section = "claude", onShowGuide }: { bridge: CvAppBridge; view: AccessView | null; onView: (v: AccessView) => void; section?: string; onShowGuide?: () => void }) {
-  const [s, setS] = useState<UiSettings | null>(null), [msg, setMsg] = useState<string | null>(null), [msgKey, setMsgKey] = useState(0), [problem, setProblem] = useState<string | null>(null), [cap, setCap] = useState("");
+export function SettingsPage({ bridge, view, onView, section = "ai", onShowGuide }: { bridge: CvAppBridge; view: AccessView | null; onView: (v: AccessView) => void; section?: string; onShowGuide?: () => void }) {
+  const [s, setS] = useState<UiSettings | null>(null), [msg, setMsg] = useState<string | null>(null), [msgKey, setMsgKey] = useState(0), [problem, setProblem] = useState<string | null>(null);
   const [jobsPhrase, setJobsPhrase] = useState(""), [pick, setPick] = useState<ImportPick | null>(null), [restorePhrase, setRestorePhrase] = useState(""), [restored, setRestored] = useState(false), [phrase, setPhrase] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
   const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  useEffect(() => { let live = true; void bridge.invoke("settings:get").then((r) => { if (!live) return; if (r.ok) { setS(r.data); setCap(r.data.capUsd === null ? "" : String(r.data.capUsd)); } else setProblem(r.error.message); }); return () => { live = false; }; }, [bridge]);
+  useEffect(() => { let live = true; void bridge.invoke("settings:get").then((r) => { if (!live) return; if (r.ok) setS(r.data); else setProblem(r.error.message); }); return () => { live = false; }; }, [bridge]);
   const say = (m: string) => { setMsg(m); setMsgKey((k) => k + 1); }; // a new key restarts the fade, so the same words twice still show twice
   const change = async (patch: Record<string, unknown>) => { setProblem(null); setMsg(null); const r = await bridge.invoke("settings:set", { patch }); if (!r.ok) setProblem(r.error.message); else if (r.data.ok) { setS(r.data.settings); say(T.saved); } else setProblem(T.problem); };
   const doExport = async () => { setBusy(true); setMsg(null); setProblem(null); const r = await bridge.invoke("data:export"); setBusy(false); if (!r.ok) setProblem(r.error.message); else if (r.data.status === "saved") say(T.exported(r.data.jobs)); else if (r.data.status === "failed") setProblem(T.exportFailed); };
@@ -58,18 +57,17 @@ export function SettingsPage({ bridge, view, onView, section = "claude", onShowG
     <div className="profile settings" data-testid="settings">
       <h1 className="page-title">{here}</h1>
       {msg && <p key={msgKey} role="status" className="set-msg" data-testid="settings-msg">{msg}</p>}{problem && <p role="alert" className="problem" data-testid="problem">{problem}</p>}
-      {sec("claude", T.claude, <Connect bridge={bridge} initial={view} onView={onView} embedded />)}
+      {sec("ai", T.ai, <Connect bridge={bridge} initial={view} onView={onView} embedded />)}
       {s && <>
         {sec("look", APPEARANCE.section, <><p className="muted set-intro">{APPEARANCE.note}</p><section className="set-card set-pad" aria-label={APPEARANCE.title}><AppearancePicker value={s.appearance} legend={APPEARANCE.title} labels={APPEARANCE.options} onChange={(v) => { applyAppearance(v); void change({ appearance: v }); }} /></section></>)}
-        {sec("notify", T.notify, <><p className="muted set-intro">{T.notifyNote}</p><SettingsCard>
-          {check("n1", T.notifyLabels.analysed, s.notify.analysed, "notifyAnalysed")}{check("n2", T.notifyLabels.cvReady, s.notify.cvReady, "notifyCvReady")}{check("n3", T.notifyLabels.needsInput, s.notify.needsInput, "notifyNeedsInput")}{check("n4", T.notifyLabels.failed, s.notify.failed, "notifyFailed")}</SettingsCard></>)}
         {sec("cv", T.cv, <SettingsCard>
-          <SettingRow id="s-tone" title={T.tone}><Select id="s-tone" value={s.tone} onChange={(v) => void change({ tone: v })} options={s.tones.map((t) => ({ value: t, label: capitalize(t) }))} /></SettingRow>
-          <SettingRow id="s-acc" title={T.accent}><Select id="s-acc" value={s.accent} onChange={(v) => void change({ accent: v })} options={s.accents.map((t) => ({ value: t, label: capitalize(t) }))} /></SettingRow></SettingsCard>)}
+          <SettingRow id="s-tone" title={T.tone} note={T.toneNote} stack><ChoiceCards legend={T.tone} name="tone" value={s.tone} onChange={(v) => void change({ tone: v })} options={s.tones.map((t) => ({ value: t, label: capitalize(t), preview: TONE_SAMPLES[t] ?? "" }))} /></SettingRow>
+          <SettingRow id="s-acc" title={T.accent} note={T.accentNote} stack><ChoiceCards legend={T.accent} name="accent" columns={5} value={s.accent} onChange={(v) => void change({ accent: v })} options={s.accents.map((t) => ({ value: t, label: capitalize(t), preview: <CvSwatch hex={ACCENT_HEX[t] ?? "#222222"} /> }))} /></SettingRow>
+        </SettingsCard>)}
         {sec("general", T.startup, <SettingsCard>{check("s-login", T.login, s.startAtLogin, "startAtLogin")}</SettingsCard>)}
         {sec("telegram", TG.title, <Telegram bridge={bridge} />)}
         {sec("usage", T.usage, <>
-          <SettingsCard><SettingRow id="s-cap" title={T.cap}><Input id="s-cap" narrow type="number" min={0} value={cap} onChange={setCap} /><Button onClick={() => void change({ capUsd: cap === "" ? null : Number(cap) })}>{T.capSave}</Button></SettingRow></SettingsCard>
+          <p className="muted set-intro">{T.usageNote}</p>
           {s.usage.length > 0 ? <section className="set-card set-pad" data-testid="usage"><h2 className="set-title">{T.usage}</h2>{s.usage.map((l) => <p key={l} className="muted">{l}</p>)}</section> : <p className="muted">{T.none}</p>}</>)}
         {sec("data", T.data, <SettingsCard><p className="muted set-pad">{T.dataNote}</p>
           <SettingRow title={T.export}><Button disabled={busy} onClick={() => void doExport()}>{T.export}</Button></SettingRow>

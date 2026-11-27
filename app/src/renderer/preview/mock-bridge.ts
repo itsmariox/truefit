@@ -1,30 +1,28 @@
 // DEVELOPMENT ONLY (never part of a build): a pretend bridge so every screen can be looked at in a plain browser. It uses the REAL wording catalogue from the engine, and a small
 // state machine that behaves like the main process (choose, tick, sign in, save a key, test). Open the page with ?scenario=NAME (see SCENARIOS).
-import { ACTION_LABELS, SUBSCRIPTION_NOTICE, describeConnect, describeSignInEvent, describeSignInResult, describeState, describeTest, type Message } from "../../../../engine/src/access/messages.ts";
-import { OPENAI_ACTION_LABELS, OPENAI_PLAN_NOTICE, describeOpenAIConnect, describeOpenAISignInEvent, describeOpenAISignInResult, describeOpenAIState, describeOpenAITest } from "../../../../engine/src/access/messages-openai.ts";
+import { ACTION_LABELS, PLAN_LINE, describeSignInEvent, describeSignInResult, describeState, describeTest, type Message } from "../../../../engine/src/access/messages.ts";
+import { OPENAI_ACTION_LABELS, describeOpenAISignInEvent, describeOpenAISignInResult, describeOpenAIState, describeOpenAITest } from "../../../../engine/src/access/messages-openai.ts";
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { INVALID, channels, type AccessView, type ChannelName, type CreateJobOutcome, type CvAppBridge, type EventMap, type Result, type SignInProgress, type StartStatus, type UiJobDetail, type UiJobRow, type UiMessage, type UiVerdict } from "../../shared/contract.ts";
 
-export const SCENARIOS = ["fresh", "notice", "signedout", "connected", "expiring", "keyinvalid", "expired", "damaged", "damaged-nobackups", "too-new", "upgrade-failed", "failed", "starting", "jobs", "noprofile", "onboarding"] as const;
+export const SCENARIOS = ["fresh", "signedout", "connected", "expiring", "expired", "damaged", "damaged-nobackups", "too-new", "upgrade-failed", "failed", "starting", "jobs", "noprofile", "onboarding"] as const;
 const NOW = () => new Date();
 const ui = (m: Message): UiMessage => ({ id: m.id, tone: m.tone, title: m.title, body: m.body, actions: m.actions.map((id) => ({ id, label: ACTION_LABELS[id] })), details: m.details });
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString();
 
 export function createMockBridge(scenario: string): CvAppBridge {
-  let provider: "claude" | "openai" = scenario === "openai" ? "openai" : "claude"; let mode: "subscription" | "apiKey" | null = null, accepted = false, state: AccessState = { kind: "not_chosen" }, signingIn: ReturnType<typeof setTimeout>[] = [];
+  let provider: "claude" | "openai" = scenario === "openai" ? "openai" : "claude"; let mode: "subscription" | null = null, state: AccessState = { kind: "not_chosen" }, signingIn: ReturnType<typeof setTimeout>[] = [];
   const listeners = new Map<string, Set<(p: never) => void>>();
   const stepsFor = (jobId: string) => { const plan: [string, number, number][] = [["analyst", 0, 800], ["check", 800, 1500], ["coach", 1500, 2300]]; for (const [name, a, b] of plan) { setTimeout(() => emit("jobs:step", { jobId, scope: "analyse", name, phase: "start" }), a + 50); setTimeout(() => emit("jobs:step", { jobId, scope: "analyse", name, phase: "done" }), b); } };
   const emit = <E extends keyof EventMap>(e: E, p: EventMap[E]) => listeners.get(e)?.forEach((l) => l(p as never));
   let start: StartStatus = { phase: "ready", backups: [] };
   const backups = [{ id: "ba", createdAt: day(-1), reason: "daily" }, { id: "bb", createdAt: day(-3), reason: "change" }];
   switch (scenario) {
-    case "jobs": case "noprofile": mode = "subscription"; accepted = true; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
-    case "notice": mode = "subscription"; state = { kind: "notice_needed" }; break;
-    case "signedout": mode = "subscription"; accepted = true; state = { kind: "not_connected", mode }; break;
-    case "connected": mode = "subscription"; accepted = true; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
-    case "expiring": mode = "subscription"; accepted = true; state = { kind: "expiring_soon", mode, plan: "Pro", expiresAt: day(1), daysLeft: 1 }; break;
-    case "keyinvalid": mode = "apiKey"; state = { kind: "key_invalid" } as AccessState; break;
-    case "expired": mode = "subscription"; accepted = true; state = { kind: "expired", mode } as AccessState; break;
+    case "jobs": case "noprofile": mode = "subscription"; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
+    case "signedout": mode = "subscription"; state = { kind: "not_connected", mode }; break;
+    case "connected": mode = "subscription"; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
+    case "expiring": mode = "subscription"; state = { kind: "expiring_soon", mode, plan: "Pro", expiresAt: day(1), daysLeft: 1 }; break;
+    case "expired": mode = "subscription"; state = { kind: "expired", mode } as AccessState; break;
     case "damaged": start = { phase: "damaged", backups }; break;
     case "damaged-nobackups": start = { phase: "damaged", backups: [] }; break;
     case "too-new": start = { phase: "too-new", backups: [] }; break;
@@ -40,14 +38,13 @@ export function createMockBridge(scenario: string): CvAppBridge {
     : /locum|contract/i.test(t) ? { verdict: "long_shot", fit: 54, fitNote: "Some of the must-haves are only partly covered.", summary: "A short contract that fits half of your experience.", location: "Leeds", workMode: "hybrid", salary: "£300 a day", seniority: "mid", rules: [{ rule: "salary", status: "unclear", note: "The ad gives a day rate only." }], strengths: ["Email campaign delivery is a clear match."], gaps: [{ gap: "Paid social budgets", handle: "Mention the small test budget you managed." }] }
     : { verdict: "apply", fit: 78, fitNote: "Most of the must-haves are covered by roles you've verified.", summary: "A marketing role close to what you do now, in your city.", location: "Leeds", workMode: "hybrid", salary: "£34,000 to £38,000", seniority: "mid", rules: [{ rule: "seniority", status: "ok", note: "Mid-level." }, { rule: "salary", status: "ok", note: "Above your floor." }, { rule: "location", status: "ok", note: "Hybrid in Leeds." }], strengths: ["Weekly email campaigns with reporting in Google Analytics.", "Social posting for a small retail brand."], gaps: [{ gap: "Paid search", handle: "Mention the short course you completed." }] };
   const titles = (t: string) => (/director/i.test(t) ? "Brightwell Home, Marketing Director" : /locum|contract/i.test(t) ? "Larkfield Pet Supplies, Marketing Contractor" : "Acme Retail, Marketing Executive");
-  const rowOf = (j: MJob) => j.row; const pushRows = () => emit("jobs:changed", { rows: jobs.map(rowOf) }); const notices: import("../../shared/contract.ts").UiBanner[] = [];
+  const rowOf = (j: MJob) => j.row; const pushRows = () => emit("jobs:changed", { rows: jobs.map(rowOf) });
   const addJob = (text: string, status: string, source: "text" | "link" = "text"): MJob => {
     const id = `job${++seq}`, t = status === "analysed" ? titles(text) : "New job";
     const j: MJob = { text, row: { id, title: t, status, verdict: null, fit: null, needsYou: false, updated: new Date().toISOString() }, detail: { id, title: t, status, source, url: null, note: null, verdict: null, coach: null, pause: null, queue: null, build: { state: "none", question: null, layoutWhy: null, pdf: false, versions: 0 }, extras: [] } };
     jobs.unshift(j); return j;
   };
-  const finishAnalysis = (j: MJob, silent = false) => { const v = verdictFor(j.text), t = titles(j.text); j.row = { ...j.row, title: t, status: "analysed", verdict: v.verdict, fit: v.fit, updated: new Date().toISOString() }; j.detail = { ...j.detail, title: t, status: "analysed", verdict: v, coach: `${VERDICT_LINE[v.verdict]}, ${v.fit}%: ${t}\n\n${v.summary}`, queue: null, pause: null }; pushRows();
-    if (!silent) { const n = { id: `n${++seq}`, kind: "analysed" as const, jobId: j.row.id, title: "Job analysed", body: `${t}: ${VERDICT_LINE[v.verdict]}, fit ${v.fit}%`, at: new Date().toISOString() }; notices.unshift(n); emit("app:notice", n); } };
+  const finishAnalysis = (j: MJob, silent = false) => { const v = verdictFor(j.text), t = titles(j.text); j.row = { ...j.row, title: t, status: "analysed", verdict: v.verdict, fit: v.fit, updated: new Date().toISOString() }; j.detail = { ...j.detail, title: t, status: "analysed", verdict: v, coach: `${VERDICT_LINE[v.verdict]}, ${v.fit}%: ${t}\n\n${v.summary}`, queue: null, pause: null }; pushRows(); };
   const VERDICT_LINE = { apply: "Apply", long_shot: "Long shot", skip: "Skip" } as const;
   if (scenario === "jobs") {
     for (const t of ["Marketing director at Brightwell Home", "Marketing contractor, Larkfield", "Marketing executive at Acme"]) { const j = addJob(t, "analysed"); finishAnalysis(j, true); }
@@ -55,15 +52,14 @@ export function createMockBridge(scenario: string): CvAppBridge {
   }
   // ---- profile (pretend) ----
   let stamp = "t0"; const bump = () => { stamp = `t${Date.now()}${Math.random().toString(36).slice(2, 5)}`; return stamp; }; // the profile's "saved at" stamp (the real app uses the stored time)
-  let profile: any = scenario === "noprofile" || scenario === "onboarding" || scenario === "fresh" || scenario === "signedout" || scenario === "notice" ? null : { schemaVersion: 3, identity: { name: "Sample Person", email: "sample.person@example.com", city: "Leeds", country: "United Kingdom" }, roles: [{ id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start: { y: 2020, m: 3 }, end: "present", status: "verified", bullets: [1, 2, 3].map((n) => ({ id: `b${n}`, text: `Sample achievement number ${n} with a figure.`, tags: ["email"], status: "verified" })).concat([{ id: "b9", text: "A draft achievement waiting for you to confirm it.", tags: [], status: "draft" }]) }], skills: [{ name: "Google Analytics", status: "verified" }, { name: "Copywriting", status: "draft" }], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: { amount: 30000, currency: "GBP" }, location: { current: "Leeds", targets: ["Leeds"], workModes: ["hybrid"], cvLocationLines: ["Leeds, UK"] }, seniority: { levels: ["mid"] }, workAuthorisedCountries: ["GB"], sponsorshipEverywhere: false } };
+  let profile: any = scenario === "noprofile" || scenario === "onboarding" || scenario === "fresh" || scenario === "signedout" ? null : { schemaVersion: 3, identity: { name: "Sample Person", email: "sample.person@example.com", city: "Leeds", country: "United Kingdom" }, roles: [{ id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start: { y: 2020, m: 3 }, end: "present", status: "verified", bullets: [1, 2, 3].map((n) => ({ id: `b${n}`, text: `Sample achievement number ${n} with a figure.`, tags: ["email"], status: "verified" })).concat([{ id: "b9", text: "A draft achievement waiting for you to confirm it.", tags: [], status: "draft" }]) }], skills: [{ name: "Google Analytics", status: "verified" }, { name: "Copywriting", status: "draft" }], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: { amount: 30000, currency: "GBP" }, location: { current: "Leeds", targets: ["Leeds"], workModes: ["hybrid"], cvLocationLines: ["Leeds, UK"] }, seniority: { levels: ["mid"] }, workAuthorisedCountries: ["GB"], sponsorshipEverywhere: false } };
   const gateOf = (p: any) => { const m: string[] = []; if (!p?.identity?.name?.trim() || !p.identity.city?.trim()) m.push("your name and city"); if (!p?.identity?.email?.trim() || !p.identity.country?.trim()) m.push("your email and country"); if (!(p?.roles ?? []).some((r: any) => r.bullets.filter((b: any) => b.status === "verified").length >= 3)) m.push("one role with at least 3 verified bullets"); const l = p?.rules?.location; if (!l?.current?.trim() || !l.workModes?.length || !l.cvLocationLines?.some((x: string) => x.trim())) m.push("where you are and where you want to work"); if (!p?.rules?.seniority?.levels?.length) m.push("at least one level you'd take"); if (!p?.rules?.workAuthorisedCountries?.length && !p?.rules?.sponsorshipEverywhere) m.push("a country you can work in without sponsorship, or \"I need sponsorship in every country\""); return { ok: m.length === 0, missing: m }; };
   let tg: { state: "off" | "token_saved" | "pairing" | "paired" | "running" | "error"; botName: string | null; code: string | null } = { state: "off", botName: null, code: null };
-  const cfg = { onboardingDone: scenario !== "onboarding", tone: "friendly", accent: "oxford", appearance: (typeof location !== "undefined" && new URLSearchParams(location.search).get("appearance")) || "light", startAtLogin: false, capUsd: null as number | null, notify: { analysed: true, cvReady: true, needsInput: true, failed: true } };
-  const settingsView = () => ({ usage: ["Subscription, this month: 14 requests (not billed per request)"], ...cfg, notify: { ...cfg.notify }, updateCheck: true, tones: ["friendly", "neutral", "concise"], accents: ["oxford", "forest", "plum", "slate", "charcoal"], version: "preview" });
+  const cfg = { onboardingDone: scenario !== "onboarding", tone: "friendly", accent: "oxford", appearance: (typeof location !== "undefined" && new URLSearchParams(location.search).get("appearance")) || "light", startAtLogin: false };
+  const settingsView = () => ({ usage: ["Claude, this month: 14 requests"], ...cfg, updateCheck: true, tones: ["friendly", "neutral", "concise"], accents: ["oxford", "forest", "plum", "slate", "charcoal"], version: "preview" });
   const oai = () => provider === "openai", labels = (): Record<string, string> => (oai() ? OPENAI_ACTION_LABELS : ACTION_LABELS);
   const uiP = (m: Message): UiMessage => ({ id: m.id, tone: m.tone, title: m.title, body: m.body, actions: m.actions.map((id) => ({ id, label: labels()[id] })), details: m.details });
-  const view = (): AccessView => { const n = oai() ? OPENAI_PLAN_NOTICE : SUBSCRIPTION_NOTICE; return { provider, message: uiP((oai() ? describeOpenAIState : describeState)(state, NOW())), kind: state.kind, mode, noticeAccepted: accepted, connected: state.kind === "connected" || state.kind === "expiring_soon" || state.kind === "key_saved",
-    notice: { title: n.title, intro: n.intro, points: n.points.map((p) => ({ heading: p.heading, text: p.text })), checkbox: n.checkbox } }; };
+  const view = (): AccessView => { return { provider, message: uiP((oai() ? describeOpenAIState : describeState)(state, NOW())), kind: state.kind, mode, connected: state.kind === "connected" || state.kind === "expiring_soon", planLine: oai() ? PLAN_LINE.openai : PLAN_LINE.claude, plan: state.kind === "connected" || state.kind === "expiring_soon" ? state.plan : null }; };
   const changed = () => { const v = view(); emit("access:changed", v); return v; };
   const wait = <T,>(v: T, ms = 400) => new Promise<T>((r) => setTimeout(() => r(v), ms));
   const progress = (e: Parameters<typeof describeSignInEvent>[0] | Parameters<typeof describeOpenAISignInEvent>[0], link: string | null = null, awaitingCode = false) => emit("access:signin", { running: true, message: uiP(oai() ? describeOpenAISignInEvent(e as never) : describeSignInEvent(e as never)), link, awaitingCode } satisfies SignInProgress);
@@ -78,7 +74,6 @@ export function createMockBridge(scenario: string): CvAppBridge {
   const handlers: Record<string, (r: any) => unknown> = {
     "app:info": () => ({ name: "Truefit", version: "preview", platform: "browser", packaged: false }), "app:ready": () => ({ shown: true }), "app:openLink": () => ({ opened: false }), "app:copy": () => ({ copied: true }),
     "app:status": () => start, "app:recover": () => { start = { phase: "ready", backups: [] }; return wait(start, 800); }, "app:startFresh": () => { start = { phase: "ready", backups: [] }; return wait(start, 800); },
-    "notices:list": () => notices.slice(), "notices:dismiss": ({ id }: { id: string }) => { const i = notices.findIndex((n) => n.id === id); if (i >= 0) notices.splice(i, 1); return { dismissed: i >= 0 }; },
     "profile:get": () => ({ status: profile ? "ok" : "none", profile, gate: gateOf(profile), updatedAt: profile ? stamp : null }),
     "profile:overview": () => overviewOf(),
     "profile:card": ({ key, action }: { key: string; action: string }) => {
@@ -107,7 +102,7 @@ export function createMockBridge(scenario: string): CvAppBridge {
     },
     "history:summary": () => { const r = jobs.map(rowOf), an = r.filter((x) => x.verdict); return { jobs: r.length, analysed: an.length, built: r.filter((x) => x.status === "built").length, avgFit: an.length ? Math.round(an.reduce((a, x) => a + (x.fit ?? 0), 0) / an.length) : null, apply: an.filter((x) => x.verdict === "apply").length, long_shot: an.filter((x) => x.verdict === "long_shot").length, skip: an.filter((x) => x.verdict === "skip").length }; },
     "settings:get": () => settingsView(),
-    "settings:set": ({ patch }: { patch: Record<string, any> }) => { if ("tone" in patch && !["friendly", "neutral", "concise"].includes(patch.tone)) return { ok: false, errors: ["bad"] }; if ("tone" in patch) cfg.tone = patch.tone; if ("accent" in patch) cfg.accent = patch.accent; if ("appearance" in patch) { if (!["light", "dark", "system"].includes(patch.appearance)) return { ok: false, errors: ["bad"] }; cfg.appearance = patch.appearance; } if ("onboardingDone" in patch) cfg.onboardingDone = patch.onboardingDone; if ("startAtLogin" in patch) cfg.startAtLogin = patch.startAtLogin; if ("capUsd" in patch) cfg.capUsd = patch.capUsd; for (const k of ["Analysed", "CvReady", "NeedsInput", "Failed"]) if (`notify${k}` in patch) (cfg.notify as any)[k[0].toLowerCase() + k.slice(1)] = patch[`notify${k}`]; return { ok: true, settings: settingsView() }; },
+    "settings:set": ({ patch }: { patch: Record<string, any> }) => { if ("tone" in patch && !["friendly", "neutral", "concise"].includes(patch.tone)) return { ok: false, errors: ["bad"] }; if ("tone" in patch) cfg.tone = patch.tone; if ("accent" in patch) cfg.accent = patch.accent; if ("appearance" in patch) { if (!["light", "dark", "system"].includes(patch.appearance)) return { ok: false, errors: ["bad"] }; cfg.appearance = patch.appearance; } if ("onboardingDone" in patch) cfg.onboardingDone = patch.onboardingDone; if ("startAtLogin" in patch) cfg.startAtLogin = patch.startAtLogin; return { ok: true, settings: settingsView() }; },
     "data:saveText": () => wait({ status: "saved" }, 300),
     "data:export": () => wait({ status: "saved", jobs: jobs.length, files: jobs.length * 6, bytes: 123456 }, 600),
     "data:deleteJobs": ({ phrase }: { phrase: string }) => { const ok = phrase.trim().toLowerCase() === "delete jobs"; const n = jobs.length; if (ok) { jobs.length = 0; pushRows(); } return { deleted: ok, jobs: ok ? n : 0 }; },
@@ -134,7 +129,7 @@ export function createMockBridge(scenario: string): CvAppBridge {
         const asks = /question/i.test(j.text) && !ignoreQuestions, tall = /layout/i.test(j.text) && !layout;
         if (asks) { j.row = { ...j.row, status: "needs_input", needsYou: true }; j.detail = { ...j.detail, status: "needs_input", queue: null, build: { state: "needs_fact", question: "I need a fact that isn't in your profile:\n• Have you managed a paid search budget? If so, how large?\nAnswer it, or build without it.", layoutWhy: null, pdf: false, versions: 0 } }; }
         else if (tall) { j.row = { ...j.row, status: "needs_input", needsYou: true }; j.detail = { ...j.detail, status: "needs_input", queue: null, build: { state: "needs_layout", question: null, layoutWhy: "the CV runs to 2 pages", pdf: false, versions: 0 } }; }
-        else { j.row = { ...j.row, status: "built", needsYou: false }; j.detail = { ...j.detail, status: "built", queue: null, build: { state: "built", question: null, layoutWhy: null, pdf: true, versions: (j.detail.build.versions || 0) + 1 } }; const n = { id: `n${++seq}`, kind: "built" as const, jobId: id, title: "Your CV is ready", body: j.row.title, at: new Date().toISOString() }; notices.unshift(n); emit("app:notice", n); }
+        else { j.row = { ...j.row, status: "built", needsYou: false }; j.detail = { ...j.detail, status: "built", queue: null, build: { state: "built", question: null, layoutWhy: null, pdf: true, versions: (j.detail.build.versions || 0) + 1 } }; }
         pushRows();
       }, 2000); return { queued: true, reason: null }; },
     "jobs:extra": ({ id, kind }: { id: string; kind: any }) => { const j = jobs.find((x) => x.row.id === id); if (!j) return { queued: false, reason: "not_found" }; j.detail = { ...j.detail, queue: { state: "running", position: null, blocked: false } }; pushRows();
@@ -142,17 +137,11 @@ export function createMockBridge(scenario: string): CvAppBridge {
     "jobs:openPdf": () => ({ opened: true }), "jobs:reveal": () => ({ shown: true }),
     "jobs:skip": ({ id }: { id: string }) => { const j = jobs.find((x) => x.row.id === id); if (j) { j.row = { ...j.row, status: "skipped", needsYou: false }; j.detail = { ...j.detail, status: "skipped", pause: null }; pushRows(); } return { skipped: true }; },
     "access:get": () => view(),
-    "access:chooseMode": ({ mode: m }: { mode: "subscription" | "apiKey" }) => { mode = m; state = m === "subscription" ? (accepted ? { kind: "not_connected", mode: m } : { kind: "notice_needed" }) : { kind: "not_connected", mode: m }; return changed(); },
-    "access:chooseProvider": ({ provider: p }: { provider: "claude" | "openai" }) => { provider = p; mode = null; accepted = false; state = { kind: "not_chosen" }; return changed(); },
-    "access:signOut": (_a: { forget: boolean }) => { state = { kind: "not_connected", mode: "subscription" }; changed(); return { cleared: true, revoked: true }; },
-    "access:acceptNotice": () => { accepted = true; state = { kind: "not_connected", mode: "subscription" }; return changed(); },
-    "access:saveKey": ({ key }: { key: string }) => {
-      const bad = /\s/.test(key) || !key.startsWith(oai() ? "sk-" : "sk-ant"); if (!bad) state = { kind: "connected", mode: "apiKey" } as unknown as AccessState; const v = changed();
-      return wait({ view: v, message: uiP((oai() ? describeOpenAIConnect : describeConnect)(bad ? { ok: false, kind: "malformed" } : { ok: true }, { now: NOW() })) }, 900);
-    },
-    "access:test": () => wait({ view: view(), message: uiP((oai() ? describeOpenAITest : describeTest)({ ok: true, costUsd: 0.0004, ms: 900 }, { now: NOW(), mode: mode ?? "subscription" })) }, 900),
+    "access:chooseProvider": ({ provider: p }: { provider: "claude" | "openai" }) => { provider = p; mode = null; state = { kind: "not_chosen" }; return changed(); },
+    "access:signOut": (_a: { forget: boolean }) => { if (oai()) state = { kind: "not_connected", mode: "subscription" }; else { mode = null; state = { kind: "not_chosen" }; } changed(); return { cleared: true, revoked: oai() }; },
+    "access:test": () => wait({ view: view(), message: uiP((oai() ? describeOpenAITest : describeTest)({ ok: true, costUsd: 0, ms: 900 }, { now: NOW(), mode: "subscription" })) }, 900),
     "access:signIn": () => {
-      progress({ type: "starting" });
+      mode = "subscription"; state = { kind: "not_connected", mode }; progress({ type: "starting" });
       const L = oai() ? "https://auth.openai.com/api/accounts/authorize?preview=1" : "https://claude.ai/oauth/authorize?code=preview";
       signingIn = [setTimeout(() => progress({ type: "link", url: L }, L), 700), setTimeout(() => progress({ type: "waiting_for_browser" }, L), 1400),
         ...(oai() ? [] : [setTimeout(() => progress({ type: "code_requested" }, L, true), 2400)]), setTimeout(() => finish(true), oai() ? 5000 : 9000)];
