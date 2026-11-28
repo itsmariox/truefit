@@ -304,6 +304,26 @@ const ctxP = profileToPersona(priya, NOW);
 
 }
 
+// ---------- redaction does not depend on which profile the job is scored with ----------
+{
+  const { createSdkRunner } = await import("../src/agents/runner.ts");
+  const A = clone(priya), B = clone(priya); A.identity.email = "alex.old@example.org"; B.identity.email = "alex.new@example.org";
+  const payloads: string[] = [], r = rig(priya, { calls: [] }), cfg = { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 30, researchTimeoutSeconds: 30, maxAdChars: 30000 };
+  const mk = (profile: Prof) => PL.createPipeline({ jobsDir: r.jobsDir, profile, config: { accent: "oxford", resumeProfile: "snapshot" }, renderer, fonts, now: () => NOW,
+    runnerFor: (p, o) => createSdkRunner({ profile: p, alsoMask: o?.alsoMask, tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), now: () => NOW, provider: { id: "fake", preflight: () => [], async run(call) {
+      payloads.push(`${call.system}\n${call.prompt}`); const ctx = profileToPersona(p, NOW);
+      const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, ctx.archetypes[0]?.id ?? null, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
+      return { type: "finished" as const, usage: { inTokens: 1, outTokens: 1, costUsd: 0 }, answer }; } } }) });
+  const ad = "We are hiring a marketing lead in Leeds. A recruiter wrote: reach me, or write to alex.old@example.org and alex.new@example.org. ".repeat(8), seen = () => payloads.join("\n"), none = () => !/alex\.old@example\.org|alex\.new@example\.org/.test(seen());
+  const pa = mk(A), pb = mk(B), j1 = await pa.createJob(ad, "text"), j2 = await pa.createJob(ad + " Second.", "text");
+  payloads.length = 0; await pb.analyse(j1); // the profile was changed after the job was made: the job is still scored with its snapshot, but BOTH emails are hidden
+  ok("redaction union: the email was changed after the job was created: the Analyst payload carries neither the snapshot's nor the current email", payloads.length > 0 && none() && seen().includes("[email]"));
+  payloads.length = 0; await pa.analyse(j2); // analysed under the old details first
+  ok("redaction union: (before the change) the old email is hidden", payloads.length > 0 && !/alex\.old@example\.org/.test(seen()));
+  payloads.length = 0; const j2b = (await pb.listJobs()).find((x) => x.id === j2.id)!; await pb.build(j2b, { refreshProfile: true });
+  ok("redaction union: Build with refreshProfile after the change sends neither the previous snapshot's email nor the current one (Writer, Checker and Coach payloads)", payloads.length > 0 && none());
+}
+
 // ---------- the Writer changes focus; the layout choice ----------
 {
   const rs = clone(priya); rs.roles[0].bullets[3].onlyForFocus = [2];

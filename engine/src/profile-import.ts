@@ -34,20 +34,28 @@ const PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", 
 // Words that make a line a JOB TITLE (or a field of work), not a person's name: "Marketing Lead", "Senior Engineer".
 const TITLE_WORDS = /\b(manager|lead|engineer|developer|designer|executive|director|analyst|consultant|officer|assistant|coordinator|specialist|administrator|architect|scientist|technician|intern|apprentice|head|chief|principal|senior|junior|associate|marketing|sales|product|software|data|finance|operations|account|project|customer|support|business|digital|content|creative|research|hr|recruiter|teacher|nurse|accountant|writer|editor)\b/i;
 const CONTACTISH = /@[A-Za-z0-9-]+\.[A-Za-z]{2,}|linkedin\.com|\+\d[\d ()-]{7,}|\b0\d{3,4}[ -]?\d{3}[ -]?\d{3,4}\b/i;
-export function proposeName(raw: string): string | null {
+// Where the person's name is, by code: an explicit name field ("Name:", "Full name:", "Candidate:") first, else a name-shaped line at the top. A line in ANY case counts when contact-header evidence
+// follows it (an email, a phone number or a LinkedIn link within the next three lines, or an email whose local part matches the line). Without that evidence it must look like a capitalised name and
+// must not be made of job-title words.
+const NAME_FIELD = /^(\s*(?:full\s+name|name|candidate)\s*[:\u2013\u2014-]\s*)(.+?)\s*$/i;
+const titleCase = (w: string) => w.charAt(0).toLocaleUpperCase() + w.slice(1);
+export function findName(raw: string): { name: string; line: string; field: boolean } | null {
   const lines = raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 12);
+  for (const line of lines) { const m = line.match(NAME_FIELD); if (m && m[2].length <= 50 && !/[\d@:/|]/.test(m[2]) && m[2].trim().split(/\s+/).length <= 4) return { name: m[2].trim(), line, field: true }; }
   for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const line = lines[i];
     if (line.length > 50 || /[\d@:/|]/.test(line) || HEADINGS.test(line)) continue;
     const words = line.split(/\s+/); if (words.length < 2 || words.length > 4) continue;
-    if (!words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) || PARTICLES.has(w.toLowerCase()))) continue;
-    // A line made of title words ("Marketing Lead") is a job title, not a name, UNLESS it sits in a contact header (the next lines hold an email, a phone number or a LinkedIn link): "Mark Head" above an email is a person.
-    const contactHeader = lines.slice(i + 1, i + 4).some((l) => CONTACTISH.test(l));
-    if (TITLE_WORDS.test(line) && !contactHeader) continue;
-    return words.join(" ");
+    const near = lines.slice(i + 1, i + 4), contactHeader = near.some((l) => CONTACTISH.test(l));
+    const local = (near.map((l) => l.match(/([A-Za-z0-9._%+-]+)@/)?.[1]).find(Boolean) ?? "").toLowerCase().split(/[._%+-]+/).filter((t) => t.length >= 2);
+    const matchesMail = local.length > 0 && words.some((w) => local.includes(w.toLowerCase().replace(/[^\p{L}]/gu, "")));
+    const looksLikeName = words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) || PARTICLES.has(w.toLowerCase())), anyCase = words.every((w) => /^[\p{L}][\p{L}'’.-]*$/u.test(w));
+    if ((contactHeader || matchesMail) && (looksLikeName || matchesMail || !TITLE_WORDS.test(line))) { if (anyCase) return { name: words.map((w) => (PARTICLES.has(w.toLowerCase()) ? w : titleCase(w))).join(" "), line, field: false }; continue; }
+    if (looksLikeName && !TITLE_WORDS.test(line)) return { name: words.join(" "), line, field: false };
   }
   return null;
 }
+export const proposeName = (raw: string): string | null => findName(raw)?.name ?? null;
 
 // The person's own name and personal site must not reach the model on a FIRST import either, when nothing is saved yet to mask. The name is the likely name line at the top (the one proposed to the person);
 // a personal site is an address whose host carries a part of that name (a bare address like jane-doe.dev lower in the CV). Employer addresses stay.
@@ -58,10 +66,10 @@ const personalHosts = (raw: string, name: string | null): string[] => {
 };
 export function maskForImport(raw: string, o: { header?: boolean } = {}): string { // header: false for one fact on its own (it is not the top of a CV)
   let seen = 0, header = o.header ?? true;
-  const text = String(raw).replace(/\r/g, ""), first = o.header !== false, name = first ? proposeName(text) : null, hosts = first ? personalHosts(text, name) : [];
+  const text = String(raw).replace(/\r/g, ""), first = o.header !== false, found = first ? findName(text) : null, name = found?.name ?? null, hosts = first ? personalHosts(text, name) : [];
   let nameMasked = false; // only the guessed name LINE in the header block is masked: an unconfirmed guess never drives masking of its words elsewhere
   return text.split("\n").map((l) => {
-    let t = maskExtra(cleanText(l)); if (header && name && !nameMasked && t.trim() === name) { t = "[name]"; nameMasked = true; } if (hosts.length) t = t.replace(ADDRESS, (m) => (hosts.includes(m.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase()) ? "[link]" : m)); if (labelsAnAddress(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
+    let t = maskExtra(cleanText(l)); if (header && found && !nameMasked && t.trim() === found.line) { t = found.field ? t.replace(NAME_FIELD, "$1[name]") : "[name]"; nameMasked = true; } if (hosts.length) t = t.replace(ADDRESS, (m) => (hosts.includes(m.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase()) ? "[link]" : m)); if (labelsAnAddress(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
     if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
     if (header && t.trim() && ++seen <= HEADER_LINES && !ROLE_LINE.test(t)) t = t.replace(ADDRESS, "[link]");
     return t;

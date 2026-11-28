@@ -43,6 +43,8 @@ export const PLACEHOLDER = /\[(?:link|email|phone|linkedin|name)\]/i;
 
 // ALL of the person's own hard facts, masked in any text that goes to a model (see withOwnFactsMasking in agents/provider.ts). Each kind keeps whole-word / whole-URL boundaries: another person's similar
 // name, handle or number is left alone.
+// The person's hard facts, as the masker wants them (from any profile shape that has an identity).
+export const ownFactsOf = (p: { identity: { name: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string } }): OwnFacts => ({ name: p.identity.name, email: p.identity.email, phone: p.identity.phone, linkedin: p.identity.linkedin, github: p.identity.github, website: p.identity.website });
 export type OwnFacts = { name?: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string };
 const NAME_PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", "le", "di", "bin", "al", "el"]);
 const digitsOf = (s: string) => s.replace(/\(0\)/g, "").replace(/\D/g, "").replace(/^00/, "");
@@ -58,8 +60,17 @@ export function maskOwnFacts(text: string, f: OwnFacts, o: { context?: boolean }
     const same = (d: string) => d.length >= 7 && (d === own || natl(d).endsWith(natl(own)) || natl(own).endsWith(natl(d)));
     out = out.replace(/(?<![\d])\+?\(?\d[\d \t().\-]{5,}\d(?![\d])/g, (m) => {
       const g = m.split(/([ \t().\-]+)/); // digit groups at even places, separators at odd ones
-      for (let a = 0; a < g.length; a += 2) for (let b = g.length - 1; b >= a; b -= 2) if (same(digitsOf(g.slice(a, b + 1).join("")))) return g.slice(0, a).join("") + "[phone]" + g.slice(b + 1).join("");
-      return m;
+      const res: string[] = []; let a = 0;
+      while (a < g.length) { // every occurrence: a window of groups is grown only until it is longer than the number could be, so the scan stays linear
+        let acc = "", hit = -1;
+        for (let b = a; b < g.length; b += 2) {
+          if (!(g[b] === "0" && /\($/.test(g[b - 1] ?? "") && /^\)/.test(g[b + 1] ?? ""))) acc += g[b].replace(/\D/g, ""); // "(0)" is not part of the number
+          if (acc.length > own.length + 6 && b > a) break;
+          if (same(acc.replace(/^00/, ""))) { hit = b; break; }
+        }
+        if (hit >= 0) { res.push("[phone]"); a = hit + 1; if (a < g.length) res.push(g[a]); a += 1; } else { res.push(g[a]); if (a + 1 < g.length) res.push(g[a + 1]); a += 2; }
+      }
+      return res.join("");
     });
   }
   const name = (f.name ?? "").replace(/\s+/g, " ").trim(), words = name.split(" ").filter(Boolean);

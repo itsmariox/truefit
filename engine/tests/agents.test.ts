@@ -120,6 +120,26 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
   const di2 = job(); writeFileSync(path.join(di2, "cv-source.txt"), maskForImport(["Will Young", "will@example.org", "", "Experience", "Senior Engineer, Acme 2019-2023", "- Built https://young-studio.example.test/app for Acme"].join("\n"))); const qi2 = mkQuery({}); await runner(qi2, { profile: blank })(di2, "importer");
   ok("round 2 (first-import payload): an employer address whose host merely contains the surname is kept in an experience line (a surname alone never overrides the experience context)", qi2.seen[0].prompt.includes("https://young-studio.example.test/app") && !qi2.seen[0].prompt.includes("Will Young"));
 }
+{ // round 3: first-import name headers, through the importer payload
+  const { maskForImport } = await import("../src/profile-import.ts"), blank = clone(priya); for (const k of ["github", "website", "email", "phone", "linkedin"]) delete (blank.identity as Record<string, unknown>)[k]; blank.identity.name = "";
+  const cases: [string, string, string][] = [
+    ["an explicit name field", ["Name: Rhea Exampleperson", "rhea@example.org", "", "Experience", "Head of Sales at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
+    ["an explicit Candidate field in lower case", ["candidate: Rhea Exampleperson", "07700 900555", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
+    ["a lowercase name header above its matching email", ["rhea exampleperson", "rhea.exampleperson@example.org", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "rhea exampleperson"],
+    ["a lowercase name header with a phone line after it", ["rhea exampleperson", "Leeds", "07700 900555", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "rhea exampleperson"],
+    ["Mark Head above an email", ["Mark Head", "mark.head@example.org", "", "Experience", "Head of Sales at Acme 2019-2023"].join("\n"), "Mark Head"],
+    ["Will Young followed by a dated role line", ["Will Young", "2025 Senior Engineer at Acme", "", "Experience", "Senior Engineer, Acme 2019-2023"].join("\n"), "Will Young"],
+  ];
+  for (const [label, cv, nm] of cases) { const di = job(); writeFileSync(path.join(di, "cv-source.txt"), maskForImport(cv)); const qi = mkQuery({}); await runner(qi, { profile: blank })(di, "importer"); const pi = qi.seen[0].prompt;
+    ok(`round 3 (first-import payload): ${label}: the name never reaches the importer, the role line does`, !pi.toLowerCase().includes(nm.toLowerCase()) && pi.includes("[name]") && /at Acme 2019-2023|Acme 2019-2023/.test(pi)); }
+  const dm = job(); writeFileSync(path.join(dm, "cv-source.txt"), maskForImport(["Curriculum Vitae", "Marketing Lead", "Acme Ltd 2019-2023", "", "Experience", "Marketing Lead at Acme"].join("\n"))); const qm = mkQuery({}); await runner(qm, { profile: blank })(dm, "importer");
+  ok("round 3 (first-import payload): 'Curriculum Vitae' + 'Marketing Lead' keeps the role title (nothing is masked)", qm.seen[0].prompt.includes("Marketing Lead at Acme") && !qm.seen[0].prompt.includes("[name]"));
+}
+{ const { maskOwnFacts } = await import("../src/persona.ts"), f = { phone: "+44 7700 900123" };
+  ok("phone: every occurrence in a run is masked (repeated numbers), each with its own formatting, and a different number is not", maskOwnFacts("Call 07700 900123 07700 900123", f) === "Call [phone] [phone]" && maskOwnFacts("07700 900123 / +44 7700 900123 / 07700 900124", f) === "[phone] / [phone] / 07700 900124");
+  const big = "1".repeat(10000) + " 07700 900123 " + "2 ".repeat(5000) + "9".repeat(10000), t0 = Date.now(), out = maskOwnFacts(big, f);
+  ok("phone: a very long run of digits is scanned in linear time (10k digits and 5k groups in well under a second) and the saved number inside it is still found", Date.now() - t0 < 1000 && out.includes("[phone]"));
+}
 { // a single name part is only masked in a clear personal context; names that are common words are safe
   const { maskOwnFacts } = await import("../src/persona.ts"), W = { name: "Will Young", email: "rhea@example.test", phone: "+44 7700 900123" }, R = { name: "Rose May" }, ctxOn = { context: true };
   const same = (t: string, f: object) => maskOwnFacts(t, f, ctxOn) === t;

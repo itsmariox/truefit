@@ -50,14 +50,14 @@ export function createAccessRuntime(d: RuntimeDeps) {
   return {
     access, planAuth, planStore, openaiProvider,
     authBase: d.openai?.authBase,
-    runnerFor(profile: Profile): AgentRunner {
+    runnerFor(profile: Profile, o: { alsoMask?: OwnFacts[] } = {}): AgentRunner {
       return async (dir, role, mode) => {
         const chosen = (settings()["claude.mode"] as Mode | null) ?? null, openai = access.provider() === "openai", who = openai ? "OpenAI" : "Claude";
         // Backstop for the rule "a job is carried on only by the service that started it" (the app refuses earlier, with words; this keeps any other path honest). Nothing is sent.
         const startedWith = otherService(dir, access.provider()); if (startedWith) return { code: EXIT.setup as number, log: `call not started: this job was started with ${startedWith}` };
         markJobService(dir, access.provider());
         if (!chosen) return notReady(`no way to connect to ${who} has been chosen`);
-        const common = { ...d.base, profile, mode: chosen, now: d.base.now ?? d.now, onUsage: (r: Parameters<typeof recordUsage>[1]) => { try { recordUsage(d.db, { ...r, provider: access.provider() }); } catch { /* the ledger must never break a job */ } } };
+        const common = { ...d.base, profile, alsoMask: o.alsoMask, mode: chosen, now: d.base.now ?? d.now, onUsage: (r: Parameters<typeof recordUsage>[1]) => { try { recordUsage(d.db, { ...r, provider: access.provider() }); } catch { /* the ledger must never break a job */ } } };
         const inner = openai
           ? createSdkRunner({ ...common, config: { ...d.base.config, models: d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS }, provider: d.base.provider ?? openaiProvider })
           : createSdkRunner({ ...common, query: d.query });

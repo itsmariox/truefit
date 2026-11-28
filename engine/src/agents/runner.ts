@@ -4,7 +4,7 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { redact } from "../checks.ts";
-import type { OwnFacts } from "../persona.ts";
+import { ownFactsOf, type OwnFacts } from "../persona.ts";
 import { profileToPersona } from "../profile.ts";
 import type { Profile, ProfilePersona } from "../profile.ts";
 import { EXIT, exitCodeFor } from "./errors.ts";
@@ -27,6 +27,7 @@ export type QueryFn = (args: { prompt: string; options: Record<string, unknown> 
 export type AgentConfig = { models: { analyst: string; writer: string; checker: string; coach: string }; openaiModels?: { analyst: string; writer: string; checker: string; coach: string }; agentTimeoutSeconds: number; researchTimeoutSeconds: number; maxAdChars: number };
 export type RunnerDeps = {
   profile: Profile; tone: Tone; config: AgentConfig; skillsDir: string;
+  alsoMask?: OwnFacts[];              // more sets of the person's details to hide (the CURRENT saved ones and any earlier snapshot's): redaction never depends on which profile a job is scored with
   query?: QueryFn;                    // the Claude SDK's `query` in the app; a fake in tests (the real one is imported only where a live call is intended). Not needed when `provider` is given
   provider?: ModelProvider;           // the AI service behind the runner (provider.ts); default: Claude through `query`
   configDir?: string;                 // a separate Claude login folder (tests and live checks); never set in the product
@@ -43,13 +44,13 @@ const OUT: Record<string, (mode?: string) => string> = { analyst: () => "analysi
 const NEEDS_AD: CoachMode[] = ["cover-note", "interview-prep", "recruiter-message", "company-brief"];
 const WITH_PROBLEMS: CoachMode[] = ["cover-note", "recruiter-message", "interview-prep"];
 
-// The person's hard facts, as the masker wants them.
-export const ownFactsOf = (p: Profile): OwnFacts => ({ name: p.identity.name, email: p.identity.email, phone: p.identity.phone, linkedin: p.identity.linkedin, github: p.identity.github, website: p.identity.website });
+export { ownFactsOf } from "../persona.ts";
+// The person's details the call must hide in addition to the bound profile's (see RunnerDeps.alsoMask).
 const need = <T>(v: T | undefined): T => { if (v === undefined) throw new Error("the runner needs a `query` or a `provider`"); return v; };
 
 export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const ctx = d.ctx ?? profileToPersona(d.profile, d.now?.());
-  const provider: ModelProvider = withOwnFactsMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { configDir: d.configDir }), tmpRoot: d.tmpRoot }), ownFactsOf(d.profile)); // every call: the person's own name and contact details never reach a model
+  const provider: ModelProvider = withOwnFactsMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { configDir: d.configDir }), tmpRoot: d.tmpRoot }), [ownFactsOf(d.profile), ...(d.alsoMask ?? [])]); // every call: the person's own name and contact details never reach a model
   // The chosen way to connect: given by the shell. Checked BEFORE the program is started (below) and again at its first message.
   const chosenMode: Mode | undefined = d.mode;
   const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
