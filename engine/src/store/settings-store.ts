@@ -4,7 +4,6 @@ import { TONES } from "../agents/prompts.ts";
 import { ACCENTS } from "../cv/html.ts";
 
 type Rule = { default: unknown; ok: (v: unknown) => boolean };
-const bool: Rule = { default: true, ok: (v) => typeof v === "boolean" };
 const oneOf = (xs: readonly string[], d: string): Rule => ({ default: d, ok: (v) => typeof v === "string" && xs.includes(v) });
 export const SETTINGS = {
   tone: oneOf(TONES, "friendly"),
