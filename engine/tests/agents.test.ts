@@ -104,6 +104,21 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
   ok("own links: github.com/alex is masked in every form (scheme, www, slash, path, punctuation, case)", [m("see github.com/alex"), m("https://github.com/alex/"), m("WWW.GitHub.com/alex."), m("(github.com/alex)"), m("github.com/alex/repo | x"), m("alex.example.dev, hi")].every((t) => /\[link\]/.test(t) && !/alex/i.test(t.replace("[link]", ""))));
   ok("own links: a different account or a longer handle is NOT touched (github.com/alexander, github.com/alex-two, github.com/alex_2, notgithub.com/alex), nor a company URL", ["github.com/alexander", "https://github.com/alex-two/x", "github.com/alex_2", "notgithub.com/alex", "https://jobs.acme.example/careers", "xalex.example.dev"].every((t) => m(`x ${t} y`) === `x ${t} y`));
 }
+{ // a single name part is only masked in a clear personal context; names that are common words are safe
+  const { maskOwnFacts } = await import("../src/persona.ts"), W = { name: "Will Young", email: "rhea@example.test", phone: "+44 7700 900123" }, R = { name: "Rose May" }, ctxOn = { context: true };
+  const same = (t: string, f: object) => maskOwnFacts(t, f, ctxOn) === t;
+  ok("names: common-word names are not touched in ordinary sentences (Will Young: 'You will lead a young team'; Rose May: 'close in May', 'Revenue rose 18%', 'May the best')", same("You will lead a young team and will report to the Young Foundation.", W) && same("The role closes in May. Revenue rose 18% and the rose garden grew. May the best candidate win.", R));
+  ok("names: the confirmed full name is masked anywhere, any case and spacing; a greeting, a name field and a sign-off mask a single part", maskOwnFacts("Contact will   YOUNG today", W, ctxOn) === "Contact [name] today" && maskOwnFacts("Hi Will, hello Young!\nDear Mr Young,", W, ctxOn).startsWith("Hi [name], hello [name]!") && maskOwnFacts("Name: Will\nCandidate: Will Young\nBest,\nWill\nThanks, Will.", W, ctxOn) === "Name: [name]\nCandidate: [name]\nBest,\n[name]\nThanks, [name]." && maskOwnFacts("Dear Rose, thanks", R, ctxOn) === "Dear [name], thanks");
+  ok("names: static skill/system text never has the single-part rules applied (only the full name would be masked)", maskOwnFacts("Hi Will, you will lead", W) === "Hi Will, you will lead");
+  const own = clone(priya); Object.assign(own.identity, { name: "Will Young" }); own.roles[0].bullets[0].text = "Led a young team and will mentor 3 juniors while revenue rose 18%";
+  const qv = mkQuery({}), dv = job(); await runner(qv, { profile: own })(dv, "analyst");
+  const PLm = await import("../src/pipeline.ts"), cx = profileToPersona(own, NOW), quote = "Led a young team and will mentor 3 juniors while revenue rose 18%";
+  const rated = PLm.checkAnalysis({ requirements: [{ text: "r", priority: "must", rating: "strong", evidence_quote: quote, note: "" }], constraint_checks: [], verdict: "apply", fit_percent: 70, focus_id: null }, cx, own.rules, "ad");
+  ok("names: a genuine verified bullet reaches the model verbatim and a true quote of it keeps its rating (strong)", qv.seen[0].prompt.includes(quote) && rated.analysis.requirements[0].rating === "strong");
+  const { maskOwnFacts: mo } = await import("../src/persona.ts"), P = { name: "Rhea Patel", email: "rhea@example.test", phone: "+44 7700 900123" };
+  ok("boundaries: the saved phone followed by a year on the next line (or after a space) is still masked, and only the number", mo("call 07700 900123\n2019 role", P) === "call [phone]\n2019 role" && mo("07700 900123 2019", P) === "[phone] 2019");
+  ok("boundaries: an unrelated email on a longer domain stays whole (never '[email].au'); the saved one, even at a sentence end, is masked", mo("write rhea@example.test.au or rhea@example.test.", P) === "write rhea@example.test.au or [email].");
+}
 { // FIRST import, blank profile (nothing saved to mask): a personal website in the CV text must not reach the importer, an employer's address must
   const { maskForImport } = await import("../src/profile-import.ts"), blank = clone(priya); delete blank.identity.github; delete blank.identity.website;
   const raw = "Jane Doe\nMarketing Lead\nPersonal website: https://portfolio.example.test/\njane.example.dev | Leeds\n\nExperience\nAcme Ltd (www.acme-corp.example) 2020-2023\nRan campaigns, see https://acme.example/case";

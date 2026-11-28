@@ -18,7 +18,7 @@ export type ProviderRun = { abort: AbortController; timedOut: () => boolean }; /
 // The ONE place every model call passes through: the person's own hard facts (name, email, phone, LinkedIn, GitHub, website) are masked in the system and user text of EVERY call (analyst, writer, checker, coach, importer, the job-ad check,
 // anything added later), whichever service answers. The prompt builders need not remember.
 export function withOwnFactsMasking(inner: ModelProvider, facts: OwnFacts): ModelProvider {
-  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => inner.run({ ...call, system: maskOwnFacts(call.system, facts), prompt: maskOwnFacts(call.prompt, facts) }, o, mode) };
+  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => inner.run({ ...call, system: maskOwnFacts(call.system, facts), prompt: maskOwnFacts(call.prompt, facts, { context: true }) /* the static skill text is never touched by the single-name-part rules */ }, o, mode) };
 }
 export interface ModelProvider {
   readonly id: string;                                       // "claude", later "openai"
