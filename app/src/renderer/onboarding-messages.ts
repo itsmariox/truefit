@@ -44,7 +44,7 @@ const ONBOARDING_RAW = {
   import: {
     title: "Import your CV.", body: "Upload your CV and our agents get to work. They read it and build your profile, then you go straight to the app. Anything missing or unclear is flagged in your profile for you to fix.",
     choose: "Choose your CV…", formats: "PDF, Word (.docx) or text file.",
-    privacy: "To do this, the text of your CV is sent to the AI service you chose, once. Your email address, phone number and LinkedIn link are removed first, on this Mac, before anything is sent.",
+    privacy: "To do this, the text of your CV is sent to the AI service you chose, once. Before your first import, Truefit hides your name and contact details it can recognise. A personal website it can't recognise may still be sent, so remove any you don't want shared.",
     tooShort: "There isn't enough text in that file to read. Try another file.", failed: "That didn't work. Try again in a moment.",
     stages: ["Reading your CV…", "Finding your jobs and skills…", "Checking each line against your own words…", "Flagging anything that needs your look…"],
   },
