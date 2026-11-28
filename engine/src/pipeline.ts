@@ -241,7 +241,14 @@ export function createPipeline(d: PipelineDeps) {
     let profile = holdPlaceholders(raw); // facts that still hold a redaction placeholder are not usable (in memory only: the file is not rewritten)
     if (hashOf(profile) !== hashOf(raw)) { // the usable facts changed: steps that were made with them are redone, ONCE (a marker remembers it)
       const marker = path.join(job.dir, ".snapshot-held"), h = hashOf(profile);
-      if ((await readFile(marker, "utf8").catch(() => "")) !== h) { await rm(progressFile(job.dir), { force: true }); await writeFile(marker, h, "utf8"); }
+      if ((await readFile(marker, "utf8").catch(() => "")) !== h) {
+        await rm(progressFile(job.dir), { force: true });
+        // Generated inputs can carry quotes of the held fact (the analysis, the Writer's and Checker's files, the team and coach files): they are removed so the steps make them again.
+        // Finished CVs (cv.pdf, cv-v*.pdf, cv-text.txt), the ad, the status and the snapshot stay.
+        const STALE = /^(analysis\.json|fit-analysis\.md|selection(-raw)?\.json|writer-[\w-]+\.json|checker(-text)?\.json|check-text\.txt|team\.json|coach-[\w-]+\.json|extra-problems\.json)$/;
+        for (const f of await readdir(job.dir).catch(() => [] as string[])) if (STALE.test(f)) await rm(path.join(job.dir, f), { force: true });
+        await writeFile(marker, h, "utf8");
+      }
     }
     if (d.config.resumeProfile === "current" && hashOf(raw) !== hashOf(d.profile)) {
       profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });

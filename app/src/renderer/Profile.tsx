@@ -35,12 +35,19 @@ export const forServer = (p: P): P => ({
 });
 const sigOf = (o: P) => { const { extras, ...rest } = o; return JSON.stringify([rest, extras ?? { languages: [], certifications: [], projects: [] }]); }; // no extras and empty extras are the same thing
 const sig = (p: P) => sigOf(forServer(p));
-// The statuses the server STORED, laid over the page's own copy (text and everything else stay as the person typed them).
-export const withStoredStatuses = (cur: P, st: P): P => {
-  const rid = new Map(st.roles.map((r) => [r.id, r] as const)), sk = new Map(st.skills.map((x) => [x.name, x] as const)), ed = new Map(st.education.map((x) => [x.id, x] as const));
+// The statuses the server STORED, laid over the page's own copy. Only a fact whose words still equal what was SUBMITTED is touched: a fact the person has edited since the save started keeps its newer words
+// AND its own status (the next autosave sends them), so a late reply never turns a newer edit into a stale status.
+export const withStoredStatuses = (cur: P, st: P, sent: P): P => {
+  const rid = new Map(st.roles.map((r) => [r.id, r] as const)), sr = new Map(sent.roles.map((r) => [r.id, r] as const)), sk = new Map(st.skills.map((x) => [x.name, x] as const)), ssk = new Set(sent.skills.map((x) => x.name)), ed = new Map(st.education.map((x) => [x.id, x] as const)), sed = new Map(sent.education.map((x) => [x.id, x] as const));
   return { ...cur,
-    roles: cur.roles.map((r) => { const o = rid.get(r.id); if (!o) return r; const bid = new Map(o.bullets.map((b) => [b.id, b] as const)); return { ...r, status: o.status, bullets: r.bullets.map((b) => { const x = bid.get(b.id); return x ? { ...b, status: x.status } : b; }), ...(r.story && o.story ? { story: { ...r.story, status: o.story.status } } : {}) }; }),
-    skills: cur.skills.map((x) => { const o = sk.get(x.name); return o ? { ...x, status: o.status } : x; }), education: cur.education.map((x) => { const o = ed.get(x.id); return o ? { ...x, status: o.status } : x; }) };
+    roles: cur.roles.map((r) => {
+      const o = rid.get(r.id), q = sr.get(r.id); if (!o || !q) return r;
+      const same = r.title === q.title && r.company === q.company && r.location === q.location, bid = new Map(o.bullets.map((b) => [b.id, b] as const)), qb = new Map(q.bullets.map((b) => [b.id, b] as const));
+      return { ...r, ...(same ? { status: o.status } : {}), bullets: r.bullets.map((b) => { const x = bid.get(b.id), y = qb.get(b.id); return x && y && y.text === b.text ? { ...b, status: x.status } : b; }),
+        ...(r.story && o.story && q.story && q.story.text === r.story.text ? { story: { ...r.story, status: o.story.status } } : {}) };
+    }),
+    skills: cur.skills.map((x) => { const o = sk.get(x.name); return o && ssk.has(x.name) ? { ...x, status: o.status } : x; }),
+    education: cur.education.map((x) => { const o = ed.get(x.id), q = sed.get(x.id); return o && q && q.text === x.text ? { ...x, status: o.status } : x; }) };
 };
 
 
@@ -60,7 +67,7 @@ export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; o
     const r = await bridge.invoke("profile:save", { profile: out as unknown as Record<string, unknown>, baseUpdatedAt: baseRef.current ?? undefined });
     const again = pRef.current !== snap; // typed during the save: that newer draft is saved by its own timer
     if (!r.ok) { dirtyRef.current = true; setProblem(r.error.message); setStatus("idle"); return false; }
-    if (r.data.ok) { const st = r.data.profile as unknown as P | undefined; sentRef.current = st ? sigOf(forServer(withStoredStatuses(snap, st))) : sent; if (st) setP((c) => (c ? withStoredStatuses(c, st) : c)); // show what was STORED: a fact the engine held back for review shows as waiting, not verified
+    if (r.data.ok) { const st = r.data.profile as unknown as P | undefined; sentRef.current = st ? sigOf(forServer(withStoredStatuses(snap, st, out))) : sent; if (st) setP((c) => (c ? withStoredStatuses(c, st, out) : c)); // show what was STORED: a fact the engine held back for review shows as waiting, not verified
       baseRef.current = r.data.updatedAt; setBase(r.data.updatedAt); setWarnings(r.data.warnings); setGate(r.data.gate); onGate?.(r.data.gate); setStatus(again ? "saving" : "saved"); return true; }
     dirtyRef.current = true; setErrors(r.data.errors); setStatus("idle"); return false;
   };

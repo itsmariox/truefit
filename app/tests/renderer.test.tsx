@@ -277,6 +277,22 @@ describe("My profile", () => {
     await waitFor(() => expect(saved).not.toBeNull(), { timeout: 4000 });
     expect(saved.roles[0].bullets.at(-1)).toMatchObject({ text: "Cut the weekly report time by half.", status: "verified" });
   });
+  it("a late save reply never turns a NEWER local edit into a stale status: facts whose words changed after the save started keep their own status", async () => {
+    const bridge = createMockBridge("jobs"); const sent: any[] = []; let release: (v: any) => void = () => undefined;
+    const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch !== "profile:save") return (bridge.invoke as any)(ch, req); sent.push(JSON.parse(JSON.stringify(req.profile)));
+      if (sent.length === 1) return new Promise((res) => { release = res; }); return (bridge.invoke as any)(ch, req); }) as never };
+    render(<App bridge={spy} />);
+    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
+    fireEvent.click(screen.getByRole("button", { name: PROFILE.roles.addBullet }));
+    fireEvent.change(screen.getAllByPlaceholderText(PROFILE.roles.bulletHint).at(-1)!, { target: { value: "See my portfolio at [link]" } });
+    await waitFor(() => expect(sent.length).toBe(1), { timeout: 4000 });
+    const id = sent[0].roles[0].bullets.at(-1).id;
+    fireEvent.change(screen.getAllByPlaceholderText(PROFILE.roles.bulletHint).at(-1)!, { target: { value: "Built a customer portfolio" } }); // a newer edit while the first save is still pending
+    const stored = JSON.parse(JSON.stringify(sent[0])); stored.roles[0].bullets.find((b: any) => b.id === id).status = "draft"; // the engine held the old words back
+    release({ ok: true, data: { ok: true, warnings: [], gate: { ok: true, missing: [] }, updatedAt: "2026-11-17T09:00:01.000Z", profile: stored } });
+    await waitFor(() => expect(sent.length).toBe(2), { timeout: 6000 });
+    expect(sent[1].roles[0].bullets.find((b: any) => b.id === id)).toMatchObject({ text: "Built a customer portfolio", status: "verified" });
+  }, 20000);
   it("What I want: places are chips that keep commas while you type, levels are toggle chips, and the three removed fields are gone", async () => {
     const bridge = createMockBridge("jobs"); let saved: any = null;
     const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; return (bridge.invoke as any)(ch, req); }) as never };
