@@ -28,10 +28,33 @@ const PERSONAL = /\b(?:my|personal)\s+(?:own\s+)?(?:web\s?site|portfolio|site|bl
 // A role, date or company line in a headingless CV ("2020-2025 Engineer at employer.com") is not contact detail.
 const ROLE_LINE = /\b(?:19|20)\d{2}\s*(?:[-\u2013\u2014]|to)\s*(?:(?:19|20)\d{2}|present|now|current)\b|\bat\s+\S/i;
 const SECTION = /^\s*(?:work\s+)?(?:experience|employment|professional\s+experience|career|profile|summary|about|skills|education|projects|languages|certifications?)\s*:?\s*$/i;
+// ---------- the name, from the raw text, by code (also what the person is shown to confirm) ----------
+const HEADINGS = /^(curriculum vitae|resume|résumé|cv|profile|contact|personal details|personal statement|summary|about me)$/i;
+const PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", "le", "di", "bin", "al", "el"]);
+export function proposeName(raw: string): string | null {
+  for (const line of raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 8)) {
+    if (line.length > 50 || /[\d@:/|]/.test(line) || HEADINGS.test(line)) continue;
+    const words = line.split(/\s+/); if (words.length < 2 || words.length > 4) continue;
+    if (words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) || PARTICLES.has(w.toLowerCase()))) return words.join(" ");
+  }
+  return null;
+}
+
+
+// The person's own name and personal site must not reach the model on a FIRST import either, when nothing is saved yet to mask. The name is the likely name line at the top (the one proposed to the person);
+// a personal site is an address whose host carries a part of that name or the host of the person's own email (a bare address like jane-doe.dev lower in the CV). Employer addresses stay.
+const personalHosts = (raw: string, name: string | null): string[] => {
+  const hosts = new Set<string>(); const parts = (name ?? "").toLowerCase().split(/\s+/).map((w) => w.replace(/[^a-z]/g, "")).filter((w) => w.length >= 3 && !PARTICLES.has(w));
+  for (const m of raw.matchAll(ADDRESS)) { const host = m[0].replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase(); const label = host.split(".")[0], tokens = label.split(/[-_]/); if (parts.some((p) => tokens.includes(p) || label === parts.join("") || tokens.join("") === parts.join(""))) hosts.add(host); /* the leading label of the address carries the name: jane-doe.dev, janedoe.com, doe.studio */ }
+  const mail = raw.match(/[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/); const dom = mail?.[1].toLowerCase(); if (dom && !/^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|me|aol|proton|protonmail|gmx|msn|btinternet|mail)\./.test(dom + ".")) hosts.add(dom);
+  return [...hosts];
+};
 export function maskForImport(raw: string, o: { header?: boolean } = {}): string { // header: false for one fact on its own (it is not the top of a CV)
   let seen = 0, header = o.header ?? true;
-  return String(raw).replace(/\r/g, "").split("\n").map((l) => {
-    let t = maskExtra(cleanText(l)); if (labelsAnAddress(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
+  const text = String(raw).replace(/\r/g, ""), first = o.header !== false, name = first ? proposeName(text) : null, hosts = first ? personalHosts(text, name) : [];
+  const nameRe = name ? new RegExp(`(?<![\\p{L}\\p{N}])${name.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")}(?![\\p{L}\\p{N}])`, "giu") : null;
+  return text.split("\n").map((l) => {
+    let t = maskExtra(cleanText(l)); if (nameRe) t = t.replace(nameRe, "[name]"); if (hosts.length) t = t.replace(ADDRESS, (m) => (hosts.includes(m.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase()) ? "[link]" : m)); if (labelsAnAddress(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
     if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
     if (header && t.trim() && ++seen <= HEADER_LINES && !ROLE_LINE.test(t)) t = t.replace(ADDRESS, "[link]");
     return t;

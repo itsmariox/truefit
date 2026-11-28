@@ -28,18 +28,42 @@ export const maskContacts = (s: string) => s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0
 
 // The person's OWN links (GitHub, website) are printed on the CV by code and never go to a model: wherever they appear (with or without https://, www. or a trailing slash, any case), they become [link].
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-export function maskOwnLinks(text: string, links: (string | undefined)[]): string {
+export function maskOwnLinks(text: string, links: (string | undefined)[], mark = "[link]"): string {
   let out = text;
   for (const l of links) {
     const core = (l ?? "").trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/\s]+$/, "");
     if (core.length < 4) continue;
-    out = out.replace(new RegExp(`(?<![\\w.@/-])(?:https?://)?(?:www\\.)?${esc(core)}(?![\\w-])(?!\\.[A-Za-z0-9])(?:/[^\\s|)]*)?`, "gi"), (m) => "[link]" + (m.match(/[.,;:!?]+$/)?.[0] ?? "")); // sentence punctuation after the link stays
+    out = out.replace(new RegExp(`(?<![\\w.@/-])(?:https?://)?(?:www\\.)?${esc(core)}(?![\\w-])(?!\\.[A-Za-z0-9])(?:/[^\\s|)]*)?`, "gi"), (m) => mark + (m.match(/[.,;:!?]+$/)?.[0] ?? "")); // sentence punctuation after the link stays
   }
   return out;
 }
 
 // What a redaction leaves in the text. A fact that still holds one of these was cut by the redaction: it is NEVER trusted, whatever path tries to trust it (enforced in profile-v2.ts on every save and load).
-export const PLACEHOLDER = /\[(?:link|email|phone|linkedin)\]/i;
+export const PLACEHOLDER = /\[(?:link|email|phone|linkedin|name)\]/i;
+
+// ALL of the person's own hard facts, masked in any text that goes to a model (see withOwnFactsMasking in agents/provider.ts). Each kind keeps whole-word / whole-URL boundaries: another person's similar
+// name, handle or number is left alone.
+export type OwnFacts = { name?: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string };
+const NAME_PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", "le", "di", "bin", "al", "el"]);
+const digitsOf = (s: string) => s.replace(/\(0\)/g, "").replace(/\D/g, "").replace(/^00/, "");
+const natl = (d: string) => d.replace(/^0+/, "");
+export function maskOwnFacts(text: string, f: OwnFacts): string {
+  let out = text;
+  out = maskOwnLinks(out, [f.github, f.website]);
+  out = maskOwnLinks(out, [f.linkedin], "[linkedin]");
+  const mail = (f.email ?? "").trim();
+  if (mail.includes("@")) out = out.replace(new RegExp(`(?<![\\w.%+-])${esc(mail)}(?![\\w-])`, "gi"), "[email]");
+  const own = digitsOf(f.phone ?? "");
+  if (own.length >= 7) out = out.replace(/(?<![\d])\+?\(?\d[\d\s().\-]{5,}\d(?![\d])/g, (m) => { const d = digitsOf(m); return d.length >= 7 && (d === own || natl(d).endsWith(natl(own)) || natl(own).endsWith(natl(d))) ? "[phone]" : m; }); // any common formatting, with or without the country code
+  const name = (f.name ?? "").replace(/\s+/g, " ").trim();
+  if (name.length >= 2) {
+    // whole word only, and never a piece of a longer token: not inside an email, a web address, a handle or a hyphenated word (another person's jordan.testwright@other.org, github.com/jordan-two stay as they are)
+    const edge = (core: string) => new RegExp(`(?<![\\p{L}\\p{N}@_/\\-]|[\\p{L}\\p{N}]\\.)${core}(?![\\p{L}\\p{N}@_/]|-[\\p{L}\\p{N}]|\\.[\\p{L}\\p{N}])`, "giu");
+    out = out.replace(edge(name.split(" ").map(esc).join("\\s+")), "[name]");
+    for (const part of new Set(name.split(" ").filter((w) => [...w.replace(/[^\p{L}]/gu, "")].length >= 2 && !NAME_PARTICLES.has(w.toLowerCase())))) out = out.replace(edge(esc(part)), "[name]");
+  }
+  return out;
+}
 
 export const unescapeMd = (s: string) => s.replace(/\\([$*_#&%])/g, "$1");
 export const BULLET_LINE = /^- \[([A-Za-z0-9_]+)\] \[([^\]]+)\] (.+) \[(confirmed|cv|unverified|retired)\](?: \(.*\))?$/;

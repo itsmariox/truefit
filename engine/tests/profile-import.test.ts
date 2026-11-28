@@ -48,6 +48,10 @@ ok("10. the merged profile passes the engine's own profile validator", valid.len
 { const { maskForImport } = await import("../src/profile-import.ts"), m = (t: string) => maskForImport(["Experience", t].join("\n"));
   ok("import redaction: a label that introduces ONLY an address (any generic label, closing punctuation allowed) is contact; one that introduces a sentence is not", m("Website: https://portfolio.example.test/") === "Experience\nWebsite: [link]" && m("Site: portfolio.example.test.") === "Experience\nSite: [link]." && m("Website: launched employer.example.com to support a campaign") === "Experience\nWebsite: launched employer.example.com to support a campaign");
 }
+{ const { maskForImport, proposeName } = await import("../src/profile-import.ts"), cv = ["Jane Doe", "Marketing Lead", "jane@jane-doe.dev | Leeds", "", "Experience", "Marketing Lead at Acme (www.acme-corp.example) 2019-2023", "- Grew sign-ups by 40% on https://acme.example/case", "See jane-doe.dev for samples. Referee: Jane Doe, Acme"].join("\n"), m = maskForImport(cv);
+  ok("first import: the name header and a personal site lower in the CV are redacted; the employer's address and the role line are kept", m.startsWith("[name]\n") && !/Jane Doe|jane-doe\.dev/.test(m) && m.includes("www.acme-corp.example") && m.includes("https://acme.example/case") && m.includes("Marketing Lead at Acme"));
+  ok("first import: the name is still proposed to the person locally (by the same heuristic), and one fact on its own is not treated as a header", proposeName(cv) === "Jane Doe" && maskForImport("Project Management", { header: false }) === "Project Management");
+}
 void readFileSync;
 
 { // the independent review (2026-11-18): more contact shapes are masked before a CV goes to Claude

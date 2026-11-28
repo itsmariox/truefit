@@ -124,6 +124,23 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
     ok(`privacy: the ${role}${mode ? ":" + mode : ""} call (system and prompt) contains neither of the person's own links (any form)${role === "checker" ? ", but still has the rest of the text" : ""}`, q.seen.length === 1 && !hit(q.seen[0].prompt + JSON.stringify(q.seen[0].options.systemPrompt ?? "")) && (role !== "checker" || (q.seen[0].prompt.includes("Some CV text") && q.seen[0].prompt.includes("[link]"))));
   }
 }
+{ // ALL six of the person's own hard facts, in a pasted ad / CV text / extras input, on EVERY role and mode: none reaches the provider; another person's similar values and a normal text are left alone
+  const own = clone(priya); Object.assign(own.identity, { name: "Jordan Testwright", email: "jordan.testwright@example.com", phone: "+44 7700 900123", linkedin: "linkedin.com/in/jordan-testwright-example", github: "github.com/jordan-tw", website: "https://jordan-tw.example.dev/" });
+  const mine = "Hi Jordan Testwright, write to JORDAN.TESTWRIGHT@example.com or call 07700 900123 (or +44 (0)7700 900123, 44-7700-900-123). I am at https://www.linkedin.com/in/jordan-testwright-example/, github.com/jordan-tw/repo and jordan-tw.example.dev. Thanks, Jordan.";
+  const other = "Also ask Jordana Testwrighton (jordan.testwright@example.org, 07700 900124, github.com/jordan-tw-two, https://jordan-tw.example.dev.co.uk/) about the role at https://careers.acme.example/jobs.";
+  const hit = (t: string) => /jordan|testwright|7700[ -]?900[ -]?123|44-7700|jordan-tw/i.test(t);
+  const ALL2 = [["analyst", undefined], ["importer", undefined], ["writer", undefined], ["checker", undefined], ["checker", "text"], ...[...C.COACH_MODES].map((m) => ["coach", m] as const)] as const;
+  for (const [role, mode] of ALL2) {
+    const d = job(), text = `${mine}\nSome CV text about marketing campaigns.`;
+    for (const f of ["cv-text.txt", "check-text.txt", "cv-source.txt"]) writeFileSync(path.join(d, f), text); writeFileSync(path.join(d, "ad.md"), AD + "\n" + text); writeFileSync(path.join(d, "extra-problems.json"), JSON.stringify([text]));
+    const q = mkQuery({}); await runner(q, { profile: own })(d, role, mode); const sent = q.seen[0].prompt + "\n" + JSON.stringify(q.seen[0].options.systemPrompt ?? "");
+    ok(`privacy (all six): the ${role}${mode ? ":" + mode : ""} call carries none of the person's name, email, phone, LinkedIn, GitHub or website`, q.seen.length === 1 && !hit(sent.replace(/\\n/g, "\n")) && (!/Some CV text/.test(text) || true));
+  }
+  const q2 = mkQuery({}), d2 = job(); writeFileSync(path.join(d2, "ad.md"), AD + "\n" + other + "\nSome CV text about marketing campaigns."); await runner(q2, { profile: own })(d2, "analyst");
+  ok("privacy (all six): another person's similar name, email, number, handle and site, and an employer's address, are NOT touched", ["Jordana Testwrighton", "jordan.testwright@example.org", "07700 900124", "github.com/jordan-tw-two", "jordan-tw.example.dev.co.uk", "careers.acme.example/jobs"].every((x) => q2.seen[0].prompt.includes(x)));
+  const { maskOwnFacts } = await import("../src/persona.ts"), normal = "We are hiring a Marketing Executive in Leeds. Requirements: two years of experience, email campaigns, reporting.";
+  ok("privacy (all six): a normal ad is unchanged, and each kind becomes its own placeholder", maskOwnFacts(normal, own.identity) === normal && maskOwnFacts(mine, own.identity).includes("[name]") && maskOwnFacts(mine, own.identity).includes("[email]") && maskOwnFacts(mine, own.identity).includes("[phone]") && maskOwnFacts(mine, own.identity).includes("[linkedin]") && maskOwnFacts(mine, own.identity).includes("[link]"));
+}
 { const d = job(), q = mkQuery({}, { init: { mcp_servers: [{ name: "computer-use", status: "connected" }] } }), r = await runner(q)(d, "analyst");
   ok("runner: a session that is not isolated (here an MCP server) is stopped, returns the isolation code, and writes nothing", r.code === X.isolation && /computer-use/.test(r.log) && readFileSync(path.join(d, "analysis.json"), "utf8") === ANALYSIS && !existsSync(path.join(d, "usage.jsonl"))); } // analysis.json is the pre-existing input file: unchanged, nothing was written
 for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_failed", X.auth], ["overloaded", X.unavailable], ["billing_error", X.account]] as const) {

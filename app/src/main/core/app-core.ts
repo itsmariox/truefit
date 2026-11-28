@@ -22,7 +22,7 @@ import { checkLoginStatus, type StatusRunner } from "../../../../engine/src/acce
 import { type Timers, type WatchEvent, type WatchHandle } from "../../../../engine/src/access/watch.ts";
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { minimalEnv } from "../../../../engine/src/agents/options.ts";
-import type { QueryFn, RunnerDeps } from "../../../../engine/src/agents/runner.ts";
+import { ownFactsOf, type QueryFn, type RunnerDeps } from "../../../../engine/src/agents/runner.ts";
 import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, HeldSnapshotError, snapshotBlock, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
 import { emptyProfile, meetsStartGate, type Profile } from "../../../../engine/src/profile.ts";
 import type { PdfRenderer } from "../../../../engine/src/cv/render.ts";
@@ -285,7 +285,7 @@ async function createCore(d: CoreDeps, db: Db) {
         // Is it a job ad at all? A free local check first, then one small call on the cheapest model. "Try anyway" (force) skips both. Only a confident "no" ever stops anything.
         if (!opts.force) {
           if (source === "text" && !localAdCheck(text).ok) return { ok: false, reason: "too_short" };
-          if ((await runtime.checkAd(text, [profile?.identity.github, profile?.identity.website])).verdict === "not_job") return { ok: false, reason: "not_a_job" };
+          if ((await runtime.checkAd(text, profile ? ownFactsOf(profile) : {})).verdict === "not_job") return { ok: false, reason: "not_a_job" };
         }
         return { ok: true, job: await pipeline!.createJob(text, source, url) };
       },

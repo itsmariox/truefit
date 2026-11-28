@@ -17,7 +17,8 @@ import { recordUsage } from "./ledger.ts";
 import { checkLoginStatus, type StatusRunner } from "./status.ts";
 import { minimalEnv } from "../agents/options.ts";
 import type { Mode } from "./state.ts";
-import { withLinkMasking } from "../agents/provider.ts";
+import { withOwnFactsMasking } from "../agents/provider.ts";
+import type { OwnFacts } from "../persona.ts";
 import { checkJobAd, CLAUDE_GATE_MODEL, OPENAI_GATE_MODEL, type AdGateResult } from "./adgate.ts";
 import { createClaudeProvider } from "../agents/claude-provider.ts";
 import { createRecoveryWatcher, type Timers, type WatchEvent, type WatchHandle, type WatchKind } from "./watch.ts";
@@ -67,12 +68,12 @@ export function createAccessRuntime(d: RuntimeDeps) {
     },
     // The gate in front of "New job" (access/adgate.ts): the same credentials and way to connect as a real call, one small call on the service's cheapest model, the main model as the
     // fallback. Anything that stops it from answering lets the job through ("unsure"): the gate never stands between the user and a real job.
-    async checkAd(text: string, ownLinks: (string | undefined)[] = []): Promise<AdGateResult> {
+    async checkAd(text: string, own: OwnFacts = {}): Promise<AdGateResult> {
       const chosen = (settings()["claude.mode"] as Mode | null) ?? null, openai = access.provider() === "openai";
       if (!chosen) return { verdict: "unsure", why: "no way to connect has been chosen" };
       const provider = d.base.provider ?? (openai ? openaiProvider : createClaudeProvider({ query: d.query, env: minimalEnv(d.base.env ?? process.env, { configDir: d.base.configDir }), tmpRoot: d.base.tmpRoot }));
       const main = openai ? (d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS).analyst : d.base.config.models.analyst, cheap = openai ? OPENAI_GATE_MODEL : CLAUDE_GATE_MODEL;
-      return checkJobAd(text, { provider: withLinkMasking(provider, ownLinks), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
+      return checkJobAd(text, { provider: withOwnFactsMasking(provider, own), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
     },
     // The words for a paused job, with what is known now (the reset time of a limit).
     describePause(kind: PauseKind, o: { pausable?: boolean; details?: string } = {}): Message {

@@ -153,9 +153,15 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
 }
 { // the job-ad check is a model call too: the person's own links never reach it
   const r = await rig({ mode: "subscription" }), ad = "We are hiring a marketing lead. Apply via github.com/example-person or https://portfolio.example.test/jobs. " + "More text. ".repeat(30);
-  await r.rt.checkAd(ad, ["github.com/example-person", "https://portfolio.example.test/"]);
+  await r.rt.checkAd(ad, { github: "github.com/example-person", website: "https://portfolio.example.test/" });
   const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("privacy: the job-ad check sends the ad but not the person's saved GitHub or website link", r.calls.length >= 1 && sent.includes("We are hiring a marketing lead") && !/example-person|portfolio\.example\.test/.test(sent) && sent.includes("[link]")); r.cleanup();
+}
+{ // the job-ad check carries none of the person's six hard facts
+  const r = await rig({ mode: "subscription" }), mine = "Hi Jordan Testwright, write to jordan.testwright@example.com or call 07700 900123. I am at linkedin.com/in/jordan-testwright-example, github.com/jordan-tw and jordan-tw.example.dev.", ad = "We are hiring a marketing lead. Apply via careers.acme.example. " + mine + " " + "More text. ".repeat(30);
+  await r.rt.checkAd(ad, { name: "Jordan Testwright", email: "jordan.testwright@example.com", phone: "+44 7700 900123", linkedin: "linkedin.com/in/jordan-testwright-example", github: "github.com/jordan-tw", website: "https://jordan-tw.example.dev/" });
+  const sent = r.calls.map((c) => c.prompt).join("\n");
+  ok("privacy (all six): the job-ad check sends the ad (and an employer's address) but none of the person's name, email, phone, LinkedIn, GitHub or website", r.calls.length >= 1 && sent.includes("We are hiring a marketing lead") && sent.includes("careers.acme.example") && !/Jordan|Testwright|testwright@|7700 900123|jordan-tw/i.test(sent)); r.cleanup();
 }
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

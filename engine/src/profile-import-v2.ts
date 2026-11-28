@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { PHONE } from "./persona.ts";
 import { cleanText } from "./profile.ts";
-import { IMPORT_LIMITS, PLACEHOLDER, maskForImport } from "./profile-import.ts";
+import { IMPORT_LIMITS, PLACEHOLDER, maskForImport, proposeName } from "./profile-import.ts";
 import type { Bullet2, Meta, Profile2, Role2, Skill2, Education2, Source } from "./profile-v2.ts";
 import type { YearMonth } from "./profile.ts";
 
@@ -31,16 +31,7 @@ export function extractContacts(raw: string): { email?: string; phone?: string; 
   out.links = [...new Set([...raw.matchAll(PROFILE_LINKS)].map((m) => (/^https?:/i.test(m[0]) ? m[0] : `https://${m[0]}`)))].slice(0, 5);
   return out;
 }
-const HEADINGS = /^(curriculum vitae|resume|résumé|cv|profile|contact|personal details|personal statement|summary|about me)$/i;
-const PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", "le", "di", "bin", "al", "el"]);
-export function proposeName(raw: string): string | null {
-  for (const line of raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 8)) {
-    if (line.length > 50 || /[\d@:/|]/.test(line) || HEADINGS.test(line)) continue;
-    const words = line.split(/\s+/); if (words.length < 2 || words.length > 4) continue;
-    if (words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) || PARTICLES.has(w.toLowerCase()))) return words.join(" ");
-  }
-  return null;
-}
+export { proposeName } from "./profile-import.ts";
 
 // ---------- the merge ----------
 const metaCv = (sourceId: string, trust: "trusted" | "review", now: string): Meta => ({ origin: "cv", trust, addedAt: now, sourceId });

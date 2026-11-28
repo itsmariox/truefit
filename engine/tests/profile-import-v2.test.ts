@@ -156,4 +156,10 @@ void (null as unknown as Profile2);
   ok("damaged: a stored row without `lenses` is reported with the normal 'lenses is missing' response (no exception)", ld.status === "damaged" && /lenses is missing/.test((ld as { reason: string }).reason));
   const sv = PS.saveProfileV2(db, broken, new Date(T1)); ok("damaged: saving such a document is refused with the same reason, not a crash", !sv.ok && /lenses is missing/.test((sv as { errors: string[] }).errors.join()));
 }
+{ // [name] is a redaction placeholder too: a fact holding it is never trusted, and the proposed name still reaches the person locally
+  const { reviewCards } = await import("../src/profile-review.ts");
+  const raw = ["Jane Doe", "", "Experience", "Marketing Executive, Acme Retail, Leeds, 2019 - present", "- Ran the launch with Jane Doe for 3,600 subscribers"].join("\n");
+  const r = mergeImportV2(emptyProfile2(T0), { roles: [{ title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start_year: 2019, start_month: 1, end_year: null, end_month: null, current: true, bullets: [{ text: "Ran the launch with [name] for 3,600 subscribers", tags: [] }] }], skills: [], education: [] }, raw, { label: "CV", now: T0 });
+  ok("name placeholder: the proposed name is still returned locally; a bullet holding [name] is review (never trusted) with the edit/dismiss card", r.proposedName === "Jane Doe" && r.profile.facts.roles[0].bullets[0].meta.trust === "review" && reviewCards(r.profile, new Date(T0)).some((c) => c.key.startsWith("hidden-link:") && c.options.join() === "edit,dismiss"));
+}
 console.log(failures === 0 ? "\nall profile-import-v2 tests passed" : `\n${failures} profile-import-v2 test(s) FAILED`); process.exit(failures === 0 ? 0 : 1);
