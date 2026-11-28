@@ -851,6 +851,22 @@ describe("ChatGPT on the Connect screen", () => {
     fireEvent.click(within(notice).getByRole("button", { name: "Got it" })); await waitFor(() => expect(screen.queryByTestId("plan-notice")).toBeNull());
     unmount(); render(<App bridge={bridge} />); await screen.findByTestId("main"); await new Promise((r) => setTimeout(r, 300)); expect(screen.queryByTestId("plan-notice")).toBeNull(); // not again after a restart
   }, 20000);
+  it("a ChatGPT usage-limited (paused) job offers Manage usage FIRST, which opens the usage page, and Resume second; Claude's own pause wording is unchanged", async () => {
+    const bridge = createMockBridge("oailimited"); const opened: string[] = []; const inner = bridge.invoke.bind(bridge);
+    (bridge as { invoke: unknown }).invoke = async (c: string, r?: { url?: string }) => { if (c === "app:openLink" && r?.url) opened.push(r.url); return (inner as never as (c: string, r?: unknown) => Promise<unknown>)(c, r); };
+    render(<App bridge={bridge} />);
+    fireEvent.click(await within(await screen.findByRole("complementary", { name: "Jobs" })).findByRole("button", { name: /Bramble/ }));
+    const card = (await screen.findByText("Usage limit reached")).closest("section")!;
+    const names = within(card).getAllByRole("button").map((b) => b.textContent); expect(names.slice(0, 2)).toEqual(["Manage usage", "Resume"]);
+    fireEvent.click(within(card).getByRole("button", { name: "Manage usage" })); await waitFor(() => expect(opened).toEqual(["https://chatgpt.com/settings/usage"]));
+  });
+  it("with the ChatGPT plan in use, 'Manage usage' sits right beside the status line and opens the usage page", async () => {
+    const bridge = createMockBridge("openai"); const opened: string[] = []; const inner = bridge.invoke.bind(bridge);
+    (bridge as { invoke: unknown }).invoke = async (c: string, r?: { url?: string }) => { if (c === "app:openLink" && r?.url) opened.push(r.url); return (inner as never as (c: string, r?: unknown) => Promise<unknown>)(c, r); };
+    render(<App bridge={bridge} />); fireEvent.click(await screen.findByRole("button", { name: "Continue with ChatGPT" }));
+    await waitFor(() => expect(screen.getByTestId("status-line").textContent).toContain("Using ChatGPT plan"), { timeout: 9000 });
+    fireEvent.click(screen.getByTestId("status-manage-usage")); await waitFor(() => expect(opened).toEqual(["https://chatgpt.com/settings/usage"]));
+  }, 20000);
   it("switching service from a connected app asks first: staying changes nothing, switching re-words the screen", async () => {
     render(<App bridge={createMockBridge("connected")} />);
     await screen.findByTestId("new-job-form"); fireEvent.click(document.querySelector('nav button[aria-label="Settings"]')!);

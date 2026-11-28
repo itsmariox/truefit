@@ -82,6 +82,7 @@ export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvA
           <button type="button" className={`status ${view?.connected ? "status-ok" : "status-warn"}`} onClick={() => { setSettingsSection("ai"); setPage("settings"); }} data-testid="status-line">
             <Icon name={view?.connected ? "check" : "warn"} /><span>{status}</span>
           </button>
+          {planInUse && <button type="button" className="linkbtn" onClick={() => void bridge.invoke("app:openLink", { url: "https://chatgpt.com/settings/usage" })} data-testid="status-manage-usage">Manage usage</button>}
         </header>
         <PlanNotice bridge={bridge} view={view} onView={onView} />
         <main className="main" data-testid="main" data-page={page}>

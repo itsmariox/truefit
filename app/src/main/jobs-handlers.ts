@@ -8,6 +8,7 @@ import type { AppCore } from "./core/app-core.ts";
 import type { CreateJobOutcome, UiBuild, UiExtra, UiJobDetail, UiJobRow, UiRule, UiVerdict } from "../shared/contract.ts";
 import type { JobState } from "../../../engine/src/pipeline.ts";
 import { toUi } from "./handlers.ts";
+import { OPENAI_ACTION_LABELS } from "../../../engine/src/access/messages-openai.ts";
 
 const VERDICTS = new Set(["apply", "long_shot", "skip"]);
 const str = (x: unknown, max = 600) => (typeof x === "string" ? x.slice(0, max) : "");
@@ -38,7 +39,7 @@ export function createJobsHandlers(d: { host: Host; now?: () => Date; fetchAd: (
     "jobs:get": async ({ id }): Promise<UiJobDetail | null> => {
       const c = core(); wire(c); const x = await c.jobs.detail(id); if (!x) return null;
       const q = c.queue.snapshot().entries.find((e) => e.id === id);
-      const pause = x.job.status === "paused" ? toUi(c.access.describePause(c.jobs.pauseKind(x.job))) : null;
+      const pause = x.job.status === "paused" ? toUi(c.access.describePause(c.jobs.pauseKind(x.job)), c.access.provider() === "openai" ? OPENAI_ACTION_LABELS : undefined) : null;
       const st = x.job.status; const build: UiBuild = { state: st === "building" ? "building" : st === "needs_input" && x.job.needs === "fact" ? "needs_fact" : st === "needs_input" && x.job.needs === "layout" ? "needs_layout" : st === "built" ? "built" : st === "failed" && x.pdf === false && x.job.resumeAt === undefined && /CV|checks|rules|selection/i.test(x.job.note ?? "") ? "failed" : "none",
         question: x.question ? str(x.question, 1500) : null, layoutWhy: st === "needs_input" && x.job.needs === "layout" ? str(x.job.note, 300) : null, pdf: x.pdf, versions: x.versions };
       const extras: UiExtra[] = Object.entries(x.extras).map(([kind, text]) => ({ kind: kind as UiExtra["kind"], text: str(text, 6000) }));

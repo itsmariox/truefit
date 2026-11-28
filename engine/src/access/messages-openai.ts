@@ -9,7 +9,7 @@ import type { OpenAISignInEvent, OpenAISignInResult } from "./openai-signin.ts";
 
 // The words on the buttons, where they differ from the Claude ones.
 export const OPENAI_ACTION_LABELS: Record<ActionId, string> = { ...ACTION_LABELS,
-  signin: "Continue with ChatGPT", reconnect: "Continue with ChatGPT again", open_account: "Manage usage" }; // "Continue with ChatGPT" and "Manage usage" are the wordings OpenAI's sign-in guidelines ask for
+  signin: "Continue with ChatGPT", reconnect: "Continue with ChatGPT", open_account: "Manage usage" }; // "Continue with ChatGPT" and "Manage usage" are the wordings OpenAI's sign-in guidelines ask for
 
 const detail = (...parts: (string | number | null | undefined)[]) => redact(parts.filter((p) => p !== null && p !== undefined && p !== "").join("; "), 300);
 const M = (id: string, tone: Tone, title: string, body: string, actions: ActionId[], details: string): Message => ({ id, tone, title, body, actions, details });

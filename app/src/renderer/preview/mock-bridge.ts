@@ -1,24 +1,24 @@
 // DEVELOPMENT ONLY (never part of a build): a pretend bridge so every screen can be looked at in a plain browser. It uses the REAL wording catalogue from the engine, and a small
 // state machine that behaves like the main process (choose, tick, sign in, save a key, test). Open the page with ?scenario=NAME (see SCENARIOS).
 import { ACTION_LABELS, PLAN_LINE, describeTesting, describeSignInEvent, describeSignInResult, describeState, describeTest, type Message } from "../../../../engine/src/access/messages.ts";
-import { OPENAI_ACTION_LABELS, describeOpenAITesting, describeOpenAISignInEvent, describeOpenAISignInResult, describeOpenAIState, describeOpenAITest } from "../../../../engine/src/access/messages-openai.ts";
+import { OPENAI_ACTION_LABELS, describeOpenAIPause, describeOpenAITesting, describeOpenAISignInEvent, describeOpenAISignInResult, describeOpenAIState, describeOpenAITest } from "../../../../engine/src/access/messages-openai.ts";
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { INVALID, channels, type AccessView, type ChannelName, type CreateJobOutcome, type CvAppBridge, type EventMap, type Result, type SignInProgress, type StartStatus, type UiJobDetail, type UiJobRow, type UiMessage, type UiVerdict } from "../../shared/contract.ts";
 
-export const SCENARIOS = ["fresh", "signedout", "connected", "expiring", "expired", "damaged", "damaged-nobackups", "too-new", "upgrade-failed", "failed", "starting", "jobs", "noprofile", "onboarding"] as const;
+export const SCENARIOS = ["fresh", "signedout", "connected", "expiring", "expired", "damaged", "damaged-nobackups", "too-new", "upgrade-failed", "failed", "starting", "jobs", "oailimited", "noprofile", "onboarding"] as const;
 const NOW = () => new Date();
 const ui = (m: Message): UiMessage => ({ id: m.id, tone: m.tone, title: m.title, body: m.body, actions: m.actions.map((id) => ({ id, label: ACTION_LABELS[id] })), details: m.details });
 const day = (n: number) => new Date(Date.now() + n * 86400_000).toISOString();
 
 export function createMockBridge(scenario: string): CvAppBridge {
-  let provider: "claude" | "openai" = scenario === "openai" ? "openai" : "claude"; let noticeDismissed = false, mode: "subscription" | null = null, state: AccessState = { kind: "not_chosen" }, signingIn: ReturnType<typeof setTimeout>[] = [];
+  let provider: "claude" | "openai" = scenario === "openai" || scenario === "oailimited" ? "openai" : "claude"; let noticeDismissed = false, mode: "subscription" | null = null, state: AccessState = { kind: "not_chosen" }, signingIn: ReturnType<typeof setTimeout>[] = [];
   const listeners = new Map<string, Set<(p: never) => void>>();
   const stepsFor = (jobId: string) => { const plan: [string, number, number][] = [["analyst", 0, 800], ["check", 800, 1500], ["coach", 1500, 2300]]; for (const [name, a, b] of plan) { setTimeout(() => emit("jobs:step", { jobId, scope: "analyse", name, phase: "start" }), a + 50); setTimeout(() => emit("jobs:step", { jobId, scope: "analyse", name, phase: "done" }), b); } };
   const emit = <E extends keyof EventMap>(e: E, p: EventMap[E]) => listeners.get(e)?.forEach((l) => l(p as never));
   let start: StartStatus = { phase: "ready", backups: [] };
   const backups = [{ id: "ba", createdAt: day(-1), reason: "daily" }, { id: "bb", createdAt: day(-3), reason: "change" }];
   switch (scenario) {
-    case "jobs": case "noprofile": mode = "subscription"; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
+    case "jobs": case "oailimited": case "noprofile": mode = "subscription"; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
     case "signedout": mode = "subscription"; state = { kind: "not_connected", mode }; break;
     case "connected": mode = "subscription"; state = { kind: "connected", mode, plan: "Pro", expiresAt: day(20), daysLeft: 20 }; break;
     case "expiring": mode = "subscription"; state = { kind: "expiring_soon", mode, plan: "Pro", expiresAt: day(1), daysLeft: 1 }; break;
@@ -46,9 +46,9 @@ export function createMockBridge(scenario: string): CvAppBridge {
   };
   const finishAnalysis = (j: MJob) => { const v = verdictFor(j.text), t = titles(j.text); j.row = { ...j.row, title: t, status: "analysed", verdict: v.verdict, fit: v.fit, updated: new Date().toISOString() }; j.detail = { ...j.detail, title: t, status: "analysed", verdict: v, coach: `${VERDICT_LINE[v.verdict]}, ${v.fit}%: ${t}\n\n${v.summary}`, queue: null, pause: null }; pushRows(); };
   const VERDICT_LINE = { apply: "Apply", long_shot: "Long shot", skip: "Skip" } as const;
-  if (scenario === "jobs") {
+  if (scenario === "jobs" || scenario === "oailimited") {
     for (const t of ["Marketing director at Brightwell Home", "Marketing contractor, Larkfield", "Marketing executive at Acme"]) { const j = addJob(t, "analysed"); finishAnalysis(j); }
-    const p = addJob("Paused sample ad", "paused"); p.row = { ...p.row, title: "Bramble Studio, Content Lead", needsYou: true }; p.detail = { ...p.detail, title: "Bramble Studio, Content Lead", status: "paused", pause: ui({ id: "pause.auth", tone: "warn", title: "Claude needs you to sign in again", body: "Your sign-in has run out or was ended. Nothing is lost: the job is paused, and you can press Resume after you sign in.", actions: ["resume"], details: "" }) };
+    const p = addJob("Paused sample ad", "paused"); p.row = { ...p.row, title: "Bramble Studio, Content Lead", needsYou: true }; p.detail = { ...p.detail, title: "Bramble Studio, Content Lead", status: "paused", pause: scenario === "oailimited" ? ((m) => ({ id: m.id, tone: m.tone, title: m.title, body: m.body, actions: m.actions.map((id) => ({ id, label: OPENAI_ACTION_LABELS[id] })), details: m.details }))(describeOpenAIPause("rate_limit", { now: new Date() })) : ui({ id: "pause.auth", tone: "warn", title: "Claude needs you to sign in again", body: "Your sign-in has run out or was ended. Nothing is lost: the job is paused, and you can press Resume after you sign in.", actions: ["resume"], details: "" }) };
   }
   // ---- profile (pretend) ----
   let stamp = "t0"; const bump = () => { stamp = `t${Date.now()}${Math.random().toString(36).slice(2, 5)}`; return stamp; }; // the profile's "saved at" stamp (the real app uses the stored time)

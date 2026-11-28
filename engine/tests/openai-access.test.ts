@@ -87,7 +87,7 @@ async function rig(o: { script?: Script; plan?: object | null } = {}) {
   ok("words: every pause reason has a message, and none says Claude, Anthropic, a status code or a token", pauses.every((m) => m.title && m.body) && !/Claude|Anthropic|\b[45]\d\d\b|sk-|eyJ/.test(JSON.stringify(pauses)));
   const si = (["cancelled", "denied", "timeout", "plan_not_enabled", "invalid_identity", "registration_incomplete", "failed", "not_runnable", "already_running"] as const).map((reason) => M.describeOpenAISignInResult({ ok: false, reason })).concat(M.describeOpenAISignInResult({ ok: true }));
   ok("words: every sign-in outcome has a message, and there is no notice to tick", si.every((m) => m.title && m.body) && !("OPENAI_PLAN_NOTICE" in M));
-  ok("words: the sign-in button says 'Continue with ChatGPT' and the usage button 'Manage usage' (OpenAI's sign-in guidelines)", M.OPENAI_ACTION_LABELS.signin === "Continue with ChatGPT" && M.OPENAI_ACTION_LABELS.open_account === "Manage usage"); }
+  ok("words: the sign-in button says 'Continue with ChatGPT' and the usage button 'Manage usage' (OpenAI's sign-in guidelines)", M.OPENAI_ACTION_LABELS.signin === "Continue with ChatGPT" && M.OPENAI_ACTION_LABELS.reconnect === "Continue with ChatGPT" && M.OPENAI_ACTION_LABELS.open_account === "Manage usage"); }
 
 
 // ---------- a job stays with the service that started it ----------

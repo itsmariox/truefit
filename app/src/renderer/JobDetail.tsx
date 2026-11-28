@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CvAppBridge, UiJobDetail } from "../shared/contract.ts";
 import { BUILD, CARD, JOB_NEW, RULE_NAME, STATES, VERDICT_WORD, WAITING, stageOf } from "./jobs-messages.ts";
 import { AdComposer } from "./NewJob.tsx";
+import { service } from "./service.ts";
 import { EASE, gsap, reducedMotion, useGSAP } from "./motion.ts";
 import { Banner, BrandMark, Button, FitRing, Icon, TextArea, VerdictMark, WorkingRing } from "./ui.tsx";
 
@@ -69,7 +70,7 @@ export function JobDetail({ bridge, id, onOpenProfile, onOpen }: { bridge: CvApp
           {job.queue?.state !== "queued" && stages.length > 0 && <ul className="stages" data-testid="stages">{stages.map((x) => <li key={x.label} className={x.done ? "stage-done" : "stage-on"}>{x.done ? <Icon name="check" /> : <WorkingRing size={16} />}<span>{x.label}</span><span className="sr-only">{x.done ? ", done" : ", working"}</span></li>)}</ul>}</div>
         </section>
       )}
-      {!active && job.status === "paused" && <section className="card paused-card">{job.pause && <Banner message={job.pause} busy={busy} handled={(a) => a === "resume"} onAction={() => void run("jobs:resume")} />}<div className="row"><Button disabled={busy} onClick={() => void run("jobs:skip")}>{CARD.skip}</Button></div></section>}
+      {!active && job.status === "paused" && <section className="card paused-card">{job.pause && <Banner message={job.pause} busy={busy} handled={(a) => a === "resume" || a === "open_account"} onAction={(a) => { if (a === "open_account") void bridge.invoke("app:openLink", { url: service() === "openai" ? "https://chatgpt.com/settings/usage" : "https://claude.ai/" }); else void run("jobs:resume"); }} />}<div className="row"><Button disabled={busy} onClick={() => void run("jobs:skip")}>{CARD.skip}</Button></div></section>}
       {!active && job.status === "interrupted" && stateBanner("interrupted", [{ id: "resume", label: CARD.resume }, { id: "skip", label: CARD.skip }])}
       {!active && job.status === "needs_input" && job.build.state !== "needs_fact" && job.build.state !== "needs_layout" && stateBanner("needs_input", [{ id: "resume", label: CARD.resume }, { id: "skip", label: CARD.skip }])}
       {!active && job.status === "failed" && stateBanner("failed", [{ id: "again", label: CARD.tryAgain }, { id: "skip", label: CARD.skip }])}
