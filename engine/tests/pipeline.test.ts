@@ -253,6 +253,16 @@ const ctxP = profileToPersona(priya, NOW);
   ok("old job: it used the job's own old profile (not today's), and the old snapshot file is left exactly as v0.0.1 wrote it", seen.every((p) => p.roles[0].company === "Northwind Traders") && JSON.parse(readFileSync(snapFile, "utf8")).schemaVersion === 1 && "rightToWork" in JSON.parse(readFileSync(snapFile, "utf8")).rules);
 }
 
+// ---------- an old snapshot with a verified bullet that holds a redaction placeholder ----------
+{
+  const old1: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8")); old1.roles[0].bullets[0].text = "See my portfolio at [link] for samples";
+  const s: Scn = { calls: [] }, r = rig(priya, s), aj = await analysed(r), snapFile = path.join(aj.dir, "profile-snapshot.json");
+  writeFileSync(snapFile, JSON.stringify(old1, null, 2)); writeFileSync(path.join(aj.dir, "progress.json"), "{}");
+  const seen: Prof[] = [], texts: string[] = [], pl2 = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, runnerFor: (p) => { seen.push(p); texts.push(profileToPersona(p, NOW).text); return fake(p, s); }, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW });
+  const b = await pl2.build((await pl2.listJobs())[0]);
+  ok("old job: a v0.0.1 snapshot whose verified bullet holds '[link]' is held back: the analyst/writer payload and the CV exclude it, the saved snapshot file is untouched, and the steps are redone", b.status === "built" && seen.length > 0 && texts.every((t) => !t.includes("[link]")) && seen.every((p) => p.roles[0].bullets[0].status === "draft") && !readFileSync(path.join(b.job.dir, "cv-text.txt"), "utf8").includes("[link]") && JSON.parse(readFileSync(snapFile, "utf8")).roles[0].bullets[0].status === "verified" && existsSync(path.join(b.job.dir, ".snapshot-held")));
+}
+
 // ---------- the Writer changes focus; the layout choice ----------
 {
   const rs = clone(priya); rs.roles[0].bullets[3].onlyForFocus = [2];

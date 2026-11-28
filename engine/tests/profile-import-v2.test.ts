@@ -96,7 +96,7 @@ void (null as unknown as Profile2);
   ok("import: the employer achievement keeps its address in the masked text and is trusted", masked.includes("launched employer.example.com") && by("employer.example.com").meta.trust === "trusted");
   ok("import: a bullet that holds a redaction placeholder (a copied personal link) is NOT trusted, even though it matches the masked CV", by("[link]").meta.trust === "review" && by("Ran the newsletter").meta.trust === "trusted");
   const cards = reviewCards(r.profile, new Date(T0)).filter((c) => c.key.startsWith("hidden-link:"));
-  ok("import: it gets a plain review card (edit or dismiss, no accept)", cards.length === 1 && /A link was hidden from the AI here/.test(cards[0].message) && cards[0].options.join() === "edit,dismiss" && !reviewCards(r.profile, new Date(T0)).some((c) => c.key.startsWith("needs-review:") && c.factIds.includes(by("[link]").id)));
+  ok("import: it gets a plain review card (edit or dismiss, no accept)", cards.length === 1 && /contains placeholder text/.test(cards[0].message) && cards[0].options.join() === "edit,dismiss" && !reviewCards(r.profile, new Date(T0)).some((c) => c.key.startsWith("needs-review:") && c.factIds.includes(by("[link]").id)));
   const view = toV1View(r.profile), persona = profileToPersona(view, new Date(T0)), roleId = view.roles[0].id, fonts = await loadFonts();
   const html = renderCvHtml(view, { focus_id: null, summary: "A summary.", achievements: [], roles: [{ role: roleId, bullets: persona.bullets.map((b) => b.id) }], skills: [], questions: [], notes: "" } as never, { fonts });
   const page = html.slice(html.indexOf("<body>"));
@@ -132,5 +132,28 @@ void (null as unknown as Profile2);
   ok("rule: a role whose company is a placeholder is review (at import and as stored), is not in the persona, and its bullets cannot reach the CV", role.meta.trust === "review" && st2.facts.roles[0].meta.trust === "review" && profileToPersona(toV1View(st2), NOW).bullets.length === 0 && !page(st2).includes("[link]") && !page(st2).includes("Built the thing"));
   const f2 = JSON.parse(JSON.stringify(st2)) as Profile2; f2.facts.roles[0].meta.trust = "trusted"; f2.facts.roles[0].location = "[phone]";
   ok("rule: forcing a role trusted through the v2 save is held back too", PS.saveProfileV2(db2, f2, new Date(T1)).ok && (PS.loadProfileV2(db2) as { profile: Profile2 }).profile.facts.roles[0].meta.trust === "review");
+}
+{ // wording of the cards and of the start gate, and a held role
+  const { reviewCards, applyCardAction } = await import("../src/profile-review.ts"), { meetsStartGate } = await import("../src/profile.ts"), { toV1View } = await import("../src/profile-v2.ts"), PS = await import("../src/store/profile-store.ts"), { openDb } = await import("../src/store/db.ts"), { migrate } = await import("../src/store/migrate.ts"), { MIGRATIONS } = await import("../src/store/schema.ts");
+  const raw = ["Sam Example", "", "Experience", "Marketing Executive, Acme Retail, Leeds, 2019 - present", "- Ran the newsletter for 3,600 subscribers", "- See my portfolio at https://portfolio.example.test/ for samples"].join("\n");
+  const answer = { roles: [{ title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start_year: 2019, start_month: 1, end_year: null, end_month: null, current: true, bullets: [{ text: "Ran the newsletter for 3,600 subscribers", tags: [] }, { text: "A second achievement with 12 numbers", tags: [] }, { text: "A third achievement with 7 numbers", tags: [] }, { text: "See my portfolio at [link] for samples", tags: [] }] }], skills: [], education: [] };
+  const p = mergeImportV2(emptyProfile2(T0), answer, raw + "\n- A second achievement with 12 numbers\n- A third achievement with 7 numbers", { label: "CV", now: T0 }).profile;
+  const card = reviewCards(p, new Date(T0)).find((c) => c.key.startsWith("hidden-link:"))!;
+  ok("wording: the card says the line contains placeholder text (such as \"[link]\") that must be removed or rewritten, not that a link was hidden", /contains placeholder text \(such as "\[link\]"\)/.test(card.message) && /remove or rewrite it/.test(card.message) && !/was hidden/.test(card.message));
+  const v = toV1View(p); v.identity.email = "a@example.org"; v.rules.location = { current: "Leeds", targets: [], workModes: ["remote"], cvLocationLines: ["Leeds"] }; v.rules.seniority.levels = ["mid"]; v.rules.workAuthorisedCountries = ["GB"]; v.roles[0].bullets = v.roles[0].bullets.filter((b) => !b.text.startsWith("A third"));
+  const g = meetsStartGate(v);
+  ok("wording: when the gate is short of achievements because one is on hold, it says so", !g.ok && g.missing.some((m) => /at least 3 verified bullets \(one is on hold because it contains placeholder text/.test(m)));
+  // a held role: no generic Accept, its bullets do not count
+  const rp = mergeImportV2(emptyProfile2(T0), { roles: [{ title: "Engineer", company: "[link]", location: "Leeds", start_year: 2020, start_month: 1, end_year: null, end_month: null, current: true, bullets: ["One thing for 10 users", "Two thing for 20 users", "Three thing for 30 users"].map((text) => ({ text, tags: [] })) }], skills: [], education: [] }, "Sam Example\n\nExperience\nEngineer at my portfolio https://portfolio.example.test/ 2020 - present\n- One thing for 10 users\n- Two thing for 20 users\n- Three thing for 30 users", { label: "CV", now: T0 }).profile;
+  const rcards = reviewCards(rp, new Date(T0)), hr = rcards.find((c) => c.key.startsWith("hidden-role:"))!, gen = rcards.find((c) => c.key === "needs-review:roles");
+  const rv = toV1View(rp); rv.identity.email = "a@example.org"; rv.rules.location = v.rules.location; rv.rules.seniority.levels = ["mid"]; rv.rules.workAuthorisedCountries = ["GB"]; rv.roles[0].bullets.forEach((b) => { b.status = "verified"; });
+  ok("held role: its card says it contains placeholder text and offers only Edit and Dismiss; the generic role Accept does not list it; accepting is refused", !!hr && /contains placeholder text/.test(hr.message) && hr.options.join() === "edit,dismiss" && !gen && !applyCardAction(rp, hr.key, "accept", new Date(T0)).ok);
+  ok("gate: verified bullets of a role that is not itself trusted do not count (and the gate says why)", !meetsStartGate(rv).ok && meetsStartGate(rv).missing.some((m) => /at least 3 verified bullets/.test(m)) && meetsStartGate(rv).missing.some((m) => /on hold/.test(m)));
+  // a stored v3 row with a missing part is a normal damaged profile, not a crash
+  const db = openDb(":memory:"); migrate(db, MIGRATIONS); const broken = JSON.parse(JSON.stringify(p)); delete broken.lenses;
+  db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", JSON.stringify(broken), T0);
+  const ld = PS.loadProfileV2(db);
+  ok("damaged: a stored row without `lenses` is reported with the normal 'lenses is missing' response (no exception)", ld.status === "damaged" && /lenses is missing/.test((ld as { reason: string }).reason));
+  const sv = PS.saveProfileV2(db, broken, new Date(T1)); ok("damaged: saving such a document is refused with the same reason, not a crash", !sv.ok && /lenses is missing/.test((sv as { errors: string[] }).errors.join()));
 }
 console.log(failures === 0 ? "\nall profile-import-v2 tests passed" : `\n${failures} profile-import-v2 test(s) FAILED`); process.exit(failures === 0 ? 0 : 1);

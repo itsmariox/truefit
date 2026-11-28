@@ -17,7 +17,7 @@ import type { Accent, FontUrls } from "./cv/html.ts";
 import type { PdfRenderer } from "./cv/render.ts";
 import { scanText, validateCvSelection } from "./cv/selection.ts";
 import type { CvSelection, WriterMode } from "./cv/selection.ts";
-import { extraLines, profileToPersona } from "./profile.ts";
+import { extraLines, holdPlaceholders, profileToPersona } from "./profile.ts";
 import { describePause } from "./access/messages.ts";
 import type { Profile, ProfilePersona, Rules } from "./profile.ts";
 
@@ -237,8 +237,13 @@ export function createPipeline(d: PipelineDeps) {
   // The profile a job uses: its own snapshot (default), or the current profile (the setting), in which case a changed profile discards the kept steps.
   async function context(job: JobState) {
     const snap = path.join(job.dir, "profile-snapshot.json");
-    let profile: Profile = await readJson(snap).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => d.profile); // a snapshot written by v0.0.1 is upgraded as it is read; the file itself is left as it is
-    if (d.config.resumeProfile === "current" && hashOf(profile) !== hashOf(d.profile)) {
+    const raw: Profile = await readJson(snap).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => d.profile); // a snapshot written by v0.0.1 is upgraded as it is read; the file itself is left as it is
+    let profile = holdPlaceholders(raw); // facts that still hold a redaction placeholder are not usable (in memory only: the file is not rewritten)
+    if (hashOf(profile) !== hashOf(raw)) { // the usable facts changed: steps that were made with them are redone, ONCE (a marker remembers it)
+      const marker = path.join(job.dir, ".snapshot-held"), h = hashOf(profile);
+      if ((await readFile(marker, "utf8").catch(() => "")) !== h) { await rm(progressFile(job.dir), { force: true }); await writeFile(marker, h, "utf8"); }
+    }
+    if (d.config.resumeProfile === "current" && hashOf(raw) !== hashOf(d.profile)) {
       profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
     } else if (!(await stat(snap).catch(() => null))) await writeFile(snap, JSON.stringify(profile, null, 2), "utf8");
     return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile) };

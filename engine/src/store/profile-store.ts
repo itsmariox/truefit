@@ -41,7 +41,7 @@ export function saveProfileV2(db: Db, profile: Profile2, now: Date, o: { covers?
   if (stored && stored.profile_format > PROFILE_FORMAT_LATEST) return { ok: false, errors: ["the saved profile was written by a newer version of the app and is not overwritten: update the app"] };
   const errors = validateProfile2(profile, { requireDates: false });
   if (errors.length) return { ok: false, errors };
-  enforcePlaceholderRule(profile); // never store a trusted fact that holds a redaction placeholder
+  enforcePlaceholderRule(profile); // never store a trusted fact that holds a redaction placeholder (after the shape is known to be sound)
   const v1 = toV1View(profile), warnings: string[] = [];
   const gate = meetsStartGate(v1);
   if (!gate.ok) warnings.push(...gate.missing.map((m) => `not ready to build CVs yet: ${m}`));
@@ -63,9 +63,9 @@ export function loadProfileV2(db: Db): LoadResult2 {
   if (!doc || typeof doc !== "object") return { status: "damaged", reason: "the saved profile is not a profile" };
   let p2: Profile2;
   try { p2 = upgradeProfileDoc(doc, row.updated_at).profile; } catch (e) { return { status: "damaged", reason: `the saved profile cannot be read: ${(e as Error).message}` }; }
-  enforcePlaceholderRule(p2);
   const errors = validateProfile2(p2, { requireDates: false });
   if (errors.length) return { status: "damaged", reason: `the saved profile is not valid: ${errors.slice(0, 3).join("; ")}` };
+  enforcePlaceholderRule(p2); // after the shape is known to be sound
   return { status: "ok", profile: p2, updatedAt: row.updated_at, storedFormat: row.profile_format };
 }
 

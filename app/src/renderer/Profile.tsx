@@ -35,6 +35,13 @@ export const forServer = (p: P): P => ({
 });
 const sigOf = (o: P) => { const { extras, ...rest } = o; return JSON.stringify([rest, extras ?? { languages: [], certifications: [], projects: [] }]); }; // no extras and empty extras are the same thing
 const sig = (p: P) => sigOf(forServer(p));
+// The statuses the server STORED, laid over the page's own copy (text and everything else stay as the person typed them).
+export const withStoredStatuses = (cur: P, st: P): P => {
+  const rid = new Map(st.roles.map((r) => [r.id, r] as const)), sk = new Map(st.skills.map((x) => [x.name, x] as const)), ed = new Map(st.education.map((x) => [x.id, x] as const));
+  return { ...cur,
+    roles: cur.roles.map((r) => { const o = rid.get(r.id); if (!o) return r; const bid = new Map(o.bullets.map((b) => [b.id, b] as const)); return { ...r, status: o.status, bullets: r.bullets.map((b) => { const x = bid.get(b.id); return x ? { ...b, status: x.status } : b; }), ...(r.story && o.story ? { story: { ...r.story, status: o.story.status } } : {}) }; }),
+    skills: cur.skills.map((x) => { const o = sk.get(x.name); return o ? { ...x, status: o.status } : x; }), education: cur.education.map((x) => { const o = ed.get(x.id); return o ? { ...x, status: o.status } : x; }) };
+};
 
 
 export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; onGate?: (g: ProfileGate) => void; autoImport?: boolean }) {
@@ -53,7 +60,8 @@ export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; o
     const r = await bridge.invoke("profile:save", { profile: out as unknown as Record<string, unknown>, baseUpdatedAt: baseRef.current ?? undefined });
     const again = pRef.current !== snap; // typed during the save: that newer draft is saved by its own timer
     if (!r.ok) { dirtyRef.current = true; setProblem(r.error.message); setStatus("idle"); return false; }
-    if (r.data.ok) { sentRef.current = sent; baseRef.current = r.data.updatedAt; setBase(r.data.updatedAt); setWarnings(r.data.warnings); setGate(r.data.gate); onGate?.(r.data.gate); setStatus(again ? "saving" : "saved"); return true; }
+    if (r.data.ok) { const st = r.data.profile as unknown as P | undefined; sentRef.current = st ? sigOf(forServer(withStoredStatuses(snap, st))) : sent; if (st) setP((c) => (c ? withStoredStatuses(c, st) : c)); // show what was STORED: a fact the engine held back for review shows as waiting, not verified
+      baseRef.current = r.data.updatedAt; setBase(r.data.updatedAt); setWarnings(r.data.warnings); setGate(r.data.gate); onGate?.(r.data.gate); setStatus(again ? "saving" : "saved"); return true; }
     dirtyRef.current = true; setErrors(r.data.errors); setStatus("idle"); return false;
   };
   const flush = async (): Promise<boolean> => {

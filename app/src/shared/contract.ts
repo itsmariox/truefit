@@ -59,7 +59,7 @@ export type ProfileCardResult = { ok: true; profile: Record<string, unknown>; up
 export type ProfileImportResult = { status: "ok"; profile: Record<string, unknown>; added: { roles: number; bullets: number; skills: number; education: number }; notFromCv: number; dropped: number; upgraded: number; proposedName: string | null; updatedAt: string } | { status: "refused"; reason: "too_short" | "claude"; message: UiMessage | null };
 export type VoiceResponse = { status: "ok"; text: string } | { status: "refused"; reason: "too_short" | "too_long" | "quiet" | "nothing_heard" | "unavailable" | "bad_audio" };
 export type ImportFileResult = { status: "picked"; text: string; kind: "pdf" | "docx" | "text" } | { status: "cancelled" } | { status: "refused"; reason: "too_big" | "unsupported" | "unreadable" | "empty" };
-export type ProfileSaveResult = { ok: true; warnings: string[]; gate: ProfileGate; updatedAt: string } | { ok: false; errors: string[] };
+export type ProfileSaveResult = { ok: true; warnings: string[]; gate: ProfileGate; updatedAt: string; profile?: Record<string, unknown> } | { ok: false; errors: string[] };
 // ---- notices (4g): the in-app banner that stands in for macOS notifications (an unsigned app cannot send those) ----
 export type UiBanner = { id: string; kind: "analysed" | "built" | "needs_input" | "paused" | "failed"; jobId: string; title: string; body: string; at: string };
 // ---- jobs (4f) ----

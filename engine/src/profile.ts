@@ -5,7 +5,7 @@
 // Trust: only "verified" items ever reach `text`, `bullets`, `skills.allowed`, `numbers` or the stories. Drafts and Do-not-use items are
 // kept in code-only fields. Identity (name, email, phone, LinkedIn) never reaches a model: the CV header is filled by code.
 import { createHash } from "node:crypto";
-import { PHONE, maskContacts, minimise, numberTokens } from "./persona.ts";
+import { PHONE, PLACEHOLDER, maskContacts, minimise, numberTokens } from "./persona.ts";
 import type { Archetype, Bullet, Persona } from "./persona.ts";
 import { countryName, isCountryCode, isCurrencyCode } from "./profile-countries.ts";
 
@@ -58,6 +58,16 @@ export type Profile = {
   doNotUse: DoNotUse[];
   rules: Rules;
 };
+
+// The placeholder rule for a v1-shaped view (an old job snapshot): any verified fact whose text still holds a redaction placeholder is put back to draft, in memory only.
+export function holdPlaceholders(p: Profile): Profile {
+  const q = JSON.parse(JSON.stringify(p)) as Profile, h = (o: { status: Status } | undefined, ...t: (string | undefined)[]) => { if (o && o.status === "verified" && t.some((x) => !!x && PLACEHOLDER.test(x))) o.status = "draft"; };
+  for (const r of q.roles ?? []) { h(r, r.title, r.company, r.location); if (r.story) h(r.story, r.story.text); for (const b of r.bullets ?? []) h(b, b.text); }
+  for (const s of q.skills ?? []) h(s, s.name); for (const e of q.education ?? []) h(e, e.text);
+  for (const l of q.extras?.languages ?? []) h(l, l.name); for (const c of q.extras?.certifications ?? []) h(c, c.name, c.issuer); for (const j of q.extras?.projects ?? []) h(j, j.name, j.text);
+  for (const f of q.focusTypes ?? []) h(f, f.name, f.headline);
+  return q;
+}
 
 // A profile with nothing in it (the start gate is not met). One place for the empty shape, so a new field cannot be forgotten in a copy.
 export const emptyProfile = (): Profile => ({ schemaVersion: PROFILE_SCHEMA_VERSION, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [],
@@ -140,7 +150,11 @@ export function meetsStartGate(p: Profile): { ok: boolean; missing: string[] } {
   const missing: string[] = [];
   if (!p.identity?.name?.trim() || !p.identity.city?.trim()) missing.push("your name and city");
   if (!p.identity?.email?.trim() || !p.identity.country?.trim()) missing.push("your email and country");
-  if (!(p.roles ?? []).some((r) => r.bullets.filter((b) => b.status === "verified").length >= 3)) missing.push("one role with at least 3 verified bullets");
+  const eligible = (p.roles ?? []).filter((r) => r.status === "verified"); // bullets of a role that is itself on hold or waiting do not count
+  if (!eligible.some((r) => r.bullets.filter((b) => b.status === "verified").length >= 3)) {
+    const held = (p.roles ?? []).reduce((n, r) => n + r.bullets.filter((b) => b.status !== "verified" && PLACEHOLDER.test(b.text)).length + (r.status !== "verified" && PLACEHOLDER.test(`${r.title} ${r.company} ${r.location}`) ? 1 : 0), 0);
+    missing.push(`one role with at least 3 verified bullets${held ? ` (${held === 1 ? "one is" : `${held} are`} on hold because ${held === 1 ? "it contains" : "they contain"} placeholder text such as "[link]": remove or rewrite ${held === 1 ? "it" : "them"})` : ""}`);
+  }
   const l = p.rules?.location;
   if (!l?.current?.trim() || !l.workModes?.length || !l.cvLocationLines?.some((x) => x.trim())) missing.push("where you are and where you want to work");
   if (!p.rules?.seniority?.levels?.length) missing.push("at least one level you'd take");

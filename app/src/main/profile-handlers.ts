@@ -39,7 +39,8 @@ export function createProfileHandlers(d: { host: Host; chooseCvFile?: () => Prom
       if (baseUpdatedAt && cur && baseUpdatedAt !== cur) return { ok: false, errors: ["Your profile was changed somewhere else (for example by a CV import) after you opened it. Reload this page, then make your changes again."] };
       const r = core().profile.save(p);
       if (!r.ok) return { ok: false, errors: plainProblems(p, r.errors) };
-      return { ok: true, warnings: r.warnings.filter((w) => !w.startsWith("not ready to build CVs yet")), gate: meetsStartGate(p), updatedAt: core().profile.updatedAt() ?? "" }; // the gate is shown separately
+      const stored = core().profile.get() ?? p; // what was actually STORED (the engine may have held a fact back for review): the gate and the statuses come from it, never from the submitted form
+      return { ok: true, warnings: r.warnings.filter((w) => !w.startsWith("not ready to build CVs yet")), gate: meetsStartGate(stored), updatedAt: core().profile.updatedAt() ?? "", profile: stored as never }; // the gate is shown separately
     },
   };
 }
