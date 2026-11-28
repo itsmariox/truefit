@@ -164,7 +164,7 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   ok("privacy (all six): the job-ad check sends the ad (and an employer's address) but none of the person's name, email, phone, LinkedIn, GitHub or website", r.calls.length >= 1 && sent.includes("We are hiring a marketing lead") && sent.includes("careers.acme.example") && !/Jordan|Testwright|testwright@|7700 900123|jordan-tw/i.test(sent)); r.cleanup();
 }
 { // round 2 through the job-ad check
-  const r = await rig({ mode: "subscription" }), ad = "We are hiring a marketing lead. Name: Willow\nCandidate: Will Youngman\nFrom: will.other@another.example.test\nName: Will\nHi Will, ok\nReference 2025 07700 900123\nThanks, Will. " + "More text. ".repeat(30);
+  const r = await rig({ mode: "subscription" }), ad = "We are hiring a marketing lead.\nName: Willow\nCandidate: Will Youngman\nFrom: will.other@another.example.test\nName: Will\nHi Will, ok\nReference 2025 07700 900123\nThanks, Will.\n" + "More text. ".repeat(30);
   await r.rt.checkAd(ad, { name: "Will Young", email: "rhea@example.test", phone: "+44 7700 900123" }); const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("round 2 (job-ad check): longer words and other people's addresses stay whole; the person's own name field, greeting, sign-off and number in a longer digit run are masked", ["Name: Willow", "Candidate: Will Youngman", "From: will.other@another.example.test"].every((x) => sent.includes(x)) && sent.includes("Name: [name]") && sent.includes("Hi [name], ok") && sent.includes("Reference 2025 [phone]") && sent.includes("Thanks, [name].")); r.cleanup();
 }
@@ -175,6 +175,19 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   await r.rt.checkAd(ad, { name: B.identity.name, email: B.identity.email }); const j = await r.pl.createJob(ad, "text"); try { await r.pl.analyse(j); } catch { /* only the payloads matter here */ }
   const sent = (r.calls as unknown as { prompt: string }[]).map((c) => c.prompt).join("\n");
   ok("identity history (real wiring): the job-ad check and the pipeline's analysis, after the saved email changed, carry neither the old nor the current email", r.calls.length >= 2 && !/alex\.(old|new)@example\.org/.test(sent) && sent.includes("[email]")); r.cleanup();
+}
+{ // FAIL CLOSED: a privacy list that cannot be read is not an empty list: nothing is sent to any model
+  const r = await rig({ mode: "subscription" }), { saveProfile } = await import("../src/store/profile-store.ts"); saveProfile(r.db, priya, new Date(T0));
+  const realAll = r.db.all.bind(r.db); (r.db as { all: unknown }).all = (sql: string, ...p: never[]) => { if (/identity_history/.test(sql)) throw new Error("database is locked"); return (realAll as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
+  r.calls.length = 0; const ad = "We are hiring a marketing lead. Recruiter: someone@example.org. ".repeat(10);
+  const gate = await r.rt.checkAd(ad, { name: "X Y", email: "x@example.org" }); const j = await r.pl.createJob(ad, "text"); let err: unknown = null; try { await r.pl.analyse(j); } catch (e) { err = e; }
+  ok("fail closed: with the privacy list unreadable, the job-ad check and the analysis send NOTHING (zero model calls) and say why", r.calls.length === 0 && gate.verdict === "unsure" && /privacy list/.test(String((gate as { why?: string }).why)) && err !== null);
+  (r.db as { all: unknown }).all = realAll; r.calls.length = 0; await r.rt.checkAd(ad, { name: "X Y", email: "x@example.org" });
+  ok("fail closed: once the list can be read again, calls go out as normal", r.calls.length >= 1); r.cleanup();
+  const r2 = await rig({ mode: "subscription" }); let fixed = false; const ra = r2.db.all.bind(r2.db); (r2.db as { all: unknown }).all = (sql: string, ...p: never[]) => { if (/identity_history/.test(sql) && !fixed) throw new Error("broken"); return (ra as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
+  const rt2 = (await import("../src/access/runtime.ts")).createAccessRuntime({ db: r2.db, recoverHistory: async () => { fixed = true; }, secrets: r2.secrets, statusRunner: async () => ({ code: 0, stdout: JSON.stringify(r2.st.out), timedOut: false, failedToStart: false }), query: (() => (async function* () { yield { type: "result", subtype: "success", is_error: false, structured_output: { is_job_ad: true, confidence: "high", kind: "job_ad", reason: "x" }, total_cost_usd: 0, modelUsage: {}, errors: [] }; })()) as never, now: r2.clock, base: { tone: "friendly", config: { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 5, researchTimeoutSeconds: 5, maxAdChars: 30000 }, skillsDir: path.join(dir, "..", "skills"), tmpRoot: r2.root, env: { PATH: "/usr/bin" }, now: r2.clock } });
+  const rec = await rt2.checkAd("We are hiring a marketing lead in Leeds. ".repeat(10), { name: "X Y" });
+  ok("fail closed: when the list is recovered first (re-seeded), the call is allowed", (fixed as boolean) === true && !/privacy list/.test(String((rec as { why?: string }).why ?? ""))); r2.cleanup();
 }
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

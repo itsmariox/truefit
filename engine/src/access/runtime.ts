@@ -18,7 +18,7 @@ import { checkLoginStatus, type StatusRunner } from "./status.ts";
 import { minimalEnv } from "../agents/options.ts";
 import type { Mode } from "./state.ts";
 import { withOwnFactsMasking } from "../agents/provider.ts";
-import { loadHistory } from "../store/identity-history.ts";
+import { readHistory } from "../store/identity-history.ts";
 import type { OwnFacts } from "../persona.ts";
 import { checkJobAd, CLAUDE_GATE_MODEL, OPENAI_GATE_MODEL, type AdGateResult } from "./adgate.ts";
 import { createClaudeProvider } from "../agents/claude-provider.ts";
@@ -29,6 +29,7 @@ import { markJobService, otherService } from "./job-service.ts";
 export type RuntimeDeps = {
   db: Db; secrets: SecretStore; statusRunner: StatusRunner; query: QueryFn; now?: () => Date; timers?: Timers;
   openai?: { fetch?: typeof fetch; baseUrl?: string; authBase?: string };   // where OpenAI is (tests point these at a pretend local service; the product leaves them out)
+  recoverHistory?: () => Promise<void>;   // re-seeds the identity history (from the profile and the job snapshots) when it cannot be read; without it a failed read stops every model call
   base: Omit<RunnerDeps, "profile" | "query" | "mode" | "beforeCall" | "onUsage">;   // tone, config, skillsDir, tmpRoot, env, writerMode ... from the shell
 };
 
@@ -46,6 +47,9 @@ export function createAccessRuntime(d: RuntimeDeps) {
   const watcher = createRecoveryWatcher({ access: { state: () => access.state(), lastError: () => access.lastError(), signedIn: () => access.signedIn(), mode: () => (settings()["claude.mode"] as Mode | null) ?? null }, db: d.db, checkStatus, now, timers: d.timers });
 
   // Nothing connected is a PAUSE with the sign-in message, never a hard failure: the job keeps its finished steps and Resume works once the user has connected.
+  // The privacy list (every hard fact ever saved). A FAILED read is not an empty list: it is recovered by re-seeding if possible, otherwise NOTHING is sent to any model.
+  const PRIVACY_STOPPED = "Truefit couldn't load its privacy list; nothing was sent. Restart the app.";
+  const history = async (): Promise<OwnFacts[] | null> => { try { return readHistory(d.db); } catch { /* try to recover below */ } try { await d.recoverHistory?.(); return readHistory(d.db); } catch { return null; } };
   const notReady = (log: string) => ({ code: EXIT.auth as number, log: `call not started: ${log}` });
 
   return {
@@ -58,7 +62,8 @@ export function createAccessRuntime(d: RuntimeDeps) {
         const startedWith = otherService(dir, access.provider()); if (startedWith) return { code: EXIT.setup as number, log: `call not started: this job was started with ${startedWith}` };
         markJobService(dir, access.provider());
         if (!chosen) return notReady(`no way to connect to ${who} has been chosen`);
-        const common = { ...d.base, profile, alsoMask: loadHistory(d.db) /* every hard fact ever saved, read at the moment of the call */, mode: chosen, now: d.base.now ?? d.now, onUsage: (r: Parameters<typeof recordUsage>[1]) => { try { recordUsage(d.db, { ...r, provider: access.provider() }); } catch { /* the ledger must never break a job */ } } };
+        const hist = await history(); if (!hist) return { code: EXIT.setup as number, log: `call not started: ${PRIVACY_STOPPED}` };
+        const common = { ...d.base, profile, alsoMask: hist /* every hard fact ever saved, read at the moment of the call */, mode: chosen, now: d.base.now ?? d.now, onUsage: (r: Parameters<typeof recordUsage>[1]) => { try { recordUsage(d.db, { ...r, provider: access.provider() }); } catch { /* the ledger must never break a job */ } } };
         const inner = openai
           ? createSdkRunner({ ...common, config: { ...d.base.config, models: d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS }, provider: d.base.provider ?? openaiProvider })
           : createSdkRunner({ ...common, query: d.query });
@@ -72,9 +77,10 @@ export function createAccessRuntime(d: RuntimeDeps) {
     async checkAd(text: string, own: OwnFacts = {}): Promise<AdGateResult> {
       const chosen = (settings()["claude.mode"] as Mode | null) ?? null, openai = access.provider() === "openai";
       if (!chosen) return { verdict: "unsure", why: "no way to connect has been chosen" };
+      const hist = await history(); if (!hist) return { verdict: "unsure", why: PRIVACY_STOPPED }; // nothing is sent
       const provider = d.base.provider ?? (openai ? openaiProvider : createClaudeProvider({ query: d.query, env: minimalEnv(d.base.env ?? process.env, { configDir: d.base.configDir }), tmpRoot: d.base.tmpRoot }));
       const main = openai ? (d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS).analyst : d.base.config.models.analyst, cheap = openai ? OPENAI_GATE_MODEL : CLAUDE_GATE_MODEL;
-      return checkJobAd(text, { provider: withOwnFactsMasking(provider, [own, ...loadHistory(d.db)]), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
+      return checkJobAd(text, { provider: withOwnFactsMasking(provider, [own, ...hist]), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
     },
     // The words for a paused job, with what is known now (the reset time of a limit).
     describePause(kind: PauseKind, o: { pausable?: boolean; details?: string } = {}): Message {

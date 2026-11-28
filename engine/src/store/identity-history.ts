@@ -1,34 +1,57 @@
 // The durable list of every hard fact (name, email, phone, LinkedIn, GitHub, website) the person has EVER saved, on this Mac only, in the same database as the profile. It is append-only: a value is
 // never removed when the profile changes, because an old address can still sit in an old ad, an old analysis or a recruiter's message. Every model-bound call masks the union of the current details and
 // this history (see access/runtime.ts). It is updated on every profile save, import, restore and migration, and seeded at start-up from the current profile and every existing job snapshot (read only).
+// Equivalent values are ONE value (case-folded names and emails, digit-normalised phones, links without scheme/www/trailing slash), so duplicates and case variants add no rows; nothing is ever evicted.
 // Backups carry it (so a restore keeps the protection); the "export everything" zip carries it too (the export already holds the contact details in profile.json). "Delete everything" removes the database, and with it this list.
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { Db } from "./db.ts";
-import type { OwnFacts } from "../persona.ts";
+import { normaliseFact, type OwnFacts } from "../persona.ts";
 
 export const KINDS = ["name", "email", "phone", "linkedin", "github", "website"] as const;
 export type HistoryRow = { kind: string; value: string; first_seen: string };
-const clean = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+export const MAX_VALUE = 300, MAX_ROWS = 200_000;
+const MIN: Record<string, number> = { name: 2, email: 5, phone: 7, linkedin: 4, github: 4, website: 4 };
+const TABLE = "CREATE TABLE IF NOT EXISTS identity_history (kind TEXT NOT NULL, value TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (kind, value));"; // the migration makes it; this keeps a database opened by hand (a test, a restore) from failing a save
+const keep = (kind: string, raw: unknown): string => { if (typeof raw !== "string" || raw.length > 4 * MAX_VALUE) return ""; const v = normaliseFact(kind, raw); return v.length >= (MIN[kind] ?? 99) && v.length <= MAX_VALUE && (kind !== "email" || v.includes("@")) ? v : ""; };
 
-const ensure = (db: Db) => db.exec("CREATE TABLE IF NOT EXISTS identity_history (kind TEXT NOT NULL, value TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (kind, value));"); // the migration makes it; this keeps a database opened by hand (a test, a restore) from ever failing a save
-export function recordFacts(db: Db, facts: OwnFacts & { links?: string[] }, now: Date): void {
-  const at = now.toISOString(), rows: [string, string][] = [];
-  for (const k of KINDS) { const v = clean((facts as Record<string, unknown>)[k]); if (v.length >= 2) rows.push([k, v]); }
-  for (const l of facts.links ?? []) { const v = clean(l); if (v.length >= 4) rows.push(["website", v]); }
-  if (!rows.length) return;
-  const write = () => { ensure(db); for (const [k, v] of rows) db.run("INSERT OR IGNORE INTO identity_history(kind, value, first_seen) VALUES (?, ?, ?)", k, v, at); };
-  try { db.transaction(write); } catch { write(); } // already inside a transaction (a save): just write
+// Writes without opening a transaction of its own: call it inside the caller's transaction so a failure rolls everything back together. Throws on a database error.
+export function writeRows(db: Db, rows: { kind: string; value: string; first_seen: string }[]): void {
+  db.exec(TABLE);
+  for (const r of rows) db.run("INSERT OR IGNORE INTO identity_history(kind, value, first_seen) VALUES (?, ?, ?)", r.kind, r.value, r.first_seen);
 }
-// One OwnFacts per value, so each is masked on its own.
-export function loadHistory(db: Db): OwnFacts[] {
-  try { return db.all<HistoryRow>("SELECT kind, value, first_seen FROM identity_history ORDER BY first_seen, kind, value").map((r) => ({ [r.kind]: r.value }) as OwnFacts); } catch { return []; }
+const rowsOf = (facts: OwnFacts & { links?: string[] }, now: Date): HistoryRow[] => {
+  const at = now.toISOString(), out: HistoryRow[] = [];
+  for (const k of KINDS) { const v = keep(k, (facts as Record<string, unknown>)[k]); if (v) out.push({ kind: k, value: v, first_seen: at }); }
+  for (const l of facts.links ?? []) { const v = keep("website", l); if (v) out.push({ kind: "website", value: v, first_seen: at }); }
+  return out;
+};
+// Records the values of one set of hard facts. STRICT inside the caller's transaction (a write failure throws and rolls the save back).
+export function recordFactsStrict(db: Db, facts: OwnFacts & { links?: string[] }, now: Date): void { writeRows(db, rowsOf(facts, now)); }
+// The same, for callers that are not in a transaction.
+export function recordFacts(db: Db, facts: OwnFacts & { links?: string[] }, now: Date): void { const rows = rowsOf(facts, now); if (!rows.length) return; try { db.transaction(() => writeRows(db, rows)); } catch { writeRows(db, rows); } }
+
+// STRICT read: a failed read throws (it is NOT the same as an empty list: callers fail closed). Values come back normalised and deduplicated, one OwnFacts per value.
+export function readHistory(db: Db): OwnFacts[] {
+  const seen = new Set<string>(), out: OwnFacts[] = [];
+  for (const r of db.all<HistoryRow>("SELECT kind, value, first_seen FROM identity_history ORDER BY first_seen, kind, value")) { const v = keep(r.kind, r.value) || (typeof r.value === "string" ? normaliseFact(r.kind, r.value) : ""); if (v && !seen.has(`${r.kind}\n${v}`)) { seen.add(`${r.kind}\n${v}`); out.push({ [r.kind]: v } as OwnFacts); } }
+  return out;
 }
+export function loadHistory(db: Db): OwnFacts[] { try { return readHistory(db); } catch { return []; } } // for callers (tests, tools) that accept an empty answer
 export const exportHistory = (db: Db): HistoryRow[] => { try { return db.all<HistoryRow>("SELECT kind, value, first_seen FROM identity_history ORDER BY first_seen, kind, value"); } catch { return []; } };
-export function importHistory(db: Db, rows: unknown, now: Date): number {
-  if (!Array.isArray(rows)) return 0; let n = 0;
-  const write = () => { ensure(db); for (const r of rows as HistoryRow[]) { const v = clean(r?.value); if ((KINDS as readonly string[]).includes(r?.kind) && v.length >= 2) { db.run("INSERT OR IGNORE INTO identity_history(kind, value, first_seen) VALUES (?, ?, ?)", r.kind, v, typeof r.first_seen === "string" ? r.first_seen : now.toISOString()); n++; } } };
-  try { db.transaction(write); } catch { write(); } return n;
+// Checks a history file BEFORE anything is imported: shape and sizes. Returns the rows to write (normalised, deduplicated) or the reason it is refused.
+export function validateHistory(rows: unknown, now: Date): { ok: true; rows: HistoryRow[] } | { ok: false; reason: string } {
+  if (rows === undefined || rows === null) return { ok: true, rows: [] };
+  if (!Array.isArray(rows)) return { ok: false, reason: "the privacy list is not a list" };
+  if (rows.length > MAX_ROWS) return { ok: false, reason: "the privacy list is too long" };
+  const seen = new Set<string>(), out: HistoryRow[] = [];
+  for (const r of rows as Record<string, unknown>[]) {
+    if (!r || typeof r !== "object" || typeof r.kind !== "string" || !(KINDS as readonly string[]).includes(r.kind) || typeof r.value !== "string" || r.value.length > 4 * MAX_VALUE) return { ok: false, reason: "the privacy list has an entry that is not valid" };
+    if (r.first_seen !== undefined && (typeof r.first_seen !== "string" || r.first_seen.length > 40)) return { ok: false, reason: "the privacy list has an entry that is not valid" };
+    const v = keep(r.kind, r.value); if (!v) continue; // too short to mean anything: ignored, not an error
+    const key = `${r.kind}\n${v}`; if (seen.has(key)) continue; seen.add(key); out.push({ kind: r.kind, value: v, first_seen: typeof r.first_seen === "string" ? r.first_seen : now.toISOString() });
+  }
+  return { ok: true, rows: out };
 }
 // Start-up: every existing job snapshot (and the current profile) is read, nothing is written to a job folder.
 export async function seedFromJobs(db: Db, jobsDir: string, now: Date): Promise<number> {

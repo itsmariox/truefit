@@ -207,6 +207,29 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   const dst = openDb(":memory:"); migrate(dst, MIGRATIONS); const res = await B.restoreBackup(dst, d, made.file);
   ok("identity history: a backup carries every value ever saved, and a restore into a fresh database brings back the OLD address too", res.ok && IH.loadHistory(dst).some((f) => f.email === "former.address@example.org") && IH.loadHistory(dst).some((f) => f.email === "current.address@example.org"));
 }
+{ // atomic: the privacy list goes in the SAME transaction as the profile and settings; a failed history write rolls everything back and is reported
+  const IH = await import("../src/store/identity-history.ts"), d = mkdtempSync(path.join(os.tmpdir(), "cvapp-bk-atomic-")); roots.push(d); const { copyFileSync } = await import("node:fs");
+  const base = () => { const x = openDb(":memory:"); migrate(x, MIGRATIONS); saveProfile(x, priya, at(0)); setSettings(x, { tone: "concise" }, at(0)); return x; };
+  const state = (x: ReturnType<typeof openDb>) => JSON.stringify([x.all("SELECT doc, profile_format, updated_at FROM profile"), x.all("SELECT key, value FROM settings ORDER BY key"), IH.loadHistory(x)]);
+  const failing = (x: ReturnType<typeof openDb>) => { const run = x.run.bind(x); (x as { run: unknown }).run = (sql: string, ...p: never[]) => { if (/INSERT OR IGNORE INTO identity_history/.test(sql)) throw new Error("disk full"); return (run as (s: string, ...a: unknown[]) => unknown)(sql, ...p); }; };
+  copyFileSync(path.join(dir, "fixtures", "v0.0.1", "backup-v0.0.1.json"), path.join(d, "backup-v0.0.1.json"));
+  const a1 = base(), before = state(a1); failing(a1); const r1 = await B.restoreBackup(a1, d, "backup-v0.0.1.json");
+  ok("atomic restore (a): a forced privacy-list write failure on an OLD (v0.0.1) backup rolls back: the profile, the settings and the list are exactly as before, and an error is reported", !r1.ok && /nothing was changed/.test((r1 as { error: string }).error) && state(a1) === before);
+  const src = base(), made = await B.createBackup(src, d, { reason: "daily", now: at(5) }); if (!made.ok || !("file" in made)) throw new Error("backup failed");
+  const a2 = base(), before2 = state(a2); failing(a2); const r2 = await B.restoreBackup(a2, d, made.file);
+  ok("atomic restore (a2): the same for a NEW backup (with a privacy list)", !r2.ok && state(a2) === before2);
+  const bad = JSON.parse(readFileSync(path.join(d, made.file), "utf8")); bad.payload.identity = [{ kind: "email", value: "x".repeat(5000), first_seen: "t" }]; bad.sha256 = (await import("node:crypto")).createHash("sha256").update(JSON.stringify(bad.payload)).digest("hex"); writeFileSync(path.join(d, "backup-bad.json"), JSON.stringify(bad));
+  const a3 = base(), before3 = state(a3), r3 = await B.restoreBackup(a3, d, "backup-bad.json");
+  ok("atomic restore (b): a privacy list with an oversized value is refused BEFORE anything changes", !r3.ok && /privacy list/.test((r3 as { error: string }).error) && state(a3) === before3);
+}
+{ // size: equivalent values are one row; 500 values + a duplicate + a case variant -> 500 rows; nothing is evicted
+  const IH = await import("../src/store/identity-history.ts"), x = openDb(":memory:"); migrate(x, MIGRATIONS);
+  for (let i = 0; i < 500; i++) IH.recordFacts(x, { email: `user${i}@example.org` }, at(0));
+  IH.recordFacts(x, { email: "user7@example.org" }, at(1)); IH.recordFacts(x, { email: "USER7@Example.ORG " }, at(2));
+  IH.recordFacts(x, { phone: "+44 7700 900123" }, at(3)); IH.recordFacts(x, { phone: "07700-900-123" }, at(3)); IH.recordFacts(x, { name: "Will  Young" }, at(3)); IH.recordFacts(x, { name: "WILL young" }, at(3)); IH.recordFacts(x, { github: "https://www.GitHub.com/Alex/" }, at(3)); IH.recordFacts(x, { github: "github.com/alex" }, at(3));
+  const n = (k: string) => (x.get<{ n: number }>("SELECT COUNT(*) AS n FROM identity_history WHERE kind = ?", k) as { n: number }).n;
+  ok("size: 500 emails + an exact duplicate + a case variant -> 500 rows; names, links and phones in equivalent forms are one row each (phones differ by the country code, so two); no value is dropped", n("email") === 500 && n("name") === 1 && n("github") === 1 && n("phone") === 2 && IH.loadHistory(x).length === 504);
+}
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall backup tests passed" : `\n${failures} backup test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

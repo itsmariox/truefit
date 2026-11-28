@@ -3,7 +3,7 @@
 // Nothing here is Claude- or OpenAI-specific. The Claude implementation is claude-provider.ts; a fake provider for tests is in tests/ (and the app's test build).
 import type { ClaudeCall } from "./options.ts";
 import type { Mode } from "../access/state.ts";
-import { maskOwnFacts, type OwnFacts } from "../persona.ts";
+import { compileMasker, type Masker, type OwnFacts } from "../persona.ts";
 
 export type ProviderCall = ClaudeCall;                       // role label, model, system prompt, prompt, schema name, web search allowed, timeout
 export type Usage = { inTokens: number; outTokens: number; costUsd: number };
@@ -17,11 +17,12 @@ export type ProviderRun = { abort: AbortController; timedOut: () => boolean }; /
 
 // The ONE place every model call passes through: the person's own hard facts (name, email, phone, LinkedIn, GitHub, website) are masked in the system and user text of EVERY call (analyst, writer, checker, coach, importer, the job-ad check,
 // anything added later), whichever service answers. The prompt builders need not remember.
-// `facts` is one set or the UNION of several (the current saved details, the job's snapshot, a previous snapshot): every set is masked on every call.
-export function withOwnFactsMasking(inner: ModelProvider, facts: OwnFacts | OwnFacts[]): ModelProvider {
-  const sets = (Array.isArray(facts) ? facts : [facts]).filter((f) => Object.values(f).some(Boolean));
-  const all = (t: string, context: boolean) => sets.reduce((x, f) => maskOwnFacts(x, f, { context }), t);
-  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => inner.run({ ...call, system: all(call.system, false), prompt: all(call.prompt, true) /* the static skill text is never touched by the single-name-part rules */ }, o, mode) };
+// `facts` is one set, the UNION of several, or a function that returns them at the moment of the call (the identity history grows): the masker is compiled once per distinct list of values and reused.
+export type FactsSource = OwnFacts | OwnFacts[] | (() => OwnFacts | OwnFacts[]);
+export function withOwnFactsMasking(inner: ModelProvider, facts: FactsSource): ModelProvider {
+  let key = "", cached: Masker | null = null;
+  const masker = (): Masker => { const f = typeof facts === "function" ? facts() : facts, sets = (Array.isArray(f) ? f : [f]).filter((x) => Object.values(x).some(Boolean)), k = JSON.stringify(sets); if (!cached || k !== key) { cached = compileMasker(sets); key = k; } return cached; };
+  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => { const m = masker(); return inner.run({ ...call, system: m.mask(call.system), prompt: m.mask(call.prompt, { context: true }) /* the static skill text never gets the single-name-part rules */ }, o, mode); } };
 }
 export interface ModelProvider {
   readonly id: string;                                       // "claude", later "openai"

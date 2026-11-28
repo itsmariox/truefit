@@ -10,7 +10,7 @@ import { openDb } from "./db.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
-import { exportHistory, importHistory, recordFacts } from "./identity-history.ts";
+import { exportHistory, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
 import { countryName } from "../profile-countries.ts";
 import type { Profile } from "../profile.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2 } from "./profile-store.ts";
@@ -101,7 +101,7 @@ export async function exportAll(db: Db, jobsDir: string, outFile: string, o: { n
 }
 
 // ---------- reading and checking an export ----------
-type Read = { ok: true; manifest: Manifest; files: Files; profile: Profile2 | null; settings: Record<string, unknown> } | { ok: false; problems: string[] };
+type Read = { ok: true; manifest: Manifest; files: Files; profile: Profile2 | null; settings: Record<string, unknown>; history: HistoryRow[] } | { ok: false; problems: string[] };
 export async function readExport(zipFile: string, limits = LIMITS): Promise<Read> {
   let raw: Uint8Array;
   try { raw = new Uint8Array(await readFile(zipFile)); } catch { return { ok: false, problems: ["the file cannot be read"] }; }
@@ -148,7 +148,9 @@ export async function readExport(zipFile: string, limits = LIMITS): Promise<Read
     const st = files.get(`jobs/${f}/status.json`);
     try { const s = JSON.parse(strFromU8(st ?? new Uint8Array())); if (typeof s.id !== "string" || typeof s.status !== "string" || typeof s.created !== "string" || typeof s.updated !== "string") throw 0; } catch { return { ok: false, problems: [`job ${f.slice(0, 60)} has no readable status file`] }; }
   }
-  return { ok: true, manifest: m, files, profile, settings };
+  let history: HistoryRow[] = []; // the privacy list is checked (shape and sizes) BEFORE anything is imported
+  if (files.has("identity-history.json")) { let hj: unknown; try { hj = JSON.parse(strFromU8(files.get("identity-history.json")!)); } catch { return { ok: false, problems: ["identity-history.json cannot be read"] }; } const hv = validateHistory(hj, new Date(m.createdAt) as Date); if (!hv.ok) return { ok: false, problems: [`${hv.reason} in the export`] }; history = hv.rows; }
+  return { ok: true, manifest: m, files, profile, settings, history };
 }
 
 export async function inspectExport(zipFile: string, limits = LIMITS) {
@@ -187,8 +189,8 @@ export async function importExport(o: { zipFile: string; db: Db; jobsDir: string
     o.db.transaction(() => {
       o.db.exec("DELETE FROM profile; DELETE FROM settings WHERE key NOT LIKE 'telegram.%' AND key NOT LIKE 'claude.%' AND key NOT LIKE 'ai.%' AND key NOT LIKE 'openai.%';");
       if (r.profile) o.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", JSON.stringify(r.profile), PROFILE_FORMAT_LATEST, o.now.toISOString());
-      if (r.profile) { const c = r.profile.locked.contact; recordFacts(o.db, { name: r.profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, o.now); }
-      try { importHistory(o.db, JSON.parse(strFromU8(r.files.get("identity-history.json") ?? new Uint8Array())), o.now); } catch { /* an export without the list (or an older one) adds nothing */ }
+      if (r.profile) { const c = r.profile.locked.contact; recordFactsStrict(o.db, { name: r.profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, o.now); }
+      writeRows(o.db, r.history); // inside the same transaction: a failure rolls the profile and settings back too
       for (const [k, v] of settings) o.db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", k, JSON.stringify(v), o.now.toISOString());
     });
   } catch (e) { // put the old jobs back: the database transaction already rolled back

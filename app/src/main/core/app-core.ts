@@ -114,7 +114,7 @@ async function createCore(d: CoreDeps, db: Db) {
   try { dropRemovedSettings(db); } catch { log("old settings could not be cleaned up"); }
 
   // ---- access ----
-  const runtime = createAccessRuntime({ db, secrets: d.secrets, statusRunner: d.statusRunner, query: d.query, now, timers: d.timers, base: d.base, openai: d.openai });
+  const runtime = createAccessRuntime({ db, recoverHistory: async () => { if (profile) recordFacts(db, profile.identity, now()); await seedFromJobs(db, jobsDir, now()); }, secrets: d.secrets, statusRunner: d.statusRunner, query: d.query, now, timers: d.timers, base: d.base, openai: d.openai });
   const authBase = d.openai?.authBase ?? OPENAI_AUTH_BASE;
   let openaiSignInHandle: OpenAISignInHandle | null = null;
   // The ChatGPT sign-in opens ONLY an address on the sign-in service itself (a link built by the flow, checked again here).

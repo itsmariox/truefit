@@ -211,6 +211,19 @@ ok("importing into an empty app needs no confirmation and makes no backup (there
   const App2 = await makeApp(false), im = await X.importExport({ zipFile: z, db: App2.db, jobsDir: App2.jobsDir, backupsDir: App2.backupsDir, now: NOW, confirmReplace: true });
   ok("identity history: the export zip holds identity-history.json (listed in the manifest) and an import restores every value, the old address included", ex.ok && !!fl["identity-history.json"] && im.ok && IH.loadHistory(App2.db).some((f) => f.email === "former.address@example.org") && /Email:/.test(strFromU8(fl["profile.md"])));
 }
+{ // atomic import: a forced privacy-list write failure on a NEW export rolls the whole import back (profile, settings, jobs) and is reported; a bad history file is refused up front
+  const IH = await import("../src/store/identity-history.ts"), src = await makeApp(true), z = path.join(src.root, "atomic.zip"); await X.exportAll(src.db, src.jobsDir, z, { now: NOW });
+  const dst = await makeApp(true, 1), state = () => JSON.stringify([dst.db.all("SELECT doc, updated_at FROM profile"), dst.db.all("SELECT key, value FROM settings ORDER BY key"), IH.loadHistory(dst.db), readdirSync(dst.jobsDir).sort()]), before = state();
+  const run = dst.db.run.bind(dst.db); (dst.db as { run: unknown }).run = (sql: string, ...p: never[]) => { if (/INSERT OR IGNORE INTO identity_history/.test(sql)) throw new Error("disk full"); return (run as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
+  const bad = await X.importExport({ zipFile: z, db: dst.db, jobsDir: dst.jobsDir, backupsDir: dst.backupsDir, now: NOW, confirmReplace: true });
+  ok("atomic import (a): a forced privacy-list write failure rolls back the profile, settings and jobs, and an error is reported", !bad.ok && /nothing was changed/.test(String((bad as { error?: string }).error)) && state() === before);
+  (dst.db as { run: unknown }).run = run;
+  const files = unzipSync(new Uint8Array(readFileSync(z))); files["identity-history.json"] = strToU8(JSON.stringify([{ kind: "email", value: "y".repeat(5000), first_seen: "t" }]));
+  const man = JSON.parse(strFromU8(files["cvapp-export.json"])); man.files = Object.keys(files).filter((n) => n !== "cvapp-export.json").map((n) => ({ path: n, size: files[n].length, sha256: hash(files[n]) })); files["cvapp-export.json"] = strToU8(JSON.stringify(man));
+  const zb = path.join(src.root, "bad-history.zip"); writeFileSync(zb, zipSync(files));
+  const refused = await X.importExport({ zipFile: zb, db: dst.db, jobsDir: dst.jobsDir, backupsDir: dst.backupsDir, now: NOW, confirmReplace: true });
+  ok("atomic import (b): a privacy list with an oversized value is refused before anything changes", !refused.ok && /privacy list/.test(JSON.stringify(refused)) && state() === before);
+}
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall export tests passed" : `\n${failures} export test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

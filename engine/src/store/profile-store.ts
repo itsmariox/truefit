@@ -7,7 +7,7 @@ import type { Db } from "./db.ts";
 import { meetsStartGate, validateProfile, type Profile } from "../profile.ts";
 import { PROFILE_V2_VERSION, applyV1Edit, enforcePlaceholderRule, migrateV1ToV2, toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
-import { recordFacts } from "./identity-history.ts";
+import { recordFactsStrict } from "./identity-history.ts";
 import { unsupportedInProfile } from "../cv/html.ts";
 
 export const PROFILE_FORMAT_LATEST = PROFILE_V2_VERSION;
@@ -49,7 +49,7 @@ export function saveProfileV2(db: Db, profile: Profile2, now: Date, o: { covers?
   if (o.covers) for (const u of unsupportedInProfile(v1, o.covers)) warnings.push(`${u.where}: these characters cannot be printed in the CV font: ${u.chars.join(" ")}`);
   const doc = JSON.stringify(profile), c = profile.locked.contact;
   db.transaction(() => {
-    recordFacts(db, { name: profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, now); // every value ever saved is kept, for masking
+    recordFactsStrict(db, { name: profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, now); // every value ever saved is kept, for masking
     db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET doc = excluded.doc, profile_format = excluded.profile_format, updated_at = excluded.updated_at", doc, PROFILE_FORMAT_LATEST, now.toISOString());
   });
   return { ok: true, warnings };

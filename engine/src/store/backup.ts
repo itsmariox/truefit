@@ -8,7 +8,7 @@ import { SETTINGS } from "./settings-store.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile } from "./profile-store.ts";
 import { validateProfile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
-import { exportHistory, importHistory, recordFacts, type HistoryRow } from "./identity-history.ts";
+import { exportHistory, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
 import type { Profile2 } from "../profile-v2.ts";
 
 export const BACKUP_FORMAT = 1;
@@ -117,12 +117,16 @@ export async function restoreBackup(db: Db, dir: string, name: string): Promise<
     if (errs.length) return { ok: false, error: `the profile in this backup is not valid: ${errs[0]}` };
     profileDoc = JSON.stringify(p);
   }
+  const hist = validateHistory(payload.identity, new Date()); if (!hist.ok) return { ok: false, error: `${hist.reason} in this backup: nothing was restored` }; // checked BEFORE anything changes
   const settings = payload.settings.filter((s) => typeof s.key === "string" && typeof s.value === "string" && typeof s.updated_at === "string" && (SETTINGS as Record<string, unknown>)[s.key] !== undefined);
-  db.transaction(() => {
-    db.exec("DELETE FROM profile; DELETE FROM settings;");
-    if (payload.profile) db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", profileDoc, PROFILE_FORMAT_LATEST, payload.profile.updated_at);
-    for (const s of settings) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", s.key, s.value, s.updated_at);
-  });
-  importHistory(db, payload.identity, new Date()); if (payload.profile) { const pp = JSON.parse(profileDoc) as Profile2; recordFacts(db, { name: pp.locked.identity.name, email: pp.locked.contact.email, phone: pp.locked.contact.phone, linkedin: pp.locked.contact.linkedin, github: pp.locked.contact.github, website: pp.locked.contact.website, links: pp.locked.contact.links }, new Date()); }
+  try {
+    db.transaction(() => { // the profile, the settings and the privacy list go in together or not at all
+      db.exec("DELETE FROM profile; DELETE FROM settings;");
+      if (payload.profile) db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", profileDoc, PROFILE_FORMAT_LATEST, payload.profile.updated_at);
+      for (const s of settings) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", s.key, s.value, s.updated_at);
+      writeRows(db, hist.rows);
+      if (payload.profile) { const pp = JSON.parse(profileDoc) as Profile2; recordFactsStrict(db, { name: pp.locked.identity.name, email: pp.locked.contact.email, phone: pp.locked.contact.phone, linkedin: pp.locked.contact.linkedin, github: pp.locked.contact.github, website: pp.locked.contact.website, links: pp.locked.contact.links }, new Date()); }
+    });
+  } catch (e) { return { ok: false, error: `could not restore the backup (${(e as Error).message.slice(0, 80)}): nothing was changed` }; }
   return { ok: true, profile: !!payload.profile, settings: settings.length };
 }
