@@ -37,11 +37,13 @@ const CONTACTISH = /@[A-Za-z0-9-]+\.[A-Za-z]{2,}|linkedin\.com|\+\d[\d ()-]{7,}|
 // Where the person's name is, by code: an explicit name field ("Name:", "Full name:", "Candidate:") first, else a name-shaped line at the top. A line in ANY case counts when contact-header evidence
 // follows it (an email, a phone number or a LinkedIn link within the next three lines, or an email whose local part matches the line). Without that evidence it must look like a capitalised name and
 // must not be made of job-title words.
-const NAME_FIELD = /^(\s*(?:full\s+name|name|candidate)\s*[:\u2013\u2014-]\s*)(.+?)\s*$/i;
+const NAME_FIELD = /^(\s*(?:full\s+name|name|candidate)\s*[:\u2013\u2014-]\s*)(.*)$/i;
+// The value of a name field is parsed on its own: contacts written on the same line ("Name: Rhea Exampleperson | rhea@example.test") are cut off first.
+const fieldValue = (rest: string): string => rest.split(/\s*[|\u00b7\u2022\t]\s*|\s*,\s*(?=\S*@)/)[0].trim();
 const titleCase = (w: string) => w.charAt(0).toLocaleUpperCase() + w.slice(1);
 export function findName(raw: string): { name: string; line: string; field: boolean } | null {
-  const lines = raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 12);
-  for (const line of lines) { const m = line.match(NAME_FIELD); if (m && m[2].length <= 50 && !/[\d@:/|]/.test(m[2]) && m[2].trim().split(/\s+/).length <= 4) return { name: m[2].trim(), line, field: true }; }
+  const all = raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean), lines = all.slice(0, 12);
+  for (const line of all.slice(0, 15)) { const m = line.match(NAME_FIELD); if (!m) continue; const v = fieldValue(m[2]); if (v && v.length <= 50 && !/[\d@:/]/.test(v) && v.split(/\s+/).length <= 4) return { name: v.replace(/\s+/g, " "), line, field: true }; } // an explicit label counts anywhere in the first lines: blank lines do not end the search
   for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const line = lines[i];
     if (line.length > 50 || /[\d@:/|]/.test(line) || HEADINGS.test(line)) continue;
@@ -69,7 +71,7 @@ export function maskForImport(raw: string, o: { header?: boolean } = {}): string
   const text = String(raw).replace(/\r/g, ""), first = o.header !== false, found = first ? findName(text) : null, name = found?.name ?? null, hosts = first ? personalHosts(text, name) : [];
   let nameMasked = false; // only the guessed name LINE in the header block is masked: an unconfirmed guess never drives masking of its words elsewhere
   return text.split("\n").map((l) => {
-    let t = maskExtra(cleanText(l)); if (header && found && !nameMasked && t.trim() === found.line) { t = found.field ? t.replace(NAME_FIELD, "$1[name]") : "[name]"; nameMasked = true; } if (hosts.length) t = t.replace(ADDRESS, (m) => (hosts.includes(m.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase()) ? "[link]" : m)); if (labelsAnAddress(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
+    let t = maskExtra(cleanText(l)); if (found && !nameMasked && (header || found.field) && l.trim() === found.line) { t = found.field ? t.replace(new RegExp(`(?<![\\p{L}\\p{N}])${found.name.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+")}(?![\\p{L}\\p{N}])`, "iu"), "[name]") : "[name]"; nameMasked = true; } if (hosts.length) t = t.replace(ADDRESS, (m) => (hosts.includes(m.replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase()) ? "[link]" : m)); if (labelsAnAddress(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
     if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
     if (header && t.trim() && ++seen <= HEADER_LINES && !ROLE_LINE.test(t)) t = t.replace(ADDRESS, "[link]");
     return t;

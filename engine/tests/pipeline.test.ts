@@ -304,24 +304,42 @@ const ctxP = profileToPersona(priya, NOW);
 
 }
 
-// ---------- redaction does not depend on which profile the job is scored with ----------
+// ---------- redaction does not depend on which profile the job is scored with: the durable identity history ----------
 {
-  const { createSdkRunner } = await import("../src/agents/runner.ts");
-  const A = clone(priya), B = clone(priya); A.identity.email = "alex.old@example.org"; B.identity.email = "alex.new@example.org";
-  const payloads: string[] = [], r = rig(priya, { calls: [] }), cfg = { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 30, researchTimeoutSeconds: 30, maxAdChars: 30000 };
+  const { createSdkRunner } = await import("../src/agents/runner.ts"), { openDb } = await import("../src/store/db.ts"), { migrate } = await import("../src/store/migrate.ts"), { MIGRATIONS } = await import("../src/store/schema.ts");
+  const { saveProfile } = await import("../src/store/profile-store.ts"), { loadHistory, seedFromJobs, recordFacts } = await import("../src/store/identity-history.ts");
+  const A = clone(priya), B = clone(priya), C = clone(priya); A.identity.email = "alex.old@example.org"; B.identity.email = "alex.new@example.org"; C.identity.email = "alex.ancient@example.org";
+  const db = openDb(":memory:"); migrate(db, MIGRATIONS); const payloads: string[] = [], r = rig(priya, { calls: [] }), cfg = { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 30, researchTimeoutSeconds: 30, maxAdChars: 30000 };
+  let failWriterOnce = false; const refused = async (f: () => Promise<unknown>) => { try { await f(); return null; } catch (e) { return e; } };
+  const fresh = async (p: ReturnType<typeof PL.createPipeline>, id: string) => (await p.listJobs()).find((x) => x.id === id)!;
   const mk = (profile: Prof) => PL.createPipeline({ jobsDir: r.jobsDir, profile, config: { accent: "oxford", resumeProfile: "snapshot" }, renderer, fonts, now: () => NOW,
-    runnerFor: (p, o) => createSdkRunner({ profile: p, alsoMask: o?.alsoMask, tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), now: () => NOW, provider: { id: "fake", preflight: () => [], async run(call) {
+    runnerFor: (p) => createSdkRunner({ profile: p, alsoMask: loadHistory(db), tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), now: () => NOW, provider: { id: "fake", preflight: () => [], async run(call) {
       payloads.push(`${call.system}\n${call.prompt}`); const ctx = profileToPersona(p, NOW);
+      if (failWriterOnce && call.role === "writer") { failWriterOnce = false; return { type: "finished" as const, usage: null, answer: null, failure: { msg: "not logged in", type: "authentication_failed", status: null, text: "not logged in" } }; }
       const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, ctx.archetypes[0]?.id ?? null, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
       return { type: "finished" as const, usage: { inTokens: 1, outTokens: 1, costUsd: 0 }, answer }; } } }) });
-  const ad = "We are hiring a marketing lead in Leeds. A recruiter wrote: reach me, or write to alex.old@example.org and alex.new@example.org. ".repeat(8), seen = () => payloads.join("\n"), none = () => !/alex\.old@example\.org|alex\.new@example\.org/.test(seen());
-  const pa = mk(A), pb = mk(B), j1 = await pa.createJob(ad, "text"), j2 = await pa.createJob(ad + " Second.", "text");
-  payloads.length = 0; await pb.analyse(j1); // the profile was changed after the job was made: the job is still scored with its snapshot, but BOTH emails are hidden
-  ok("redaction union: the email was changed after the job was created: the Analyst payload carries neither the snapshot's nor the current email", payloads.length > 0 && none() && seen().includes("[email]"));
-  payloads.length = 0; await pa.analyse(j2); // analysed under the old details first
-  ok("redaction union: (before the change) the old email is hidden", payloads.length > 0 && !/alex\.old@example\.org/.test(seen()));
+  const ad = "We are hiring a marketing lead in Leeds. A recruiter wrote: reach me at alex.old@example.org or alex.new@example.org. ".repeat(6), seen = () => payloads.join("\n"), none = () => !/alex\.(old|new|ancient)@example\.org/.test(seen());
+  saveProfile(db, A, NOW); const pa = mk(A), j1 = await pa.createJob(ad, "text"), j2 = await pa.createJob(ad + " Two.", "text"), j3 = await pa.createJob(ad + " Three.", "text");
+  await pa.analyse(j1); await pa.analyse(await fresh(pa, j2.id)); await pa.analyse(await fresh(pa, j3.id));
+  saveProfile(db, B, NOW); const pb = mk(B); // the email is changed
+  ok("identity history: every value ever saved is kept (append-only), the old email stays after a change", loadHistory(db).some((f) => f.email === "alex.old@example.org") && loadHistory(db).some((f) => f.email === "alex.new@example.org"));
+  payloads.length = 0; await pb.analyse(await fresh(pb, j1.id));
+  ok("identity history: reanalysis after the change: neither email in any payload", payloads.length > 0 && none());
   payloads.length = 0; const j2b = (await pb.listJobs()).find((x) => x.id === j2.id)!; await pb.build(j2b, { refreshProfile: true });
-  ok("redaction union: Build with refreshProfile after the change sends neither the previous snapshot's email nor the current one (Writer, Checker and Coach payloads)", payloads.length > 0 && none());
+  ok("identity history: Build with refreshProfile (a successful refresh): neither email in any payload", payloads.length > 0 && none());
+  for (const kind of ["cover-note", "interview-prep", "recruiter-message", "company-brief"] as const) { payloads.length = 0; const jj = (await pb.listJobs()).find((x) => x.id === j2.id)!; await pb.extra(jj, kind);
+    ok(`identity history: after the successful refresh, the ${kind} extra (the Telegram recruiter message and company brief use the same call) sends neither email`, payloads.length > 0 && none()); }
+  // a refresh that pauses (the sign-in fails at the Writer), then a restart (a NEW pipeline over the same folders and the same history), then Resume
+  const j3b = (await pb.listJobs()).find((x) => x.id === j3.id)!; failWriterOnce = true; payloads.length = 0;
+  const paused = await refused(() => pb.build(j3b, { refreshProfile: true })); const stJob = (await pb.listJobs()).find((x) => x.id === j3.id)!;
+  ok("identity history: a refresh that pauses at the Writer leaves a paused job (nothing sent with an email)", paused !== null && stJob.status === "paused" && none());
+  const restarted = mk(B); payloads.length = 0; await restarted.resume(stJob);
+  ok("identity history: after a restart, Resume of the paused refresh sends neither email (the history is in the database, not in memory)", payloads.length > 0 && none());
+  // start-up seeding: an old job snapshot holds an email the history never saw
+  const snapJob = (await pb.listJobs())[0], oldSnap = JSON.parse(readFileSync(path.join(snapJob.dir, "profile-snapshot.json"), "utf8")); oldSnap.identity.email = "alex.legacy@example.org"; writeFileSync(path.join(snapJob.dir, "profile-snapshot.json"), JSON.stringify(oldSnap));
+  const before = readFileSync(path.join(snapJob.dir, "profile-snapshot.json"), "utf8"); await seedFromJobs(db, r.jobsDir, NOW);
+  ok("identity history: start-up seeding reads every existing job snapshot (read only: no job file changes) and the legacy email becomes masked", loadHistory(db).some((f) => f.email === "alex.legacy@example.org") && readFileSync(path.join(snapJob.dir, "profile-snapshot.json"), "utf8") === before);
+  void recordFacts; void C;
 }
 
 // ---------- the Writer changes focus; the layout choice ----------

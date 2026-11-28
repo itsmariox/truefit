@@ -164,6 +164,13 @@ const snapshot = (d: string) => filesUnder(d).map((f) => path.relative(d, f) + "
   ok("after saving, backing up and exporting, neither secret appears in any file of the data folder (database, log, backups, jobs) nor inside the export zip", !anyFileHas(W.dataDir, CANARY_API) && !anyFileHas(W.dataDir, CANARY_BOT) && Object.entries(z).every(([n, b]) => n.endsWith(".pdf") || (!strFromU8(b).includes(CANARY_API) && !strFromU8(b).includes(CANARY_BOT))));
   W.db.close();
 }
+{ // "Delete everything" also removes the identity history (it lives in the database that is deleted)
+  const IH = await import("../src/store/identity-history.ts"), W = await world(); IH.recordFacts(W.db, { email: "old.address@example.org", name: "Old Name" }, new Date());
+  ok("identity history: it is there before", IH.loadHistory(W.db).some((f) => f.email === "old.address@example.org"));
+  const r = await D.deleteEverything({ dataDir: W.dataDir, db: W.db, secrets: W.secrets, confirmed: true, tmpDir: W.tmp });
+  mkdirSync(W.dataDir, { recursive: true }); const again = openDb(path.join(W.dataDir, DB_FILE)); migrate(again, MIGRATIONS);
+  ok("identity history: Delete everything removes it with the database (a fresh database has none)", r.ok && IH.loadHistory(again).length === 0); again.close();
+}
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall delete tests passed" : `\n${failures} delete test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

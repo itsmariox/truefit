@@ -123,6 +123,10 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
 { // round 3: first-import name headers, through the importer payload
   const { maskForImport } = await import("../src/profile-import.ts"), blank = clone(priya); for (const k of ["github", "website", "email", "phone", "linkedin"]) delete (blank.identity as Record<string, unknown>)[k]; blank.identity.name = "";
   const cases: [string, string, string][] = [
+    ["a name field after a heading and a blank line", ["Curriculum Vitae", "", "Name: Rhea Exampleperson", "rhea@example.org", "", "Experience", "Head of Sales at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
+    ["a name field with extra spaces in the label", ["Full   name: Rhea Exampleperson", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
+    ["a name field with inline contact details", ["Name: Rhea Exampleperson | rhea@example.test", "Leeds", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
+    ["a name field with a comma before the email", ["Name:  Rhea   Exampleperson, rhea@example.test", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "Rhea"],
     ["an explicit name field", ["Name: Rhea Exampleperson", "rhea@example.org", "", "Experience", "Head of Sales at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
     ["an explicit Candidate field in lower case", ["candidate: Rhea Exampleperson", "07700 900555", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "Rhea Exampleperson"],
     ["a lowercase name header above its matching email", ["rhea exampleperson", "rhea.exampleperson@example.org", "", "Experience", "Marketing Lead at Acme 2019-2023"].join("\n"), "rhea exampleperson"],

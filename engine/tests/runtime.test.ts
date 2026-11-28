@@ -168,5 +168,13 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   await r.rt.checkAd(ad, { name: "Will Young", email: "rhea@example.test", phone: "+44 7700 900123" }); const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("round 2 (job-ad check): longer words and other people's addresses stay whole; the person's own name field, greeting, sign-off and number in a longer digit run are masked", ["Name: Willow", "Candidate: Will Youngman", "From: will.other@another.example.test"].every((x) => sent.includes(x)) && sent.includes("Name: [name]") && sent.includes("Hi [name], ok") && sent.includes("Reference 2025 [phone]") && sent.includes("Thanks, [name].")); r.cleanup();
 }
+{ // the REAL wiring: the runtime masks the union of the current details and the identity history (every value ever saved) on the job-ad check and on the pipeline's calls
+  const r = await rig({ mode: "subscription" }), { saveProfile } = await import("../src/store/profile-store.ts"), A = JSON.parse(JSON.stringify(priya)), B = JSON.parse(JSON.stringify(priya)); A.identity.email = "alex.old@example.org"; B.identity.email = "alex.new@example.org";
+  saveProfile(r.db, A, new Date(T0)); saveProfile(r.db, B, new Date(T0 + 1000));
+  const ad = "We are hiring a marketing lead in Leeds. Recruiter: alex.old@example.org / alex.new@example.org. ".repeat(10); r.calls.length = 0;
+  await r.rt.checkAd(ad, { name: B.identity.name, email: B.identity.email }); const j = await r.pl.createJob(ad, "text"); try { await r.pl.analyse(j); } catch { /* only the payloads matter here */ }
+  const sent = (r.calls as unknown as { prompt: string }[]).map((c) => c.prompt).join("\n");
+  ok("identity history (real wiring): the job-ad check and the pipeline's analysis, after the saved email changed, carry neither the old nor the current email", r.calls.length >= 2 && !/alex\.(old|new)@example\.org/.test(sent) && sent.includes("[email]")); r.cleanup();
+}
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

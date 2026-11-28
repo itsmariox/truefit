@@ -12,7 +12,6 @@ import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 
 import path from "node:path";
 import { EXIT, PAUSABLE } from "./agents/errors.ts";
 import type { AgentRunner } from "./agents/runner.ts";
-import { ownFactsOf, type OwnFacts } from "./persona.ts";
 import { normalise, oneLine, quoteExists, scanForInjection } from "./checks.ts";
 import { makeCv } from "./cv/fit.ts";
 import type { Accent, FontUrls } from "./cv/html.ts";
@@ -38,7 +37,7 @@ export type PipelineConfig = { accent: Accent; resumeProfile: "snapshot" | "curr
 export type PipelineDeps = {
   jobsDir: string;                                  // REQUIRED: never guessed, so a run can never write jobs into the wrong place
   profile: Profile;                                 // the user's current profile; each job keeps its own snapshot (see config.resumeProfile)
-  runnerFor: (profile: Profile, o?: { alsoMask?: OwnFacts[] }) => AgentRunner;     // a runner bound to ONE profile (the job's)
+  runnerFor: (profile: Profile) => AgentRunner;     // a runner bound to ONE profile (the job's)
   renderer: PdfRenderer; fonts: FontUrls; config: PipelineConfig; now?: () => Date;
   onStep?: (e: { jobId: string; scope: string; name: string; phase: "start" | "done" }) => void; // a step of a run begins or ends (the app shows which agent is working); never called for a kept step; an error in it never breaks a job
   onJobChange?: (job: JobState) => void;           // called after every saved job state (the History index listens); an error in it never breaks a job
@@ -256,17 +255,16 @@ export function createPipeline(d: PipelineDeps) {
     await rename(s.dir, dir);
     return { ...s, dir };
   }
-  const snapshotFacts = async (dir: string): Promise<OwnFacts> => { try { return ownFactsOf(JSON.parse(await readFile(path.join(dir, "profile-snapshot.json"), "utf8")) as Profile); } catch { return {}; } };
   // The profile a job uses: its own snapshot (default), or the current profile (the setting), in which case a changed profile discards the kept steps.
-  async function context(job: JobState, earlier: OwnFacts[] = []) {
+  async function context(job: JobState) {
     const snap = path.join(job.dir, "profile-snapshot.json");
     const raw: Profile = await readJson(snap).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => d.profile); // a snapshot written by v0.0.1 is upgraded as it is read; the file itself is left as it is
     let profile = holdPlaceholders(raw); // facts that still hold a redaction placeholder are not usable (in memory only: the file is not rewritten)
     if (d.config.resumeProfile === "current" && hashOf(raw) !== hashOf(d.profile)) {
       profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
     } else if (!(await stat(snap).catch(() => null))) await writeFile(snap, JSON.stringify(profile, null, 2), "utf8");
-    // Redaction is decoupled from the profile the job is SCORED with: every call hides the current saved details, the snapshot's, and (on a refresh) the previous snapshot's.
-    return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile, { alsoMask: [ownFactsOf(d.profile), ownFactsOf(raw), ...earlier] }) };
+    // Redaction does not depend on the profile the job is scored with: the runner masks every hard fact ever saved (the identity history, see access/runtime.ts).
+    return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile) };
   }
 
   // A job started by an older version can hold a fact that is now on hold (its snapshot has a redaction placeholder in a fact). Such a job is READ-ONLY for model work: everything already made stays
@@ -308,8 +306,8 @@ export function createPipeline(d: PipelineDeps) {
     let cur = job;
     return guard(() => cur, "build", async () => {
       // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it: new snapshot, build starts over.
-      const earlier: OwnFacts[] = []; if (o.refreshProfile) { earlier.push(await snapshotFacts(cur.dir)); await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
-      const { profile, ctx, run } = await context(cur, earlier);
+      if (o.refreshProfile) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
+      const { profile, ctx, run } = await context(cur);
       const dir = () => cur.dir;
       const P = stepper(dir, "build", (name, phase) => d.onStep?.({ jobId: cur.id, scope: "build", name, phase }));
       if (o.restart) await P.clear();

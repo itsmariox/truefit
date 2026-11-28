@@ -8,6 +8,8 @@ import { SETTINGS } from "./settings-store.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile } from "./profile-store.ts";
 import { validateProfile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
+import { exportHistory, importHistory, recordFacts, type HistoryRow } from "./identity-history.ts";
+import type { Profile2 } from "../profile-v2.ts";
 
 export const BACKUP_FORMAT = 1;
 export const KEEP_BACKUPS = 3;        // the newest three regular backups (daily, pre-update, pre-migration) ...
@@ -16,7 +18,7 @@ export const CHANGE_AFTER_MS = 3600_000, DAILY_AFTER_MS = 86400_000;
 export const MAX_BACKUP_BYTES = 5_000_000; // a profile is a few tens of KB; a backup over this is refused as a sign that something is wrong
 export type BackupReason = "daily" | "change" | "pre-update" | "pre-migration" | "pre-import";
 type SettingRow = { key: string; value: string; updated_at: string };
-type Payload = { profile: { doc: string; profile_format: number; updated_at: string } | null; settings: SettingRow[] };
+type Payload = { profile: { doc: string; profile_format: number; updated_at: string } | null; settings: SettingRow[]; identity?: HistoryRow[] };
 type BackupFile = { backupFormat: number; createdAt: string; reason: BackupReason; sha256: string; payload: Payload };
 export type BackupInfo = { file: string; createdAt: string | null; reason: BackupReason | null; valid: boolean; problem?: string; sha256?: string; newer?: boolean }; // newer: made by a newer version of the app (not usable here, never deleted here)
 
@@ -27,6 +29,7 @@ export async function createBackup(db: Db, dir: string, o: { reason: BackupReaso
   const payload: Payload = {
     profile: db.get<{ doc: string; profile_format: number; updated_at: string }>("SELECT doc, profile_format, updated_at FROM profile WHERE id = 1") ?? null,
     settings: db.all<SettingRow>("SELECT key, value, updated_at FROM settings ORDER BY key"),
+    identity: exportHistory(db), // every hard fact ever saved: a restore keeps the masking protection
   };
   if (!payload.profile && !payload.settings.length) return { ok: true, skipped: "nothing to back up" };
   // A profile that does not load (damaged, or from a newer app) is NEVER backed up: the backup would pass its own checksum yet be useless, and it would push the last good one out.
@@ -120,5 +123,6 @@ export async function restoreBackup(db: Db, dir: string, name: string): Promise<
     if (payload.profile) db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", profileDoc, PROFILE_FORMAT_LATEST, payload.profile.updated_at);
     for (const s of settings) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", s.key, s.value, s.updated_at);
   });
+  importHistory(db, payload.identity, new Date()); if (payload.profile) { const pp = JSON.parse(profileDoc) as Profile2; recordFacts(db, { name: pp.locked.identity.name, email: pp.locked.contact.email, phone: pp.locked.contact.phone, linkedin: pp.locked.contact.linkedin, github: pp.locked.contact.github, website: pp.locked.contact.website, links: pp.locked.contact.links }, new Date()); }
   return { ok: true, profile: !!payload.profile, settings: settings.length };
 }

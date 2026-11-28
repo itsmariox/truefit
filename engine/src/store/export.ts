@@ -10,6 +10,7 @@ import { openDb } from "./db.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
+import { exportHistory, importHistory, recordFacts } from "./identity-history.ts";
 import { countryName } from "../profile-countries.ts";
 import type { Profile } from "../profile.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2 } from "./profile-store.ts";
@@ -22,7 +23,7 @@ import { jobFolders, runningJobs } from "./delete.ts";
 export const EXPORT_FORMAT = 1;
 export const LIMITS = { entries: 20_000, fileBytes: 50_000_000, totalBytes: 500_000_000, nameLen: 120 };
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
-const FIXED = new Set(["profile.json", "profile.md", "settings.json", "history.csv"]);
+const FIXED = new Set(["profile.json", "profile.md", "settings.json", "history.csv", "identity-history.json"]);
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const stamp = (d: Date) => d.toISOString().replace(/[:.]/g, "-");
 // The Telegram pairing and the way THIS Mac connects to Claude (mode, notice) describe this Mac, not the user's data: never exported, never imported.
@@ -56,6 +57,7 @@ export async function exportAll(db: Db, jobsDir: string, outFile: string, o: { n
   else if (prof.status !== "none") warnings.push(`the profile was left out of the export: ${prof.status === "damaged" ? prof.reason : "it was written by a newer version of the app"}`);
   const settings = Object.fromEntries(Object.entries(getSettings(db).settings).filter(([k]) => exportable(k)));
   files.set("settings.json", strToU8(JSON.stringify(settings, null, 2)));
+  files.set("identity-history.json", strToU8(JSON.stringify(exportHistory(db), null, 2))); // every hard fact ever saved (the export already holds the current ones in profile.json): a restore keeps the masking protection
   // The History table is built from the job folders themselves (the folders are the truth), not from the index.
   const scratch = openDb(":memory:"); migrate(scratch, MIGRATIONS);
   const idx = await rebuildIndex(scratch, jobsDir);
@@ -99,7 +101,7 @@ export async function exportAll(db: Db, jobsDir: string, outFile: string, o: { n
 }
 
 // ---------- reading and checking an export ----------
-type Read = { ok: true; manifest: Manifest; files: Files; profile: Profile | Profile2 | null; settings: Record<string, unknown> } | { ok: false; problems: string[] };
+type Read = { ok: true; manifest: Manifest; files: Files; profile: Profile2 | null; settings: Record<string, unknown> } | { ok: false; problems: string[] };
 export async function readExport(zipFile: string, limits = LIMITS): Promise<Read> {
   let raw: Uint8Array;
   try { raw = new Uint8Array(await readFile(zipFile)); } catch { return { ok: false, problems: ["the file cannot be read"] }; }
@@ -185,6 +187,8 @@ export async function importExport(o: { zipFile: string; db: Db; jobsDir: string
     o.db.transaction(() => {
       o.db.exec("DELETE FROM profile; DELETE FROM settings WHERE key NOT LIKE 'telegram.%' AND key NOT LIKE 'claude.%' AND key NOT LIKE 'ai.%' AND key NOT LIKE 'openai.%';");
       if (r.profile) o.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", JSON.stringify(r.profile), PROFILE_FORMAT_LATEST, o.now.toISOString());
+      if (r.profile) { const c = r.profile.locked.contact; recordFacts(o.db, { name: r.profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, o.now); }
+      try { importHistory(o.db, JSON.parse(strFromU8(r.files.get("identity-history.json") ?? new Uint8Array())), o.now); } catch { /* an export without the list (or an older one) adds nothing */ }
       for (const [k, v] of settings) o.db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", k, JSON.stringify(v), o.now.toISOString());
     });
   } catch (e) { // put the old jobs back: the database transaction already rolled back

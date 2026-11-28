@@ -18,6 +18,7 @@ import { checkLoginStatus, type StatusRunner } from "./status.ts";
 import { minimalEnv } from "../agents/options.ts";
 import type { Mode } from "./state.ts";
 import { withOwnFactsMasking } from "../agents/provider.ts";
+import { loadHistory } from "../store/identity-history.ts";
 import type { OwnFacts } from "../persona.ts";
 import { checkJobAd, CLAUDE_GATE_MODEL, OPENAI_GATE_MODEL, type AdGateResult } from "./adgate.ts";
 import { createClaudeProvider } from "../agents/claude-provider.ts";
@@ -50,14 +51,14 @@ export function createAccessRuntime(d: RuntimeDeps) {
   return {
     access, planAuth, planStore, openaiProvider,
     authBase: d.openai?.authBase,
-    runnerFor(profile: Profile, o: { alsoMask?: OwnFacts[] } = {}): AgentRunner {
+    runnerFor(profile: Profile): AgentRunner {
       return async (dir, role, mode) => {
         const chosen = (settings()["claude.mode"] as Mode | null) ?? null, openai = access.provider() === "openai", who = openai ? "OpenAI" : "Claude";
         // Backstop for the rule "a job is carried on only by the service that started it" (the app refuses earlier, with words; this keeps any other path honest). Nothing is sent.
         const startedWith = otherService(dir, access.provider()); if (startedWith) return { code: EXIT.setup as number, log: `call not started: this job was started with ${startedWith}` };
         markJobService(dir, access.provider());
         if (!chosen) return notReady(`no way to connect to ${who} has been chosen`);
-        const common = { ...d.base, profile, alsoMask: o.alsoMask, mode: chosen, now: d.base.now ?? d.now, onUsage: (r: Parameters<typeof recordUsage>[1]) => { try { recordUsage(d.db, { ...r, provider: access.provider() }); } catch { /* the ledger must never break a job */ } } };
+        const common = { ...d.base, profile, alsoMask: loadHistory(d.db) /* every hard fact ever saved, read at the moment of the call */, mode: chosen, now: d.base.now ?? d.now, onUsage: (r: Parameters<typeof recordUsage>[1]) => { try { recordUsage(d.db, { ...r, provider: access.provider() }); } catch { /* the ledger must never break a job */ } } };
         const inner = openai
           ? createSdkRunner({ ...common, config: { ...d.base.config, models: d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS }, provider: d.base.provider ?? openaiProvider })
           : createSdkRunner({ ...common, query: d.query });
@@ -73,7 +74,7 @@ export function createAccessRuntime(d: RuntimeDeps) {
       if (!chosen) return { verdict: "unsure", why: "no way to connect has been chosen" };
       const provider = d.base.provider ?? (openai ? openaiProvider : createClaudeProvider({ query: d.query, env: minimalEnv(d.base.env ?? process.env, { configDir: d.base.configDir }), tmpRoot: d.base.tmpRoot }));
       const main = openai ? (d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS).analyst : d.base.config.models.analyst, cheap = openai ? OPENAI_GATE_MODEL : CLAUDE_GATE_MODEL;
-      return checkJobAd(text, { provider: withOwnFactsMasking(provider, own), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
+      return checkJobAd(text, { provider: withOwnFactsMasking(provider, [own, ...loadHistory(d.db)]), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
     },
     // The words for a paused job, with what is known now (the reset time of a limit).
     describePause(kind: PauseKind, o: { pausable?: boolean; details?: string } = {}): Message {

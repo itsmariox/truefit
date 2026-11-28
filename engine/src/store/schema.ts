@@ -2,6 +2,7 @@
 import type { Migration } from "./migrate.ts";
 import { PROFILE_V2_VERSION } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
+import { recordFacts } from "./identity-history.ts";
 
 export const MIGRATIONS: Migration[] = [
   {
@@ -87,6 +88,15 @@ export const MIGRATIONS: Migration[] = [
       if (!row || row.profile_format >= PROFILE_V2_VERSION) return;
       const { profile } = upgradeProfileDoc(JSON.parse(row.doc), row.updated_at); // the time of the last save, never the clock: the same data always upgrades to the same document
       db.run("UPDATE profile SET doc = ?, profile_format = ? WHERE id = 1", JSON.stringify(profile), PROFILE_V2_VERSION);
+    },
+  },
+  {
+    // The durable, append-only list of every hard fact the person has ever saved (see identity-history.ts), seeded here from the profile already stored.
+    version: 7, name: "identity history",
+    up(db) {
+      db.exec("CREATE TABLE IF NOT EXISTS identity_history (kind TEXT NOT NULL, value TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (kind, value));");
+      const row = db.get<{ doc: string; updated_at: string }>("SELECT doc, updated_at FROM profile WHERE id = 1");
+      if (row) { try { const p = upgradeProfileDoc(JSON.parse(row.doc), row.updated_at).profile; recordFacts(db, { name: p.locked.identity.name, email: p.locked.contact.email, phone: p.locked.contact.phone, linkedin: p.locked.contact.linkedin, github: p.locked.contact.github, website: p.locked.contact.website, links: p.locked.contact.links }, new Date(row.updated_at)); } catch { /* an unreadable profile adds nothing */ } }
     },
   },
 ];

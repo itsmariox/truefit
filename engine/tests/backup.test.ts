@@ -200,6 +200,13 @@ const mode = (p: string) => statSync(p).mode & 0o777;
     ok("removed setting: the stored showRightToWork row is physically deleted by the upgrade (absent from the table); other rows are untouched", od.all("SELECT * FROM settings WHERE key = 'showRightToWork'").length === 0 && od.all("SELECT key FROM settings").map((r) => r.key).sort().join() === "someOtherKey,tone"); }
   ok("removed setting: trying to set it is refused like any unknown setting", (() => { const r = setSettings(old, { showRightToWork: true } as never, at(0)); return !r.ok; })());
 }
+{ // the identity history travels in a backup: a restore keeps the masking protection, even into a fresh database; an older backup without it still restores
+  const IH = await import("../src/store/identity-history.ts"), d = mkdtempSync(path.join(os.tmpdir(), "cvapp-bk-ih-")); roots.push(d);
+  const src = openDb(":memory:"); migrate(src, MIGRATIONS); const old = clone(priya); old.identity.email = "former.address@example.org"; saveProfile(src, old, at(0)); const cur = clone(priya); cur.identity.email = "current.address@example.org"; saveProfile(src, cur, at(1));
+  const made = await B.createBackup(src, d, { reason: "daily", now: at(2) }); if (!made.ok || !("file" in made)) throw new Error("backup failed");
+  const dst = openDb(":memory:"); migrate(dst, MIGRATIONS); const res = await B.restoreBackup(dst, d, made.file);
+  ok("identity history: a backup carries every value ever saved, and a restore into a fresh database brings back the OLD address too", res.ok && IH.loadHistory(dst).some((f) => f.email === "former.address@example.org") && IH.loadHistory(dst).some((f) => f.email === "current.address@example.org"));
+}
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall backup tests passed" : `\n${failures} backup test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
