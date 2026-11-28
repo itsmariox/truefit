@@ -104,6 +104,15 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
   ok("own links: github.com/alex is masked in every form (scheme, www, slash, path, punctuation, case)", [m("see github.com/alex"), m("https://github.com/alex/"), m("WWW.GitHub.com/alex."), m("(github.com/alex)"), m("github.com/alex/repo | x"), m("alex.example.dev, hi")].every((t) => /\[link\]/.test(t) && !/alex/i.test(t.replace("[link]", ""))));
   ok("own links: a different account or a longer handle is NOT touched (github.com/alexander, github.com/alex-two, github.com/alex_2, notgithub.com/alex), nor a company URL", ["github.com/alexander", "https://github.com/alex-two/x", "github.com/alex_2", "notgithub.com/alex", "https://jobs.acme.example/careers", "xalex.example.dev"].every((t) => m(`x ${t} y`) === `x ${t} y`));
 }
+{ // FIRST import, blank profile (nothing saved to mask): a personal website in the CV text must not reach the importer, an employer's address must
+  const { maskForImport } = await import("../src/profile-import.ts"), blank = clone(priya); delete blank.identity.github; delete blank.identity.website;
+  const raw = "Jane Doe\nMarketing Lead\nPersonal website: https://portfolio.example.test/\njane.example.dev | Leeds\n\nExperience\nAcme Ltd (www.acme-corp.example) 2020-2023\nRan campaigns, see https://acme.example/case";
+  const d = job(); writeFileSync(path.join(d, "cv-source.txt"), maskForImport(raw)); const q = mkQuery({}); await runner(q, { profile: blank })(d, "importer");
+  ok("privacy: a first CV import with a blank profile redacts the personal website (labelled line and header address) before the importer sees it, and keeps the employer's addresses", q.seen.length === 1 && !/portfolio\.example\.test|jane\.example\.dev/.test(q.seen[0].prompt) && q.seen[0].prompt.includes("www.acme-corp.example") && q.seen[0].prompt.includes("https://acme.example/case") && q.seen[0].prompt.includes("Marketing Lead"));
+}
+{ const { maskOwnLinks } = await import("../src/persona.ts"), w = (t: string) => maskOwnLinks(t, ["portfolio.example.test", "https://portfolio.example.test/"]);
+  ok("own links: the saved host is matched as a WHOLE hostname: a longer host (.co.uk, -x, a subdomain label after it) is untouched, sentence-ending punctuation still masks", w("https://portfolio.example.test.co.uk/jobs") === "https://portfolio.example.test.co.uk/jobs" && w("portfolio.example.test-x.com") === "portfolio.example.test-x.com" && w("portfolio.example.testing") === "portfolio.example.testing" && w("see portfolio.example.test.") === "see [link]." && w("see https://portfolio.example.test/work, ok") === "see [link], ok" && w("(portfolio.example.test)") === "([link])");
+}
 { // the person's own GitHub and website links are in the CV the Checker reads back from the PDF: they must never reach any model prompt
   const own = clone(priya); own.identity.github = "github.com/example-person"; own.identity.website = "https://portfolio.example.test/";
   const cvText = "PRIYA NAIR\npriya.nair@example.com | github.com/example-person | portfolio.example.test | https://github.com/example-person/repo | WWW.Portfolio.Example.Test/about\nSome CV text";

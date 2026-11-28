@@ -33,7 +33,7 @@ export function maskOwnLinks(text: string, links: (string | undefined)[]): strin
   for (const l of links) {
     const core = (l ?? "").trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/\s]+$/, "");
     if (core.length < 4) continue;
-    out = out.replace(new RegExp(`(?<![\\w.@/-])(?:https?://)?(?:www\\.)?${esc(core)}(?![\\w-])(?:/[^\\s|)]*)?`, "gi"), "[link]");
+    out = out.replace(new RegExp(`(?<![\\w.@/-])(?:https?://)?(?:www\\.)?${esc(core)}(?![\\w-])(?!\\.[A-Za-z0-9])(?:/[^\\s|)]*)?`, "gi"), (m) => "[link]" + (m.match(/[.,;:!?]+$/)?.[0] ?? "")); // sentence punctuation after the link stays
   }
   return out;
 }

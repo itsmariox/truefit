@@ -12,7 +12,22 @@ const EXTRA_PHONE = /(?<![\d/])(?:\+|00[ ]?)?\(?\d{2,5}\)?[ .-]?\d{3,4}[ .-]?\d{
 const OBFUSCATED_EMAIL = /[\w.+-]+\s*[\[(]\s*at\s*[\])]\s*[\w-]+(?:\s*[\[(]\s*dot\s*[\])]\s*|\.)[\w.-]+/gi;
 const PROFILE_LINK = /\b(?:https?:\/\/)?(?:www\.)?(?:github\.com|gitlab\.com|twitter\.com|x\.com|instagram\.com|facebook\.com|behance\.net|dribbble\.com|medium\.com)\/[^\s|,;]+/gi;
 const maskExtra = (l: string) => l.replace(OBFUSCATED_EMAIL, "[email]").replace(PROFILE_LINK, "[link]").replace(EXTRA_PHONE, (m) => (m.replace(/\D/g, "").length >= 9 && (/^[+0(]/.test(m.trim()) || /\d\.\d/.test(m)) ? "[phone]" : m));
-export function maskForImport(raw: string): string { return String(raw).replace(/\r/g, "").split("\n").map((l) => maskExtra(cleanText(l))).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, IMPORT_LIMITS.chars); }
+// A personal website, portfolio or blog is the person's own contact detail: it never goes to the model, even on the FIRST import when the profile is still empty. Two local rules: a line LABELLED as one
+// ("Website: ...", "Portfolio: ...", "Personal site", "Blog", "GitHub", "Homepage") is blanked after its label, and any web address in the header block (the first lines, where the contact details sit)
+// is masked. Employer and company addresses in the role text (below the header) are kept.
+const LABELLED = /^(\s*(?:personal\s+)?(?:web\s?site|portfolio|personal\s+(?:site|page)|blog|home\s?page|github|site|url|links?|online)\s*[:\u2013-]\s*).+$/i;
+const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s|,;)]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|dev|me|co|uk|app|site|xyz|info|design|studio|online|blog|tech|ai|test|eu|de|es|fr|nl)\b(?:\/[^\s|,;)]*)?/gi;
+const HEADER_LINES = 8;
+const SECTION = /^\s*(?:work\s+)?(?:experience|employment|professional\s+experience|career|profile|summary|about|skills|education|projects|languages|certifications?)\s*:?\s*$/i;
+export function maskForImport(raw: string): string {
+  let seen = 0, header = true;
+  return String(raw).replace(/\r/g, "").split("\n").map((l) => {
+    let t = maskExtra(cleanText(l)); t = t.replace(LABELLED, "$1[link]");
+    if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
+    if (header && t.trim() && ++seen <= HEADER_LINES) t = t.replace(ADDRESS, "[link]");
+    return t;
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, IMPORT_LIMITS.chars);
+}
 
 type Raw = { roles?: unknown; skills?: unknown; education?: unknown };
 export type ImportResult = { profile: Profile; added: { roles: number; bullets: number; skills: number; education: number }; notFromCv: number; dropped: number };
