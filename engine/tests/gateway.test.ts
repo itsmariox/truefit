@@ -144,5 +144,9 @@ ok("a rejected login is explained in plain words (sign in again in the app), wit
 await press("b:not-an-id");
 ok("a malformed button is refused", /expired/.test(answers[answers.length - 1]));
 
+{ const { HeldSnapshotError, HELD_SNAPSHOT_MESSAGE } = await import("../src/pipeline.ts");
+  const heldBot = createBot({ tg: tg as any, chatId: CHAT, userId: USER, pipeline: { ...pipeline, analyse: async () => { throw new HeldSnapshotError(); } } as any, stateDir: mkdtempSync(path.join(tmpdir(), "cvbot-gw3-")) });
+  await heldBot.handle({ message: { chat: { id: CHAT }, from: { id: USER }, text: MENU.newJob } }); await heldBot.handle({ message: { chat: { id: CHAT }, from: { id: USER }, text: AD } }); await heldBot.idle();
+  ok("Telegram: a refused held job says exactly the app's words and offers no Retry/Resume", last().text === HELD_SNAPSHOT_MESSAGE && !datas(last().buttons).some((d) => d.startsWith("r:"))); }
 console.log(failures === 0 ? "\nall gateway tests passed" : `\n${failures} gateway test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

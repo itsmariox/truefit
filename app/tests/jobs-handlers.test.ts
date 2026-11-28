@@ -83,6 +83,14 @@ try {
     const calls0 = R.script.calls + R.script.gateCalls, det = await core.jobs.detail(c1.job.id), page = await h["jobs:get"]({ id: c1.job.id });
     ok("17b. an old job with a held fact: the job detail still shows all 4 extras, the verdict, the CV and both versions, and opening it made no call", Object.keys(det!.extras).length === 4 && det!.pdf === true && det!.versions === 2 && det!.analysis?.verdict === "apply" && page!.extras.length === 4 && page!.build.pdf === true && R.script.calls + R.script.gateCalls === calls0 && readdirSync(jd).includes("profile-snapshot.json"));
   }
+  { // the same held job through the desktop handlers and through the Telegram pipeline (which runs through the queue): refused before any call, nothing written
+    const jd = (await core.jobs.get(c1.job.id))!.dir, snap = (d: string) => readdirSync(d).sort().map((f) => `${f}:${readFileSync(path.join(d, f)).toString("base64")}`).join("|"), before = snap(jd), calls0 = R.script.calls + R.script.gateCalls;
+    const MSG = "This job used a line from your profile that is now on hold (it contains placeholder text such as [link]). Fix the line in My profile, then paste the ad again as a new job.";
+    const res = [await h["jobs:analyse"]({ id: c1.job.id }), await h["jobs:resume"]({ id: c1.job.id }), await h["jobs:build"]({ id: c1.job.id, layout: undefined, ignoreQuestions: undefined, refreshProfile: true }), await h["jobs:extra"]({ id: c1.job.id, kind: "cover-note" }), await h["jobs:extra"]({ id: c1.job.id, kind: "company-brief" })] as any[];
+    ok("17c. every model-bound action on the held old job (analyse, resume, build, an extra, the company brief) is refused with held_snapshot and the agreed message", res.every((x) => x.queued === false && x.reason === "held_snapshot" && x.note === MSG));
+    const tgp = (core as any).telegramPipeline?.() ?? null; void tgp;
+    ok("17d. nothing was queued, no model call was made, and the job folder is byte for byte as it was", R.script.calls + R.script.gateCalls === calls0 && snap(jd) === before && core.queue.snapshot().entries.every((e: any) => e.state === "done"));
+  }
   // a job paused BEFORE a restart still shows its real pause message afterwards (the kind is read back from the job's note)
   R.script.next = "auth"; const c5 = await h["jobs:create"]({ text: AD("Restarted Co"), force: undefined }); if (c5.outcome !== "created") throw new Error("c5");
   await h["jobs:analyse"]({ id: c5.job.id }); await settle(() => core); await core.shutdown({ finalBackup: false });

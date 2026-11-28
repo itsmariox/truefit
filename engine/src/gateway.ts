@@ -110,6 +110,7 @@ export function createBot(d: Deps) {
     } catch (e) {
       const err = e as P.StepError;
       log(`task "${t.label}" failed: ${err.message}`);
+      if ((err as { kind?: string }).kind === "held_snapshot") { await send(P.HELD_SNAPSHOT_MESSAGE, t.jobId ? [[{ text: "📋 Job menu", data: `j:${t.jobId}` }]] : undefined).catch(() => {}); return; } // the same words as in the app; no Retry button: only a new job helps
       const hint = err.kind === "auth" ? "Claude needs you to sign in again. Open the app and reconnect, then press Resume."
         : err.kind === "rate_limit" ? "Your Claude usage limit was hit. Nothing is lost: press Resume later."
         : err.kind === "unavailable" ? "Claude could not be reached (an outage or no internet). Nothing is lost: press Resume when it is back."

@@ -23,7 +23,7 @@ import { type Timers, type WatchEvent, type WatchHandle } from "../../../../engi
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { minimalEnv } from "../../../../engine/src/agents/options.ts";
 import type { QueryFn, RunnerDeps } from "../../../../engine/src/agents/runner.ts";
-import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
+import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, HeldSnapshotError, HELD_SNAPSHOT_MESSAGE, snapshotIsHeld, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
 import { emptyProfile, meetsStartGate, type Profile } from "../../../../engine/src/profile.ts";
 import type { PdfRenderer } from "../../../../engine/src/cv/render.ts";
 import type { FontUrls } from "../../../../engine/src/cv/html.ts";
@@ -85,7 +85,7 @@ export async function startApp(d: CoreDeps): Promise<StartResult> {
 }
 
 export type CreateJobResult = { ok: true; job: JobState } | { ok: false; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "too_short" | "not_a_job"; missing?: string[] } | { ok: false; reason: "duplicate"; existing: JobState };
-export type AnalyseResult = { ok: true; state: string } | { ok: false; reason: "no_profile" | "profile_incomplete" | "not_found" | "already_active" | "other_service"; missing?: string[]; note?: string };
+export type AnalyseResult = { ok: true; state: string } | { ok: false; reason: "no_profile" | "profile_incomplete" | "not_found" | "already_active" | "other_service" | "held_snapshot"; missing?: string[]; note?: string };
 export type CoreEvent =
   | { type: "queue"; snapshot: QueueSnapshot }
   | { type: "job"; job: JobState }
@@ -123,6 +123,8 @@ async function createCore(d: CoreDeps, db: Db) {
   const gate = (): { ok: true } | { ok: false; reason: "no_profile" | "profile_incomplete"; missing?: string[] } => { if (!profile || !pipeline) return { ok: false, reason: "no_profile" }; const g = meetsStartGate(profile); return g.ok ? { ok: true } : { ok: false, reason: "profile_incomplete", missing: g.missing }; };
 
   // A job is carried on only by the service that started it: refuse (in plain words) before anything is queued.
+  // An old job whose snapshot holds a fact that is on hold is read-only for model work: refused here, before anything is queued or sent (see snapshotIsHeld in the engine).
+  const heldGuard = (job: JobState): { ok: false; reason: "held_snapshot"; note: string } | null => (snapshotIsHeld(job.dir) ? { ok: false, reason: "held_snapshot", note: HELD_SNAPSHOT_MESSAGE } : null);
   const serviceGuard = (job: JobState): { ok: false; reason: "other_service"; note: string } | null => { const cur = runtime.access.provider(), started = otherService(job.dir, cur); return started ? { ok: false, reason: "other_service", note: describeOtherService(started, cur) } : null; };
 
   // ---- queue ----
@@ -151,6 +153,7 @@ async function createCore(d: CoreDeps, db: Db) {
         }
         stopWatcher(); return { status: "done" };
       } catch (e) {
+        if (e instanceof HeldSnapshotError) return { status: "failed", reason: HELD_SNAPSHOT_MESSAGE };
         if (e instanceof StepError && e.pausable) { void startWatcher(e.kind).catch(() => undefined); return { status: "paused", kind: e.kind }; }
         if (e instanceof StepError && e.job?.status === "needs_input") return { status: "needs_input" };
         return { status: "failed", reason: "This job did not finish." };
@@ -298,11 +301,11 @@ async function createCore(d: CoreDeps, db: Db) {
       pauseKind: (job: JobState): PauseKind => { const k = queue.snapshot().entries.find((e) => e.id === job.id)?.kind; return (PAUSE_KINDS as string[]).includes(k ?? "") ? (k as PauseKind) : kindFromNote(job.note); },
       // Build the CV (or ask for a layout choice or a missing fact: the outcome is the job's status). Always a press by the user.
       build(job: JobState, opts: { layout?: "shorter" | "anyway"; ignoreQuestions?: boolean; refreshProfile?: boolean } = {}): AnalyseResult {
-        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job); if (o) return o; stopWatcher();
+        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o; stopWatcher();
         const r = queue.enqueue(taskFor(job.id, labelOf(job), { kind: "build", opts })); return r.accepted ? { ok: true, state: r.state } : { ok: false, reason: "already_active" };
       },
       extra(job: JobState, extra: Extra): AnalyseResult {
-        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job); if (o) return o;
+        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o;
         const r = queue.enqueue(taskFor(job.id, labelOf(job), { kind: "extra", extra })); return r.accepted ? { ok: true, state: r.state } : { ok: false, reason: "already_active" };
       },
       states: async (): Promise<JobState[]> => (await pipeline?.listJobs()) ?? [],
@@ -318,13 +321,13 @@ async function createCore(d: CoreDeps, db: Db) {
         return { job, analysis, coach, question, pdf, versions, extras };
       },
       analyse(job: JobState): AnalyseResult {
-        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job); if (o) return o;
+        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o;
         const r = queue.enqueue(taskFor(job.id, labelOf(job), "analyse"));
         return r.accepted ? { ok: true, state: r.state } : { ok: false, reason: "already_active" };
       },
       // Resume is ALWAYS the user's press: a paused job re-runs its task; an interrupted job (not in the queue after a restart) is queued fresh from its kept steps.
       resume(job: JobState): AnalyseResult {
-        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job); if (o) return o;
+        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o;
         stopWatcher();
         if (queue.resume(job.id)) return { ok: true, state: "queued" };
         const r = queue.enqueue(taskFor(job.id, labelOf(job), "resume"));

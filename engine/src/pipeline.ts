@@ -6,8 +6,8 @@
 //   extra(job)   -> Coach with one on-request skill; texts the user will send or say are fact-checked and scanned for Do-not-use items
 // A transient failure (login, limit, outage, account, timeout) PAUSES the job and keeps every finished step; asking again resumes where it stopped.
 import { upgradeView } from "./profile-upgrade.ts";
-import { PLACEHOLDER } from "./persona.ts";
 import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { EXIT, PAUSABLE } from "./agents/errors.ts";
@@ -49,6 +49,12 @@ const KIND_BY_CODE: Record<number, StepKind> = { [EXIT.setup]: "setup", [EXIT.au
 export class StepError extends Error {
   kind: StepKind; pausable: boolean; job?: JobState;
   constructor(kind: StepKind, message: string, pausable = false) { super(message); this.kind = kind; this.pausable = pausable; }
+}
+export const HELD_SNAPSHOT_MESSAGE = "This job used a line from your profile that is now on hold (it contains placeholder text such as [link]). Fix the line in My profile, then paste the ad again as a new job.";
+export class HeldSnapshotError extends Error { kind = "held_snapshot" as const; code = "held_snapshot" as const; pausable = false; constructor() { super(HELD_SNAPSHOT_MESSAGE); } }
+// Does this job's saved profile snapshot hold a fact that the placeholder rule puts on hold? A pure read (nothing is written); a missing or unreadable snapshot is not held.
+export function snapshotIsHeld(jobDir: string): boolean {
+  try { const raw = upgradeView(JSON.parse(readFileSync(path.join(jobDir, "profile-snapshot.json"), "utf8")) as Record<string, unknown>).profile; return hashOf(holdPlaceholders(raw)) !== hashOf(raw); } catch { return false; }
 }
 // The note on a paused job is the TITLE of the matching message in the access catalogue (src/access/messages.ts): one set of words for the whole app.
 const PLAIN: Record<string, string> = Object.fromEntries((["auth", "rate_limit", "unavailable", "account", "timeout", "cap"] as const).map((k) => [k, describePause(k, { now: new Date(0) }).title + "."]));
@@ -246,28 +252,13 @@ export function createPipeline(d: PipelineDeps) {
     return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile) };
   }
 
-  // A job started by an older version can hold a fact that is now on hold (it still has a redaction placeholder in it). NOTHING is deleted and everything already produced stays readable. But any action that
-  // would SEND the old snapshot or its generated inputs to a model (analyse, Build CV, a new extra, a company brief, resume) first starts the job afresh through the refreshProfile path: a new snapshot from the
-  // current profile, the kept steps dropped, and the generated inputs that can carry a quote of the held fact cleaned IN PLACE (the files stay). Reading results never comes here.
-  const FRESH_NOTE = "This job used a line that is now on hold, so it will be rebuilt with your current profile.";
-  const clean = (v: unknown): unknown => (typeof v === "string" ? (PLACEHOLDER.test(v) ? "" : v) : Array.isArray(v) ? v.map(clean) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
-  async function freshIfHeld(job: JobState): Promise<string | null> {
-    const raw = await readJson(path.join(job.dir, "profile-snapshot.json")).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => null);
-    if (!raw || hashOf(holdPlaceholders(raw)) === hashOf(raw)) return null; // no held fact: the job behaves exactly as before
-    await writeFile(path.join(job.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
-    const ctxNow = profileToPersona(d.profile, d.now?.());
-    for (const f of ["analysis.json", "team.json"]) { // cleaned in place: strings holding a placeholder go, and an evidence quote that is no longer in the usable profile is dropped (and its rating lowered)
-      const file = path.join(job.dir, f), cur = await readJson(file).catch(() => null); if (!cur) continue;
-      const c = clean(cur) as any;
-      if (f === "analysis.json") for (const r of c.requirements ?? []) if (r.evidence_quote && !quoteExists(ctxNow.text, String(r.evidence_quote))) { r.evidence_quote = ""; if (r.rating === "strong" || r.rating === "moderate") r.rating = "weak"; }
-      await writeFile(file, JSON.stringify(c, null, 2), "utf8");
-    }
-    return FRESH_NOTE;
-  }
-  const withNote = <T extends { message: string }>(note: string | null, r: T): T => (note ? { ...r, message: `${note} ${r.message}` } : r);
-  const analyse = async (job: JobState) => { const n = await freshIfHeld(job); return withNote(n, await analyse0(job)); };
-  const build = async (job: JobState, o: Parameters<typeof build0>[1] = {}) => { const n = await freshIfHeld(job); return withNote(n, await build0(job, o)); };
-  const extra = async (job: JobState, kind: Extra) => { const n = await freshIfHeld(job); const m = await extra0(job, kind); return n ? `${n} ${m}` : m; };
+  // A job started by an older version can hold a fact that is now on hold (its snapshot has a redaction placeholder in a fact). Such a job is READ-ONLY for model work: everything already made stays
+  // as it is and stays readable, but any action that would SEND the old snapshot or its generated inputs to a model (analyse, Build CV, resume, any extra, the company brief) is refused here, BEFORE
+  // anything is written or sent. The check is a pure read of the snapshot at the moment of the action: there is no stored state that could go stale.
+  const refuseIfHeld = (job: JobState): void => { if (snapshotIsHeld(job.dir)) throw new HeldSnapshotError(); };
+  const analyse = async (job: JobState) => { refuseIfHeld(job); return analyse0(job); };
+  const build = async (job: JobState, o: Parameters<typeof build0>[1] = {}) => { refuseIfHeld(job); return build0(job, o); };
+  const extra = async (job: JobState, kind: Extra) => { refuseIfHeld(job); return extra0(job, kind); };
 
   // ---- step 1: analyse ----
   async function analyse0(job: JobState): Promise<{ job: JobState; message: string }> {
