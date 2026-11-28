@@ -118,6 +118,8 @@ async function createCore(d: CoreDeps, db: Db) {
   // ---- pipeline (rebuilt when the profile changes) ----
   const makePipeline = (p: Profile) => createPipeline({ jobsDir, profile: p, runnerFor: runtime.runnerFor, renderer: d.renderer, fonts: d.fonts, config: d.pipelineConfig, now, onStep: (e) => emit({ type: "step", ...e }), onJobChange: (j) => { try { upsertJob(db, j); } catch (e) { log(`index update failed (${(e as Error).name})`); } emit({ type: "job", job: j }); } });
   let pipeline = profile ? makePipeline(profile) : null;
+  // After any save the active profile is exactly what was STORED (the engine may have held a fact back for review), never the copy that was submitted.
+  const installStored = () => { const r = loadProfile(db); if (r.status === "ok") { profile = r.profile; pipeline = makePipeline(profile); } };
   const gate = (): { ok: true } | { ok: false; reason: "no_profile" | "profile_incomplete"; missing?: string[] } => { if (!profile || !pipeline) return { ok: false, reason: "no_profile" }; const g = meetsStartGate(profile); return g.ok ? { ok: true } : { ok: false, reason: "profile_incomplete", missing: g.missing }; };
 
   // A job is carried on only by the service that started it: refuse (in plain words) before anything is queued.
@@ -250,8 +252,8 @@ async function createCore(d: CoreDeps, db: Db) {
           const stored = loadProfileV2(db), prev2 = stored.status === "ok" ? stored.profile : migrateV1ToV2(base, now().toISOString()), at = now();
           const m = mergeImportV2(prev2, raw2, raw, { label: `CV imported ${at.toISOString().slice(0, 10)}`, now: at.toISOString() });
           const saved = saveProfileV2(db, m.profile, at, { covers: d.fonts?.covers }); if (!saved.ok) return { ok: false, reason: "claude", kind: "other" };
-          profile = toV1View(m.profile); pipeline = makePipeline(profile);
-          return { ok: true, profile, added: m.added, notFromCv: m.notFromCv, dropped: m.dropped, upgraded: m.upgraded, proposedName: m.proposedName, updatedAt: at.toISOString() };
+          installStored();
+          return { ok: true, profile: profile!, added: m.added, notFromCv: m.notFromCv, dropped: m.dropped, upgraded: m.upgraded, proposedName: m.proposedName, updatedAt: at.toISOString() };
         } catch { return { ok: false, reason: "claude", kind: "other" }; } finally { await rm(dir, { recursive: true, force: true }); }
       },
       overview() { const r = loadProfileV2(db); return r.status === "ok" ? { cards: reviewCards(r.profile, now()).map(({ key, kind, message, options, factIds }) => ({ key, kind, message, options, factIds })), unchecked: [...(r.profile.review.unchecked ?? [])], sources: r.profile.sources.map(({ id, label, kind, addedAt }) => ({ id, label, kind, addedAt })) } : { cards: [], unchecked: [], sources: [] }; },
@@ -261,10 +263,10 @@ async function createCore(d: CoreDeps, db: Db) {
         const at = now(); // ONE reading of the clock: the saved time we hand back must be exactly the stored one, or the next Save is refused as stale
         const a = applyCardAction(r.profile, key, action, at); if (!a.ok) return a;
         const saved = saveProfileV2(db, a.profile, at, { covers: d.fonts?.covers }); if (!saved.ok) return { ok: false, reason: "not_allowed" };
-        profile = toV1View(a.profile); pipeline = makePipeline(profile); return { ok: true, profile, updatedAt: at.toISOString() };
+        installStored(); return { ok: true, profile: profile!, updatedAt: at.toISOString() };
       },
       updatedAt(): string | null { const r = loadProfileV2(db); return r.status === "ok" ? r.updatedAt : null; },
-      save(p: Profile, covers?: (cp: number) => boolean) { const r = saveProfile(db, p, now(), { covers: covers ?? d.fonts?.covers }); if (r.ok) { profile = p; pipeline = makePipeline(p); } return r; },
+      save(p: Profile, covers?: (cp: number) => boolean) { const r = saveProfile(db, p, now(), { covers: covers ?? d.fonts?.covers }); if (r.ok) installStored(); return r; },
     },
 
     jobs: {

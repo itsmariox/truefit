@@ -102,4 +102,35 @@ void (null as unknown as Profile2);
   const page = html.slice(html.indexOf("<body>"));
   ok("import: the CV carries the employer achievement with its address, and nothing of the cut personal line", page.includes("employer.example.com") && !page.includes("[link]") && !page.includes("See my portfolio") && persona.bullets.length === 2);
 }
+{ // the placeholder rule holds on EVERY path: page save, card action, role import. Each asserts the stored trust and the rendered CV
+  const { toV1View } = await import("../src/profile-v2.ts"), { profileToPersona } = await import("../src/profile.ts"), { renderCvHtml } = await import("../src/cv/html.ts"), { loadFonts } = await import("../src/cv/render.ts");
+  const { applyCardAction, reviewCards } = await import("../src/profile-review.ts"), { openDb } = await import("../src/store/db.ts"), { migrate } = await import("../src/store/migrate.ts"), { MIGRATIONS } = await import("../src/store/schema.ts"), PS = await import("../src/store/profile-store.ts");
+  const fonts = await loadFonts(), NOW = new Date(T0);
+  const page = (p: Profile2) => { const v = toV1View(p), ids = profileToPersona(v, NOW).bullets.map((b) => b.id), h = renderCvHtml(v, { focus_id: null, summary: "A summary.", achievements: [], roles: v.roles.filter((r) => r.status === "verified").map((r) => ({ role: r.id, bullets: ids.filter((id) => r.bullets.some((b) => b.id === id)) })), skills: [], questions: [], notes: "" } as never, { fonts }); return h.slice(h.indexOf("<body>")); };
+  const raw = ["Sam Example", "", "Experience", "Marketing Executive, Acme Retail, Leeds, 2019 - present", "- Ran the newsletter for 3,600 subscribers", "- See my portfolio at https://portfolio.example.test/ for samples"].join("\n");
+  const answer = { roles: [{ title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start_year: 2019, start_month: 1, end_year: null, end_month: null, current: true, bullets: [{ text: "Ran the newsletter for 3,600 subscribers", tags: [] }, { text: "See my portfolio at [link] for samples", tags: [] }] }], skills: [], education: [] };
+  const db = openDb(":memory:"); migrate(db, MIGRATIONS);
+  ok("rule: the import itself stores the placeholder bullet under review", PS.saveProfileV2(db, mergeImportV2(emptyProfile2(T0), answer, raw, { label: "CV", now: T0 }).profile, new Date(T0)).ok);
+  const stored = () => (PS.loadProfileV2(db) as { profile: Profile2 }).profile, bad = () => stored().facts.roles[0].bullets.find((b) => b.text.includes("[link]"))!;
+  // 1. the page saves it back "verified", text unchanged (a keystroke and a delete)
+  const view = (PS.loadProfile(db) as { profile: Profile }).profile; view.roles[0].bullets.forEach((b) => { b.status = "verified"; });
+  ok("rule: the page's save with the status ticked but the text unchanged is accepted, and the STORED bullet stays review", PS.saveProfile(db, JSON.parse(JSON.stringify(view)), new Date(T1)).ok && bad().meta.trust === "review");
+  ok("rule: the stored view, the persona and the rendered CV carry no placeholder line; the clean bullet is on the CV", (PS.loadProfile(db) as { profile: Profile }).profile.roles[0].bullets.find((b) => b.text.includes("[link]"))!.status === "draft" && !profileToPersona((PS.loadProfile(db) as { profile: Profile }).profile, NOW).bullets.some((b) => b.text.includes("[link]")) && !page(stored()).includes("[link]") && page(stored()).includes("3,600 subscribers"));
+  // saving a trusted copy straight through the v2 API is held back too
+  const forced = JSON.parse(JSON.stringify(stored())) as Profile2; forced.facts.roles[0].bullets.forEach((b) => { b.meta.trust = "trusted"; });
+  ok("rule: saveProfileV2 of a trusted placeholder bullet stores it as review", PS.saveProfileV2(db, forced, new Date(T1)).ok && bad().meta.trust === "review");
+  // 2. a card action the card does not offer
+  const card = reviewCards(stored(), NOW).find((c) => c.key.startsWith("hidden-link:"))!, acc = applyCardAction(stored(), card.key, "accept", NOW), mer = applyCardAction(stored(), card.key, "merge", NOW);
+  ok("rule: Accept (or Merge) on a hidden-link card is refused in code (the card offers only Edit and Dismiss), and nothing is trusted or printed", !!card && !acc.ok && (acc as { reason: string }).reason === "not_allowed" && !mer.ok && bad().meta.trust === "review" && !page(stored()).includes("[link]") && applyCardAction(stored(), card.key, "dismiss", NOW).ok);
+  // once the person edits the placeholder away, the normal rules apply
+  const fixed = (PS.loadProfile(db) as { profile: Profile }).profile; fixed.roles[0].bullets.find((b) => b.text.includes("[link]"))!.text = "Shared samples of my work on my own site"; fixed.roles[0].bullets.forEach((b) => { b.status = "verified"; });
+  ok("rule: after the person edits the placeholder away and ticks it, it is trusted and printed", PS.saveProfile(db, fixed, new Date(T1)).ok && page(stored()).includes("Shared samples of my work"));
+  // 3. a role (company/title/location) that holds a placeholder is never trusted
+  const rr = mergeImportV2(emptyProfile2(T0), { roles: [{ title: "Engineer", company: "[link]", location: "Leeds", start_year: 2020, start_month: 1, end_year: null, end_month: null, current: true, bullets: [{ text: "Built the thing for 40 users", tags: [] }] }], skills: [], education: [] }, "Sam Example\n\nExperience\nEngineer at my portfolio https://portfolio.example.test/ 2020 - present\n- Built the thing for 40 users", { label: "CV", now: T0 });
+  const role = rr.profile.facts.roles[0]; const db2 = openDb(":memory:"); migrate(db2, MIGRATIONS); rr.profile.locked.identity.name ||= "Sam Example"; PS.saveProfileV2(db2, rr.profile, new Date(T0));
+  const st2 = (PS.loadProfileV2(db2) as { profile: Profile2 }).profile;
+  ok("rule: a role whose company is a placeholder is review (at import and as stored), is not in the persona, and its bullets cannot reach the CV", role.meta.trust === "review" && st2.facts.roles[0].meta.trust === "review" && profileToPersona(toV1View(st2), NOW).bullets.length === 0 && !page(st2).includes("[link]") && !page(st2).includes("Built the thing"));
+  const f2 = JSON.parse(JSON.stringify(st2)) as Profile2; f2.facts.roles[0].meta.trust = "trusted"; f2.facts.roles[0].location = "[phone]";
+  ok("rule: forcing a role trusted through the v2 save is held back too", PS.saveProfileV2(db2, f2, new Date(T1)).ok && (PS.loadProfileV2(db2) as { profile: Profile2 }).profile.facts.roles[0].meta.trust === "review");
+}
 console.log(failures === 0 ? "\nall profile-import-v2 tests passed" : `\n${failures} profile-import-v2 test(s) FAILED`); process.exit(failures === 0 ? 0 : 1);

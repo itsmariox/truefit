@@ -5,7 +5,7 @@
 // `loadProfile` / `saveProfile` keep the v1 SHAPE for every existing reader and writer; `loadProfileV2` / `saveProfileV2` are the v2 API.
 import type { Db } from "./db.ts";
 import { meetsStartGate, validateProfile, type Profile } from "../profile.ts";
-import { PROFILE_V2_VERSION, applyV1Edit, migrateV1ToV2, toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
+import { PROFILE_V2_VERSION, applyV1Edit, enforcePlaceholderRule, migrateV1ToV2, toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
 import { unsupportedInProfile } from "../cv/html.ts";
 
@@ -41,6 +41,7 @@ export function saveProfileV2(db: Db, profile: Profile2, now: Date, o: { covers?
   if (stored && stored.profile_format > PROFILE_FORMAT_LATEST) return { ok: false, errors: ["the saved profile was written by a newer version of the app and is not overwritten: update the app"] };
   const errors = validateProfile2(profile, { requireDates: false });
   if (errors.length) return { ok: false, errors };
+  enforcePlaceholderRule(profile); // never store a trusted fact that holds a redaction placeholder
   const v1 = toV1View(profile), warnings: string[] = [];
   const gate = meetsStartGate(v1);
   if (!gate.ok) warnings.push(...gate.missing.map((m) => `not ready to build CVs yet: ${m}`));
@@ -62,6 +63,7 @@ export function loadProfileV2(db: Db): LoadResult2 {
   if (!doc || typeof doc !== "object") return { status: "damaged", reason: "the saved profile is not a profile" };
   let p2: Profile2;
   try { p2 = upgradeProfileDoc(doc, row.updated_at).profile; } catch (e) { return { status: "damaged", reason: `the saved profile cannot be read: ${(e as Error).message}` }; }
+  enforcePlaceholderRule(p2);
   const errors = validateProfile2(p2, { requireDates: false });
   if (errors.length) return { status: "damaged", reason: `the saved profile is not valid: ${errors.slice(0, 3).join("; ")}` };
   return { status: "ok", profile: p2, updatedAt: row.updated_at, storedFormat: row.profile_format };

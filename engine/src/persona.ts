@@ -38,6 +38,9 @@ export function maskOwnLinks(text: string, links: (string | undefined)[]): strin
   return out;
 }
 
+// What a redaction leaves in the text. A fact that still holds one of these was cut by the redaction: it is NEVER trusted, whatever path tries to trust it (enforced in profile-v2.ts on every save and load).
+export const PLACEHOLDER = /\[(?:link|email|phone|linkedin)\]/i;
+
 export const unescapeMd = (s: string) => s.replace(/\\([$*_#&%])/g, "$1");
 export const BULLET_LINE = /^- \[([A-Za-z0-9_]+)\] \[([^\]]+)\] (.+) \[(confirmed|cv|unverified|retired)\](?: \(.*\))?$/;
 

@@ -23,6 +23,9 @@ try {
   ok("reading it for the app gives the same sections (with the right to work as countries) and the stored document is still v1", !!core.profile.get() && JSON.stringify(Object.keys(core.profile.get()!).sort()) === JSON.stringify(Object.keys(priya).sort()) && core.profile.updatedAt() === "2026-03-01T10:00:00.000Z");
   const saved = core.profile.save(core.profile.get()!);
   ok("the first save writes the current format (a new saved time) and a second app start would find a v2 profile with no further backup", saved.ok && core.profile.updatedAt() !== "2026-03-01T10:00:00.000Z");
+  { const v = JSON.parse(JSON.stringify(core.profile.get()!)); v.roles[0].bullets[0].text = "See my portfolio at [link] for samples"; v.roles[0].bullets[0].status = "verified";
+    const sv = core.profile.save(v), active = core.profile.get()!, b0 = active.roles[0].bullets[0];
+    ok("a save that ticks a bullet still holding a redaction placeholder is stored under review, and the app's ACTIVE profile is the stored one (the bullet is not verified)", sv.ok && b0.text.includes("[link]") && b0.status === "draft" && v.roles[0].bullets[0].status === "verified"); }
   await core.shutdown({ finalBackup: false });
   const o2 = await openStore(path.join(root, "data"), { now: new Date("2026-03-03T10:00:00Z") }); if (o2.status !== "ok") throw new Error("reopen failed");
   const fmt = o2.db.get<{ profile_format: number }>("SELECT profile_format FROM profile WHERE id = 1")!.profile_format; o2.db.close();

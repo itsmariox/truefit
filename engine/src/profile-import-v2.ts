@@ -59,10 +59,10 @@ export function mergeImportV2(prev: Profile2, raw: Raw, rawCv: string, o: { labe
     const start = ym(r.start_year, r.start_month), end: YearMonth | "present" | null = r.current === true ? "present" : ym(r.end_year, r.end_month);
     let role: Role2 | undefined = out.facts.roles.find((x) => norm(x.company) === norm(company) && (norm(x.title) === norm(title) || (!!x.start && !!start && x.start.y === start.y)));
     if (!role) {
-      const exact = !!company && !!title && has(company) && has(title);
+      const exact = !!company && !!title && has(company) && has(title) && ![company, title, str(r.location, L.field)].some((x) => PLACEHOLDER.test(x));
       role = { id: nid("r"), title: title || "Role", company: company || "Company", location: str(r.location, L.field), start, end, bullets: [], claims: [], meta: metaCv(sourceId, exact ? "trusted" : "review", o.now) };
       out.facts.roles.push(role); added.roles++;
-    } else if (role.meta.origin === "legacy" && role.meta.trust === "review" && has(role.company) && has(role.title)) { if (upgrade(role.meta)) upgraded++; }
+    } else if (role.meta.origin === "legacy" && role.meta.trust === "review" && has(role.company) && has(role.title) && ![role.company, role.title, role.location].some((x) => PLACEHOLDER.test(x))) { if (upgrade(role.meta)) upgraded++; }
     if (!(role.claims ?? []).some((c) => c.sourceId === sourceId)) role.claims = [...(role.claims ?? []), { sourceId, title: title || role.title, start, end }];
     for (const b of (Array.isArray(r.bullets) ? r.bullets : []).slice(0, L.bulletsPerRole) as Record<string, unknown>[]) {
       const text = str(b?.text, L.bulletChars); if (!text) continue;
@@ -91,7 +91,7 @@ export function mergeImportV2(prev: Profile2, raw: Raw, rawCv: string, o: { labe
   // Decision B: "code re-matches every earlier item word for word against the CV". Claude's answer may skip or reword an item, so every legacy or unmatched item whose words ARE in this CV is upgraded here too.
   const earlier = (m: Meta) => m.origin === "legacy" || (m.origin === "cv" && m.trust === "review");
   for (const r of out.facts.roles) {
-    if (earlier(r.meta) && has(r.company) && has(r.title) && upgrade(r.meta)) upgraded++;
+    if (earlier(r.meta) && has(r.company) && has(r.title) && ![r.company, r.title, r.location].some((x) => PLACEHOLDER.test(x)) && upgrade(r.meta)) upgraded++;
     for (const b of r.bullets) if (earlier(b.meta) && b.meta.trust === "review" && found(b.text) && upgrade(b.meta)) upgraded++;
   }
   for (const sk of out.facts.skills) if (earlier(sk.meta) && sk.meta.trust === "review" && found(sk.name) && upgrade(sk.meta)) upgraded++;

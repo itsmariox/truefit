@@ -66,6 +66,7 @@ export type CardAction = "accept" | "dismiss" | "merge";
 const trustMeta = (m: { trust: string; acceptedAt?: string; acceptedBy?: "user" }, now: string) => { if (m.trust !== "trusted") { m.trust = "trusted"; m.acceptedAt = now; m.acceptedBy = "user"; } };
 export function applyCardAction(p: Profile2, key: string, action: CardAction, now: Date = new Date(), at: string = now.toISOString()): { ok: true; profile: Profile2 } | { ok: false; reason: "no_card" | "not_allowed" } {
   const card = reviewCards(p, now).find((c) => c.key === key); if (!card) return { ok: false, reason: "no_card" };
+  if (!card.options.includes(action)) return { ok: false, reason: "not_allowed" }; // only what the card offers
   if (action === "dismiss") return { ok: true, profile: dismissCard(p, key) };
   const q = JSON.parse(JSON.stringify(p)) as Profile2;
   if (action === "merge") {

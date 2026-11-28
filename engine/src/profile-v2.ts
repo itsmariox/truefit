@@ -1,7 +1,7 @@
 // Profile schema v2 (design/PROFILE-SCHEMA-v2.md, phase 1 step A): the stored shape. Provenance decides trust (set by CODE, never by a model); hard facts are locked; the rest of the engine
 // keeps reading the v1 SHAPE through `toV1View` (trusted -> verified, review -> draft), so the pipeline, the agents, the CV builder, Telegram and the current profile page do not change.
 // Saves from the current page come back through `applyV1Edit`, which keeps everything the v1 view cannot carry (provenance, sources, languages, certifications, projects, the undo log).
-import { PHONE } from "./persona.ts";
+import { PHONE, PLACEHOLDER } from "./persona.ts";
 import { PROFILE_SCHEMA_VERSION, emptyProfile, validateProfile } from "./profile.ts";
 import type { DoNotUse, Extras, Profile, Rules, Status, YearMonth } from "./profile.ts";
 
@@ -184,6 +184,18 @@ export function validateProfile2(p: Profile2, o: { requireDates?: boolean } = {}
   if (p.log.length > 500) e.push("the change log is longer than 500 entries");
   if (!Array.isArray(p.review.dismissed)) e.push("review.dismissed must be a list");
   return e;
+}
+
+// ---------- the placeholder rule ----------
+// A fact whose text still holds a redaction placeholder ([link], [email], [phone], [linkedin]) is NEVER trusted: its trust is put back to "review" here, on every save and every load, so no path
+// (the page, a card, an import, an old file) can leave one trusted. Once the person edits the placeholder away, the normal rules apply again. It changes the profile it is given and returns it.
+const hold = (m: Meta | undefined, ...texts: (string | undefined)[]): boolean => { if (m && m.trust === "trusted" && texts.some((t) => !!t && PLACEHOLDER.test(t))) { m.trust = "review"; delete m.acceptedAt; delete m.acceptedBy; return true; } return false; };
+export function enforcePlaceholderRule(p: Profile2): Profile2 {
+  const f = p.facts, t = (_b: boolean) => undefined;
+  for (const r of f.roles) { t(hold(r.meta, r.title, r.company, r.location)); if (r.story) t(hold(r.story.meta, r.story.text)); for (const b of r.bullets) t(hold(b.meta, b.text)); }
+  for (const s of f.skills) t(hold(s.meta, s.name)); for (const e of f.education) t(hold(e.meta, e.text)); for (const l of f.languages) t(hold(l.meta, l.name));
+  for (const c of f.certifications) t(hold(c.meta, c.name, c.issuer)); for (const j of f.projects) t(hold(j.meta, j.name, j.text)); for (const l of p.lenses) t(hold(l.meta, l.name, l.headline));
+  return p;
 }
 
 // ---------- helpers other modules use ----------

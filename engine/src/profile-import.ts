@@ -22,8 +22,7 @@ const HEADER_LINES = 8;
 // ("Website: launched employer.com to support a campaign") the line is the person's work and keeps its employer address.
 const ONLY_ADDRESS = /^(?:https?:\/\/|www\.)?[^\s/]+\.[a-z]{2,}(?:\/\S*)?[.,;]?$/i;
 const labelsAnAddress = (t: string): boolean => { const m = t.match(LABELLED); return !!m && ONLY_ADDRESS.test(t.slice(m[1].length).trim()); };
-// What a redaction leaves in the text. A fact that still holds one of these was cut by the redaction: it is never trusted (see profile-import-v2.ts).
-export const PLACEHOLDER = /\[(?:link|email|phone|linkedin)\]/i;
+export { PLACEHOLDER } from "./persona.ts";
 // First-person or clearly personal wording ("my portfolio", "my GitHub", "personal site") anywhere in the CV: the address on that line is the person's own.
 const PERSONAL = /\b(?:my|personal)\s+(?:own\s+)?(?:web\s?site|portfolio|site|blog|github|home\s?page|page|online\s+\w+)\b|\bpersonal\s+(?:site|website|portfolio|blog)\b/i;
 // A role, date or company line in a headingless CV ("2020-2025 Engineer at employer.com") is not contact detail.
