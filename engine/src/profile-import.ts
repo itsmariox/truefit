@@ -33,15 +33,18 @@ const HEADINGS = /^(curriculum vitae|resume|résumé|cv|profile|contact|personal
 const PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", "le", "di", "bin", "al", "el"]);
 // Words that make a line a JOB TITLE (or a field of work), not a person's name: "Marketing Lead", "Senior Engineer".
 const TITLE_WORDS = /\b(manager|lead|engineer|developer|designer|executive|director|analyst|consultant|officer|assistant|coordinator|specialist|administrator|architect|scientist|technician|intern|apprentice|head|chief|principal|senior|junior|associate|marketing|sales|product|software|data|finance|operations|account|project|customer|support|business|digital|content|creative|research|hr|recruiter|teacher|nurse|accountant|writer|editor)\b/i;
-const COMPANY_OR_DATE = /\b(?:19|20)\d{2}\b|\b(?:ltd|limited|inc|llc|plc|gmbh|corp|co|group|studio|agency|university|school)\b\.?/i;
+const CONTACTISH = /@[A-Za-z0-9-]+\.[A-Za-z]{2,}|linkedin\.com|\+\d[\d ()-]{7,}|\b0\d{3,4}[ -]?\d{3}[ -]?\d{3,4}\b/i;
 export function proposeName(raw: string): string | null {
-  const lines = raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 9);
+  const lines = raw.replace(/\r/g, "").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 12);
   for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const line = lines[i];
     if (line.length > 50 || /[\d@:/|]/.test(line) || HEADINGS.test(line)) continue;
     const words = line.split(/\s+/); if (words.length < 2 || words.length > 4) continue;
-    if (TITLE_WORDS.test(line) || (lines[i + 1] && COMPANY_OR_DATE.test(lines[i + 1]) && !/@|\d{5}/.test(lines[i + 1]) && /\b(?:19|20)\d{2}\b|\b(?:ltd|inc|llc|plc|gmbh)\b/i.test(lines[i + 1]))) continue; // a job title, or a line followed by a company or dates, is not a name
-    if (words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) || PARTICLES.has(w.toLowerCase()))) return words.join(" ");
+    if (!words.every((w) => /^\p{Lu}[\p{L}'’.-]*$/u.test(w) || PARTICLES.has(w.toLowerCase()))) continue;
+    // A line made of title words ("Marketing Lead") is a job title, not a name, UNLESS it sits in a contact header (the next lines hold an email, a phone number or a LinkedIn link): "Mark Head" above an email is a person.
+    const contactHeader = lines.slice(i + 1, i + 4).some((l) => CONTACTISH.test(l));
+    if (TITLE_WORDS.test(line) && !contactHeader) continue;
+    return words.join(" ");
   }
   return null;
 }
@@ -50,7 +53,7 @@ export function proposeName(raw: string): string | null {
 // a personal site is an address whose host carries a part of that name (a bare address like jane-doe.dev lower in the CV). Employer addresses stay.
 const personalHosts = (raw: string, name: string | null): string[] => {
   const hosts = new Set<string>(); const parts = (name ?? "").toLowerCase().split(/\s+/).map((w) => w.replace(/[^a-z]/g, "")).filter((w) => w.length >= 3 && !PARTICLES.has(w));
-  for (const m of raw.matchAll(ADDRESS)) { const host = m[0].replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase(); const label = host.split(".")[0], tokens = label.split(/[-_]/); if (parts.some((p) => tokens.includes(p) || label === parts.join("") || tokens.join("") === parts.join(""))) hosts.add(host); /* the leading label of the address carries the name: jane-doe.dev, janedoe.com, doe.studio */ }
+  for (const m of raw.matchAll(ADDRESS)) { const host = m[0].replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase(); const label = host.split(".")[0], tokens = label.split(/[-_]/), hit = parts.filter((p) => tokens.includes(p)); if (hit.length >= 2 || (parts.length >= 2 && (label === parts.join("") || tokens.join("") === parts.join("")))) hosts.add(host); else if (parts.length === 1 && tokens.includes(parts[0])) hosts.add(host); /* a host that carries the name (jane-doe.dev, janedoe.com) anywhere; a SURNAME alone (young-studio.example.test) never overrides the experience context: such an address in the header block is still masked by the header rule */ }
   return [...hosts]; // personal evidence only: a host that carries the name. The work email's host is NOT personal (an employer's address in the experience stays)
 };
 export function maskForImport(raw: string, o: { header?: boolean } = {}): string { // header: false for one fact on its own (it is not the top of a CV)

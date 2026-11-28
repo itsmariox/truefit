@@ -163,5 +163,10 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("privacy (all six): the job-ad check sends the ad (and an employer's address) but none of the person's name, email, phone, LinkedIn, GitHub or website", r.calls.length >= 1 && sent.includes("We are hiring a marketing lead") && sent.includes("careers.acme.example") && !/Jordan|Testwright|testwright@|7700 900123|jordan-tw/i.test(sent)); r.cleanup();
 }
+{ // round 2 through the job-ad check
+  const r = await rig({ mode: "subscription" }), ad = "We are hiring a marketing lead. Name: Willow\nCandidate: Will Youngman\nFrom: will.other@another.example.test\nName: Will\nHi Will, ok\nReference 2025 07700 900123\nThanks, Will. " + "More text. ".repeat(30);
+  await r.rt.checkAd(ad, { name: "Will Young", email: "rhea@example.test", phone: "+44 7700 900123" }); const sent = r.calls.map((c) => c.prompt).join("\n");
+  ok("round 2 (job-ad check): longer words and other people's addresses stay whole; the person's own name field, greeting, sign-off and number in a longer digit run are masked", ["Name: Willow", "Candidate: Will Youngman", "From: will.other@another.example.test"].every((x) => sent.includes(x)) && sent.includes("Name: [name]") && sent.includes("Hi [name], ok") && sent.includes("Reference 2025 [phone]") && sent.includes("Thanks, [name].")); r.cleanup();
+}
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

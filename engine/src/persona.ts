@@ -54,11 +54,11 @@ export function maskOwnFacts(text: string, f: OwnFacts, o: { context?: boolean }
   const mail = (f.email ?? "").trim();
   if (mail.includes("@")) out = out.replace(new RegExp(`(?<![\\w.%+-])${esc(mail)}(?![\\w-]|\\.\\w)`, "gi"), "[email]"); // an email on a LONGER domain (rhea@example.test.au) is someone else's: left whole
   const own = digitsOf(f.phone ?? "");
-  if (own.length >= 7) { // any common formatting, with or without the country code; the number is matched on ITS OWN line (never across a line break) and trailing groups that are not part of it (a year) are left alone
+  if (own.length >= 7) { // any common formatting, with or without the country code. The number is found as a sub-run of a longer run of digit groups ("Reference 2025 07700 900123"), on ITS OWN line, and only its digits are masked.
     const same = (d: string) => d.length >= 7 && (d === own || natl(d).endsWith(natl(own)) || natl(own).endsWith(natl(d)));
     out = out.replace(/(?<![\d])\+?\(?\d[\d \t().\-]{5,}\d(?![\d])/g, (m) => {
-      const groups = m.split(/([ \t().\-]+)/);
-      for (let k = groups.length; k >= 1; k--) { const head = groups.slice(0, k).join(""), d = digitsOf(head); if (k % 2 === 1 && same(d)) return "[phone]" + groups.slice(k).join(""); }
+      const g = m.split(/([ \t().\-]+)/); // digit groups at even places, separators at odd ones
+      for (let a = 0; a < g.length; a += 2) for (let b = g.length - 1; b >= a; b -= 2) if (same(digitsOf(g.slice(a, b + 1).join("")))) return g.slice(0, a).join("") + "[phone]" + g.slice(b + 1).join("");
       return m;
     });
   }
@@ -66,12 +66,20 @@ export function maskOwnFacts(text: string, f: OwnFacts, o: { context?: boolean }
   const edge = (core: string) => `(?<![\\p{L}\\p{N}@_/\\-]|[\\p{L}\\p{N}]\\.)${core}(?![\\p{L}\\p{N}@_/]|-[\\p{L}\\p{N}]|\\.[\\p{L}\\p{N}])`; // whole word, never a piece of a longer token (an email, a web address, a handle, a hyphenated word)
   if (words.length >= 2) out = out.replace(new RegExp(edge(words.map(esc).join("\\s+")), "giu"), "[name]"); // the confirmed full name, anywhere
   if (o.context && words.length >= 1) {
-    // A single part of the name (Will, Rose, Young, May...) is also a common word: it is masked ONLY where the text is clearly addressing or naming the person, never on capitalisation alone.
-    const parts = [...new Set(words.filter((w) => [...w.replace(/[^\p{L}]/gu, "")].length >= 2 && !NAME_PARTICLES.has(w.toLowerCase())))].map(esc).join("|"); if (parts) {
-      const P = `(?:${parts})`, title = "(?:(?:mr|mrs|ms|miss|mx|dr)\\.?\\s+)?";
-      out = out.replace(new RegExp(`(\\b(?:hi|hello|hey|hiya|dear|good\\s+(?:morning|afternoon|evening))[,\\s]+${title})${P}(?![\\p{L}\\p{N}@_/-])`, "giu"), "$1[name]"); // a greeting: "Hi Will,"
-      out = out.replace(new RegExp(`((?:^|\\n)[ \\t]*(?:full\\s+)?(?:name|candidate|applicant|from)\\s*:[ \\t]*)${P}(?:[ \\t]+${P})*`, "giu"), "$1[name]"); // a name field: "Name: Will", "Candidate: Will Young"
-      out = out.replace(new RegExp(`(\\b(?:thanks|thank\\s+you|regards|kind\\s+regards|best\\s+regards|best\\s+wishes|best(?=[ \\t]*[,\\n])|cheers|sincerely|yours\\s+sincerely|yours\\s+faithfully)[ \\t]*[,!.]?[ \\t]*(?:\\r?\\n[ \\t]*)?)${P}(?=[ \\t]*[.!,;]?[ \\t]*(?:\\r?\\n|\\\\n|["\\]})]|$))`, "giu"), "$1[name]"); // a sign-off (also inside JSON text, where a line break shows as \\n): "Thanks, Will."
+    // A single part of the name (Will, Rose, Young, May...) is also a common word, a longer word or someone else's name: it is masked ONLY as a COMPLETE token in a clear personal context
+    // (a greeting, a name field, a sign-off) followed by a clear delimiter. Line breaks count the same whether real or serialised as text (\n inside a JSON string).
+    const mine = new Set(words.map((w) => w.toLowerCase().replace(/[^\p{L}]/gu, "")).filter((w) => w.length >= 2 && !NAME_PARTICLES.has(w)));
+    const parts = [...mine].map(esc).join("|"); if (parts) {
+      const NL = "(?:\\r\\n|\\n|\\r|\\\\r\\\\n|\\\\n|\\\\r)";
+      const whole = `(?:${parts})(?![\\p{L}\\p{N}@_/'’-]|\\.[\\p{L}\\p{N}]|-\\p{L})`; // a complete token
+      const clear = `(?=[ \\t]*(?:[,.!?:;]|${NL}|["\\]})]|$)|[ \\t]+[^\\p{L}\\s])`; // then a delimiter: punctuation, a line end, or a space and a non-letter
+      const title = "(?:(?:mr|mrs|ms|miss|mx|dr)\\.?\\s+)?";
+      out = out.replace(new RegExp(`(\\b(?:hi|hello|hey|hiya|dear|good\\s+(?:morning|afternoon|evening))[,\\s]+${title})${whole}${clear}`, "giu"), "$1[name]"); // "Hi Will,"
+      out = out.replace(new RegExp(`((?:^|${NL})[ \\t]*(?:full\\s+)?(?:name|candidate|applicant|from)[ \\t]*:[ \\t]*)((?:(?!${NL})[^\\n\\r])*)`, "giu"), (m0, lead: string, value: string) => { // "Name: Will", "Candidate: Will Young": the WHOLE value must be the person's own name
+        const toks = value.trim().replace(/[.,;]$/, "").split(/\s+/).filter(Boolean);
+        return toks.length && toks.every((t) => mine.has(t.toLowerCase().replace(/[^\p{L}]/gu, "")) && !/[@/_]/.test(t)) ? lead + "[name]" + value.slice(value.trimEnd().length) : m0;
+      });
+      out = out.replace(new RegExp(`(\\b(?:thanks|thank\\s+you|regards|kind\\s+regards|best\\s+regards|best\\s+wishes|best(?=[ \\t]*[,\\n\\\\])|cheers|sincerely|yours\\s+sincerely|yours\\s+faithfully)(?:[ \\t]*[,!.]?[ \\t]*${NL}[ \\t]*|[ \\t]*[,!.][ \\t]*|[ \\t]+))${whole}${clear}`, "giu"), "$1[name]"); // "Thanks, Will."
     }
   }
   return out;
