@@ -12,7 +12,7 @@ const SETTINGS_RAW = {
   ai: "AI",
   cv: "Your CVs", tone: "Tone of messages", toneNote: "Used for cover notes and messages to recruiters. This is how each one sounds.", accent: "CV accent colour", accentNote: "The colour of your name and headings. This is how the top of your CV looks.", rtw: "Show my right to work on the CV",
   startup: "Start up", login: "Open the app when I log in",
-  data: "Your data", dataNote: "Everything stays on this Mac. Nothing is sent anywhere except what the AI service you chose needs to do its work.",
+  data: "Your data", dataNote: "Your profile and jobs stay on this Mac. Truefit sends the AI service you chose only what it needs for each task, and asks GitHub for the latest version when it starts and once a day (GitHub sees your IP address and the app version, nothing about you or your jobs).",
   export: "Save a copy of everything", exported: (n: number) => `Saved ${n} job${n === 1 ? "" : "s"} to the file you chose.`, exportFailed: "The copy couldn't be saved.",
   delete: "Delete everything", deleteNote: "This removes your profile, jobs, CVs, saved sign-ins and settings from this Mac. It can't be undone. Type \"delete everything\" to confirm.", deleteLabel: 'Type "delete everything"', deleteGo: "Delete everything now", deleted: "Everything was deleted. The app will close.",
   searchLabel: "Search settings", searchNone: "No settings match that.", usage: "Usage", usageNote: "How many requests this app made to your AI service. Your plan is not billed per request, so there are no amounts here.", none: "Nothing used yet this month.",
