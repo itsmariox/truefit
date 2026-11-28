@@ -41,9 +41,12 @@ ok("10. the merged profile passes the engine's own profile validator", valid.len
 { const { maskForImport } = await import("../src/profile-import.ts");
   const cv = ["Jane Doe", "Marketing Lead", "2020-2025 Engineer at employer.com", "", "Experience", "Acme Ltd 2020-2023", "See my portfolio at https://portfolio.example.test/", "Website: launched employer.com to support a \u00a31M campaign.", "Ran email campaigns, see https://acme.example/case"].join("\n"), m = maskForImport(cv);
   ok("import redaction: 'my portfolio' wording anywhere in the CV redacts that address", /See my portfolio at \[link\]/.test(m) && !m.includes("portfolio.example.test"));
-  ok("import redaction: only the address token is replaced; the rest of a labelled line (the achievement) is kept", m.includes("Website: launched [link] to support a \u00a31M campaign."));
+  ok("import redaction: a labelled line that introduces a sentence keeps its employer address and the whole achievement", m.includes("Website: launched employer.com to support a \u00a31M campaign."));
   ok("import redaction: a role/date/company line in a headingless header keeps its company address", m.includes("2020-2025 Engineer at employer.com"));
   ok("import redaction: an unlabelled address outside the header is left as it is", m.includes("see https://acme.example/case") && maskForImport("Jane\njane.example.dev | Leeds").includes("[link] | Leeds"));
+}
+{ const { maskForImport } = await import("../src/profile-import.ts"), m = (t: string) => maskForImport(["Experience", t].join("\n"));
+  ok("import redaction: a label that introduces ONLY an address (any generic label, closing punctuation allowed) is contact; one that introduces a sentence is not", m("Website: https://portfolio.example.test/") === "Experience\nWebsite: [link]" && m("Site: portfolio.example.test.") === "Experience\nSite: [link]." && m("Website: launched employer.example.com to support a campaign") === "Experience\nWebsite: launched employer.example.com to support a campaign");
 }
 void readFileSync;
 

@@ -87,4 +87,19 @@ const r1 = mergeImportV2(emptyProfile2(T0), ANSWER, CV, { label: "CV one", now: 
   ok("re-match: with an EMPTY answer from Claude, earlier items whose words are in the CV (the bullet, the role, 'Social media', the education line) become trusted from the CV; items not in the CV stay under review", role.bullets[0].meta.trust === "trusted" && role.bullets[0].meta.origin === "cv" && role.bullets[1].meta.trust === "review" && role.meta.trust === "trusted" && r.profile.facts.skills[0].meta.trust === "trusted" && r.profile.facts.skills[1].meta.trust === "review" && r.profile.facts.education[0].meta.trust === "trusted" && r.upgraded === 4);
 }
 void (null as unknown as Profile2);
+{ // the employer achievement survives the whole import; a bullet that carries a redaction placeholder is never trusted and never printed
+  const { toV1View } = await import("../src/profile-v2.ts"), { profileToPersona } = await import("../src/profile.ts"), { renderCvHtml } = await import("../src/cv/html.ts"), { loadFonts } = await import("../src/cv/render.ts"), { reviewCards } = await import("../src/profile-review.ts"), { maskForImport } = await import("../src/profile-import.ts");
+  const raw = ["Sam Example", "Marketing Lead", "", "Experience", "Marketing Executive, Acme Retail, Leeds, 2019 - present", "Website: launched employer.example.com to support a \u00a31M campaign.", "- Ran the newsletter for 3,600 subscribers", "- See my portfolio at https://portfolio.example.test/ for samples"].join("\n");
+  const masked = maskForImport(raw);
+  const answer = { roles: [{ title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start_year: 2019, start_month: 1, end_year: null, end_month: null, current: true, bullets: [{ text: "Website: launched employer.example.com to support a \u00a31M campaign.", tags: [] }, { text: "Ran the newsletter for 3,600 subscribers", tags: [] }, { text: "See my portfolio at [link] for samples", tags: [] }] }], skills: [], education: [] };
+  const r = mergeImportV2(emptyProfile2(T0), answer, raw, { label: "CV", now: T0 }), role = r.profile.facts.roles[0], by = (t: string) => role.bullets.find((b) => b.text.includes(t))!;
+  ok("import: the employer achievement keeps its address in the masked text and is trusted", masked.includes("launched employer.example.com") && by("employer.example.com").meta.trust === "trusted");
+  ok("import: a bullet that holds a redaction placeholder (a copied personal link) is NOT trusted, even though it matches the masked CV", by("[link]").meta.trust === "review" && by("Ran the newsletter").meta.trust === "trusted");
+  const cards = reviewCards(r.profile, new Date(T0)).filter((c) => c.key.startsWith("hidden-link:"));
+  ok("import: it gets a plain review card (edit or dismiss, no accept)", cards.length === 1 && /A link was hidden from the AI here/.test(cards[0].message) && cards[0].options.join() === "edit,dismiss" && !reviewCards(r.profile, new Date(T0)).some((c) => c.key.startsWith("needs-review:") && c.factIds.includes(by("[link]").id)));
+  const view = toV1View(r.profile), persona = profileToPersona(view, new Date(T0)), roleId = view.roles[0].id, fonts = await loadFonts();
+  const html = renderCvHtml(view, { focus_id: null, summary: "A summary.", achievements: [], roles: [{ role: roleId, bullets: persona.bullets.map((b) => b.id) }], skills: [], questions: [], notes: "" } as never, { fonts });
+  const page = html.slice(html.indexOf("<body>"));
+  ok("import: the CV carries the employer achievement with its address, and nothing of the cut personal line", page.includes("employer.example.com") && !page.includes("[link]") && !page.includes("See my portfolio") && persona.bullets.length === 2);
+}
 console.log(failures === 0 ? "\nall profile-import-v2 tests passed" : `\n${failures} profile-import-v2 test(s) FAILED`); process.exit(failures === 0 ? 0 : 1);

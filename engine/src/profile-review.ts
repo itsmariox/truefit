@@ -1,6 +1,7 @@
 // Review cards for schema v2 (design/PROFILE-SCHEMA-v2.md section 6): COMPUTED from the profile, never stored (only the user's dismissals are). Conservative on purpose: every card has a stable
 // key, so a dismissal stays dismissed until the facts behind it change. Plain code, no AI.
 import type { Profile2, Role2 } from "./profile-v2.ts";
+import { PLACEHOLDER } from "./profile-import.ts";
 
 export type CardKind = "contradiction" | "overlap" | "duplicate" | "needs-review" | "gap" | "locked-check" | "migration-note";
 export type ReviewCard = { key: string; kind: CardKind; factIds: string[]; message: string; options: ("accept" | "dismiss" | "merge" | "edit")[] };
@@ -38,7 +39,9 @@ export function reviewCards(p: Profile2, now: Date = new Date()): ReviewCard[] {
   }
   // 4. items waiting for a look, one card per place so a big import is not a wall of cards
   for (const r of roles) {
-    const waiting = r.bullets.filter((b) => b.meta.trust === "review"); if (!waiting.length) continue;
+    const hidden = r.bullets.filter((b) => b.meta.trust === "review" && PLACEHOLDER.test(b.text)); // a link or contact detail was hidden from the AI here: the line is cut, so it can only be edited, never accepted as it is
+    if (hidden.length) add({ key: `hidden-link:${r.id}`, kind: "needs-review", factIds: hidden.map((b) => b.id), message: `A link was hidden from the AI here; check ${hidden.length === 1 ? "this line" : "these lines"} in ${roleName(r)} and put the wording right.`, options: ["edit", "dismiss"] });
+    const waiting = r.bullets.filter((b) => b.meta.trust === "review" && !PLACEHOLDER.test(b.text)); if (!waiting.length) continue;
     add({ key: `needs-review:${r.id}`, kind: "needs-review", factIds: waiting.map((b) => b.id), message: `${waiting.length} achievement${waiting.length === 1 ? "" : "s"} in ${roleName(r)} ${waiting.length === 1 ? "is" : "are"} not used in CVs yet because ${waiting.length === 1 ? "it wasn't" : "they weren't"} found word for word in your CV.`, options: ["accept", "edit", "dismiss"] });
   }
   const un = p.review.unchecked ?? [];

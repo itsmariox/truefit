@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { PHONE } from "./persona.ts";
 import { cleanText } from "./profile.ts";
-import { IMPORT_LIMITS, maskForImport } from "./profile-import.ts";
+import { IMPORT_LIMITS, PLACEHOLDER, maskForImport } from "./profile-import.ts";
 import type { Bullet2, Meta, Profile2, Role2, Skill2, Education2, Source } from "./profile-v2.ts";
 import type { YearMonth } from "./profile.ts";
 
@@ -49,7 +49,7 @@ export function mergeImportV2(prev: Profile2, raw: Raw, rawCv: string, o: { labe
   const textHash = createHash("sha256").update(masked).digest("hex");
   let src: Source | undefined = out.sources.find((s) => s.textHash === textHash); const duplicateSource = !!src;
   if (!src) { src = { id: `src-${textHash.slice(0, 8)}`, kind: "cv", label: o.label.slice(0, 80) || "CV", addedAt: o.now, textHash, text: masked }; out.sources.push(src); }
-  const sourceId = src.id, has = (t: string) => { const n = norm(t); return n.length > 0 && ` ${source} `.includes(` ${n} `); }, found = (t: string) => has(maskForImport(t)); // whole words only: "Go" is not "good", "Acme" is not "Acmeville"
+  const sourceId = src.id, has = (t: string) => { const n = norm(t); return n.length > 0 && ` ${source} `.includes(` ${n} `); }, found = (t: string) => !PLACEHOLDER.test(t) && has(maskForImport(t, { header: false })); // whole words only: "Go" is not "good", "Acme" is not "Acmeville"
   let dropped = 0, notFromCv = 0, upgraded = 0; const added = { roles: 0, bullets: 0, skills: 0, education: 0 };
   // every bullet already in the profile, by its words
   const bulletAt = new Map<string, Bullet2>(); for (const r of out.facts.roles) for (const b of r.bullets) bulletAt.set(norm(b.text), b);
