@@ -14,7 +14,7 @@ const ONBOARDING_RAW = {
     title: "Only what's true leaves your profile.",
     points: [
       { head: "Only your own words count.", text: "The AI only ever sees what came from your CV or from you. Anything it guessed waits for your look on your Mac." },
-      { head: "Your profile and jobs stay on this Mac.", text: "No account, no tracking. Truefit sends the AI service you chose only what it needs for each task, and asks GitHub for the latest version when it starts and once a day (GitHub sees your IP address and the app version, nothing about you or your jobs)." },
+      { head: "Your profile and jobs stay on this Mac.", text: "No account, no tracking. Your profile and jobs are stored on this Mac. Truefit sends the AI service you chose only what it needs for each task, and checks GitHub for the latest version when it starts and once a day (the check contains no profile or job data; GitHub sees your IP address and the app version)." },
       { head: "Every CV is checked twice.", text: "Each line is traced back to a fact from your own words before you see it." },
     ],
   },
