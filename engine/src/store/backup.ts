@@ -26,10 +26,11 @@ const sha = (p: Payload) => createHash("sha256").update(JSON.stringify(p)).diges
 const stamp = (d: Date) => d.toISOString().replace(/[:.]/g, "-");
 
 export async function createBackup(db: Db, dir: string, o: { reason: BackupReason; now: Date }): Promise<{ ok: true; file: string } | { ok: false; error: string } | { ok: true; skipped: "nothing to back up" | "unchanged" | "profile unreadable" }> {
+  let identity: HistoryRow[]; try { identity = exportHistory(db); } catch { return { ok: false, error: "the privacy list could not be read, so no backup was made" }; } // a backup without it would restore without the masking protection
   const payload: Payload = {
     profile: db.get<{ doc: string; profile_format: number; updated_at: string }>("SELECT doc, profile_format, updated_at FROM profile WHERE id = 1") ?? null,
     settings: db.all<SettingRow>("SELECT key, value, updated_at FROM settings ORDER BY key"),
-    identity: exportHistory(db), // every hard fact ever saved: a restore keeps the masking protection
+    identity, // every hard fact ever saved: a restore keeps the masking protection
   };
   if (!payload.profile && !payload.settings.length) return { ok: true, skipped: "nothing to back up" };
   // A profile that does not load (damaged, or from a newer app) is NEVER backed up: the backup would pass its own checksum yet be useless, and it would push the last good one out.

@@ -57,7 +57,8 @@ export async function exportAll(db: Db, jobsDir: string, outFile: string, o: { n
   else if (prof.status !== "none") warnings.push(`the profile was left out of the export: ${prof.status === "damaged" ? prof.reason : "it was written by a newer version of the app"}`);
   const settings = Object.fromEntries(Object.entries(getSettings(db).settings).filter(([k]) => exportable(k)));
   files.set("settings.json", strToU8(JSON.stringify(settings, null, 2)));
-  files.set("identity-history.json", strToU8(JSON.stringify(exportHistory(db), null, 2))); // every hard fact ever saved (the export already holds the current ones in profile.json): a restore keeps the masking protection
+  let hist: HistoryRow[]; try { hist = exportHistory(db); } catch { return { ok: false, error: "the privacy list could not be read, so no export was made" }; }
+  files.set("identity-history.json", strToU8(JSON.stringify(hist, null, 2))); // every hard fact ever saved (the export already holds the current ones in profile.json): a restore keeps the masking protection
   // The History table is built from the job folders themselves (the folders are the truth), not from the index.
   const scratch = openDb(":memory:"); migrate(scratch, MIGRATIONS);
   const idx = await rebuildIndex(scratch, jobsDir);

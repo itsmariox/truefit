@@ -36,6 +36,7 @@ export const PLACEHOLDER = /\[(?:link|email|phone|linkedin|name)\]/i;
 export type OwnFacts = { name?: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string };
 // The person's hard facts, as the masker wants them (from any profile shape that has an identity).
 export const ownFactsOf = (p: { identity: { name: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string } }): OwnFacts => ({ name: p.identity.name, email: p.identity.email, phone: p.identity.phone, linkedin: p.identity.linkedin, github: p.identity.github, website: p.identity.website });
+const SUFFIX = new Set(["jr", "sr", "ii", "iii", "iv"]);
 const NAME_PARTICLES = new Set(["de", "da", "del", "van", "von", "der", "den", "la", "le", "di", "bin", "al", "el"]);
 export const digitsOf = (s: string) => s.replace(/\(0\)/g, "").replace(/\D/g, "").replace(/^00/, "");
 const natl = (d: string) => d.replace(/^0+/, "");
@@ -52,12 +53,15 @@ type Span = { a: number; b: number; r: string };
 export type Masker = { mask(text: string, o?: { context?: boolean }): string };
 const NL = "(?:\\r\\n|\\n|\\r|\\\\r\\\\n|\\\\n|\\\\r)"; // a line break, real or serialised as text inside JSON
 const TOKEN = /[\p{L}\p{N}]+(?:[-'’.][\p{L}\p{N}]+)*/gu;
-const LINK = /(?<![\w.@/-])(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(\/[^\s|)]*)?/gi;
-const EMAIL = /(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/g;
+const LINK = /(?<![\w.@/-])(?:https?:\/\/)?(?:www\.)?((?:[a-z0-9-]+\.)+[a-z]{2,})(\/[^\s|)?#]*)?([?#][^\s|)]*)?/gi; // host, path, then ?query / #fragment (part of the same link)
+const EMAIL = /(?<![\w.%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\w-]|\.\w)/g; // an address that continues ("-other", ".au") is someone else's: not a match at all
 const RUN = /(?<![\d])\+?\(?\d[\d \t().\-]{5,}\d(?![\d])/g;
 const GREETING = new RegExp(`(?:^|"|${NL})[ \\t]*(?:hi|hello|hey|hiya|dear|good\\s+(?:morning|afternoon|evening))[,\\t ]+(?:(?:mr|mrs|ms|miss|mx|dr)\\.?\\s+)?([\\p{L}][\\p{L}'’-]*)(?=[ \\t]*(?:[,.!?:;]|${NL}|["\\]})]|$))`, "giud");
 const NAME_FIELD = new RegExp(`(?:^|"|${NL})[ \\t]*(?:full\\s+name|name|candidate|applicant|from)[ \\t]*:[ \\t]*((?:(?!${NL})[^\\n\\r])*)`, "giud");
-const SIGN_OFF = new RegExp(`(?:^|"|${NL})[ \\t]*(?:thanks|thank\\s+you|regards|kind\\s+regards|best\\s+regards|best\\s+wishes|best(?=[ \\t]*[,\\n\\\\])|cheers|sincerely|yours\\s+sincerely|yours\\s+faithfully)(?:[ \\t]*[,!.]?[ \\t]*${NL}[ \\t]*|[ \\t]*[,!.][ \\t]*|[ \\t]+)([\\p{L}][\\p{L}'’-]*)(?=[ \\t]*[.!,;]?[ \\t]*(?:${NL}|["\\]})]|$))`, "giud");
+const SIGN_WORDS = "(?:thanks|thank\\s+you|regards|kind\\s+regards|best\\s+regards|best\\s+wishes|best(?=[ \\t]*[,\\n\\\\])|cheers|sincerely|yours\\s+sincerely|yours\\s+faithfully)";
+const NAME_END = `(?=[ \\t]*(?:[.!][ \\t]|[.!,;]?[ \\t]*(?:${NL}|["\\]})]|$)))`; // the name ends the body: a line end, or a full stop / ! and then more text
+const SIGN_OFF = new RegExp(`(?:^|"|${NL})[ \\t]*${SIGN_WORDS}(?:[ \\t]*[,!.]?[ \\t]*${NL}[ \\t]*|[ \\t]*[,!.][ \\t]*|[ \\t]+)([\\p{L}][\\p{L}'’-]*)${NAME_END}`, "giud");
+const SIGN_OFF_INLINE = new RegExp(`(?<=[.!?]["')\\]]?[ \\t]+)${SIGN_WORDS}[ \\t]*,[ \\t]*([\\p{L}][\\p{L}'’-]*)${NAME_END}`, "giud"); // "Please call tomorrow. Thanks, Will."
 
 export function compileMasker(input: OwnFacts | OwnFacts[]): Masker {
   const sets = Array.isArray(input) ? input : [input];
@@ -67,8 +71,8 @@ export function compileMasker(input: OwnFacts | OwnFacts[]): Masker {
     const e = normaliseFact("email", f.email ?? ""); if (e.includes("@")) emails.add(e);
     for (const [k, v] of [["linkedin", f.linkedin], ["github", f.github], ["website", f.website]] as const) { const c = normaliseFact(k, v ?? ""); if (c.length >= 4) (k === "linkedin" ? linkedin : links).add(c); }
     const p = digitsOf(f.phone ?? ""); if (p.length >= 7) { const n = natl(p); nat.add(n); maxPhone = Math.max(maxPhone, p.length); for (let i = 0; n.length - i >= 7; i++) tails.add(n.slice(i)); }
-    const words = normaliseFact("name", f.name ?? "").split(" ").filter(Boolean);
-    if (words.length >= 2) { const l = byFirst.get(words[0]) ?? []; l.push(words); byFirst.set(words[0], l); }
+    const words = normaliseFact("name", f.name ?? "").split(" ").map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter(Boolean); // "Jr." -> "jr"
+    for (const ws of [words, words.length >= 3 && SUFFIX.has(words[words.length - 1]) ? words.slice(0, -1) : null]) if (ws && ws.length >= 2) { const l = byFirst.get(ws[0]) ?? []; l.push(ws); byFirst.set(ws[0], l); }
     for (const w of words) { const x = letters(w); if (x.length >= 2 && !NAME_PARTICLES.has(x)) parts.add(x); }
   }
   for (const l of byFirst.values()) l.sort((x, y) => y.length - x.length); // the longest saved name first
@@ -80,7 +84,7 @@ export function compileMasker(input: OwnFacts | OwnFacts[]): Masker {
     const spans: Span[] = [];
     if (emails.size) for (const m of text.matchAll(EMAIL)) if (emails.has(m[0].toLowerCase())) spans.push({ a: m.index!, b: m.index! + m[0].length, r: "[email]" });
     if (links.size || linkedin.size) for (const m of text.matchAll(LINK)) {
-      const host = m[1].toLowerCase(), path = (m[2] ?? "").replace(/[.,;:!?]+$/, ""), whole = m.index! + m[0].length - ((m[2] ?? "").length - path.length);
+      const host = m[1].toLowerCase(), path = m[3] ? (m[2] ?? "") : (m[2] ?? "").replace(/[.,;:!?]+$/, ""), tail = m[3] ?? m[2] ?? "", whole = m.index! + m[0].length - (tail.length - tail.replace(/[.,;:!?]+$/, "").length); // the whole link, without sentence punctuation after it
       let hit: "[link]" | "[linkedin]" | null = null, cand = host;
       const segs = path.split("/").filter((x, i) => i > 0 || x !== ""); // "/a/b" -> ["a","b"]
       for (let k = segs.length; k >= 0 && !hit; k--) { cand = [host, ...segs.slice(0, k)].join("/").toLowerCase(); if (linkedin.has(cand)) hit = "[linkedin]"; else if (links.has(cand)) hit = "[link]"; }
@@ -108,13 +112,17 @@ export function compileMasker(input: OwnFacts | OwnFacts[]): Masker {
         for (const words of cands) {
           let ok = i + words.length <= toks.length;
           for (let k = 0; ok && k < words.length; k++) { if (toks[i + k].w !== words[k]) ok = false; else if (k > 0 && !/^\s+$/.test(text.slice(toks[i + k - 1].b, toks[i + k].a))) ok = false; }
-          if (ok && okBefore(toks[i].a) && okAfter(toks[i + words.length - 1].b)) { spans.push({ a: toks[i].a, b: toks[i + words.length - 1].b, r: "[name]" }); break; }
+          let end = i + words.length - 1;
+          if (ok && okBefore(toks[i].a) && okAfter(toks[end].b)) {
+            const nx = toks[end + 1]; if (nx && SUFFIX.has(nx.w) && /^,?\s+$/.test(text.slice(toks[end].b, nx.a))) end++; // "Will Young Jr." / "Will Young, Sr.": the suffix goes with the name
+            spans.push({ a: toks[i].a, b: toks[end].b, r: "[name]" }); break;
+          }
         }
       }
       if (o.context && parts.size) {
         // A single part of the name (Will, Rose, Young, May...) is also a common word, a longer word or someone else's name: it is masked ONLY as a COMPLETE token in a clear personal context: a greeting
         // at the start of a line, a name field whose WHOLE value is the person's own name, or a sign-off at the start of a line with the name ending the line. Never on punctuation before it alone.
-        for (const re of [GREETING, SIGN_OFF]) for (const m of text.matchAll(re)) { const [a, b] = (m as RegExpMatchArray & { indices: [number, number][] }).indices[1]; if (parts.has(letters(m[1]))) spans.push({ a, b, r: "[name]" }); }
+        for (const re of [GREETING, SIGN_OFF, SIGN_OFF_INLINE]) for (const m of text.matchAll(re)) { const [a, b] = (m as RegExpMatchArray & { indices: [number, number][] }).indices[1]; if (parts.has(letters(m[1]))) spans.push({ a, b, r: "[name]" }); }
         for (const m of text.matchAll(NAME_FIELD)) {
           const [a, b] = (m as RegExpMatchArray & { indices: [number, number][] }).indices[1], v = m[1].replace(/\s+$/, ""), t = v.replace(/[.,;]$/, "").split(/\s+/).filter(Boolean);
           if (t.length && t.every((x) => parts.has(letters(x)) && !/[@/_]/.test(x))) spans.push({ a, b: a + v.length - (v.length - v.replace(/[.,;]$/, "").length), r: "[name]" }); void b;
@@ -129,6 +137,13 @@ export function compileMasker(input: OwnFacts | OwnFacts[]): Masker {
     let out = "", at = 0; for (const s of kept) { out += text.slice(at, s.a) + s.r; at = s.b; } return out + text.slice(at);
   }
   return { mask };
+}
+// One compiled masker per distinct list of values, kept for the life of the app (a few at a time): consecutive model calls reuse it instead of compiling again.
+const compiled = new Map<string, Masker>(); export let compileCount = 0;
+export function compileMaskerCached(input: OwnFacts | OwnFacts[]): Masker {
+  const sets = (Array.isArray(input) ? input : [input]).filter((x) => Object.values(x).some(Boolean)), key = JSON.stringify(sets);
+  let m = compiled.get(key); if (m) { compiled.delete(key); compiled.set(key, m); return m; }
+  m = compileMasker(sets); compileCount++; compiled.set(key, m); while (compiled.size > 4) compiled.delete(compiled.keys().next().value as string); return m;
 }
 export const maskOwnFacts = (text: string, f: OwnFacts | OwnFacts[], o: { context?: boolean } = {}): string => compileMasker(f).mask(text, o);
 // Links only (GitHub, website; or LinkedIn with mark "[linkedin]").

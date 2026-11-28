@@ -10,14 +10,13 @@ import { normaliseFact, type OwnFacts } from "../persona.ts";
 
 export const KINDS = ["name", "email", "phone", "linkedin", "github", "website"] as const;
 export type HistoryRow = { kind: string; value: string; first_seen: string };
-export const MAX_VALUE = 300, MAX_ROWS = 200_000;
+export const MAX_VALUE = 2000, MAX_ROWS = 200_000; // the limits an archive is checked against (and the ones the messages quote)
 const MIN: Record<string, number> = { name: 2, email: 5, phone: 7, linkedin: 4, github: 4, website: 4 };
-const TABLE = "CREATE TABLE IF NOT EXISTS identity_history (kind TEXT NOT NULL, value TEXT NOT NULL, first_seen TEXT NOT NULL, PRIMARY KEY (kind, value));"; // the migration makes it; this keeps a database opened by hand (a test, a restore) from failing a save
 const keep = (kind: string, raw: unknown): string => { if (typeof raw !== "string" || raw.length > 4 * MAX_VALUE) return ""; const v = normaliseFact(kind, raw); return v.length >= (MIN[kind] ?? 99) && v.length <= MAX_VALUE && (kind !== "email" || v.includes("@")) ? v : ""; };
 
 // Writes without opening a transaction of its own: call it inside the caller's transaction so a failure rolls everything back together. Throws on a database error.
 export function writeRows(db: Db, rows: { kind: string; value: string; first_seen: string }[]): void {
-  db.exec(TABLE);
+  // The table is made ONLY by the migration. If it is missing, this throws and the save fails: a table made here would look complete while the values it once held are gone.
   for (const r of rows) db.run("INSERT OR IGNORE INTO identity_history(kind, value, first_seen) VALUES (?, ?, ?)", r.kind, r.value, r.first_seen);
 }
 const rowsOf = (facts: OwnFacts & { links?: string[] }, now: Date): HistoryRow[] => {
@@ -38,7 +37,9 @@ export function readHistory(db: Db): OwnFacts[] {
   return out;
 }
 export function loadHistory(db: Db): OwnFacts[] { try { return readHistory(db); } catch { return []; } } // for callers (tests, tools) that accept an empty answer
-export const exportHistory = (db: Db): HistoryRow[] => { try { return db.all<HistoryRow>("SELECT kind, value, first_seen FROM identity_history ORDER BY first_seen, kind, value"); } catch { return []; } };
+// For an archive (a backup, an export): STRICT. A database that has the list (format 7 or later) and cannot read it fails the archive; nothing is written without it. An older database has no list yet.
+export const HISTORY_FORMAT = 7;
+export const exportHistory = (db: Db): HistoryRow[] => { if (db.version() < HISTORY_FORMAT) return []; return db.all<HistoryRow>("SELECT kind, value, first_seen FROM identity_history ORDER BY first_seen, kind, value"); };
 // Checks a history file BEFORE anything is imported: shape and sizes. Returns the rows to write (normalised, deduplicated) or the reason it is refused.
 export function validateHistory(rows: unknown, now: Date): { ok: true; rows: HistoryRow[] } | { ok: false; reason: string } {
   if (rows === undefined || rows === null) return { ok: true, rows: [] };
@@ -46,8 +47,9 @@ export function validateHistory(rows: unknown, now: Date): { ok: true; rows: His
   if (rows.length > MAX_ROWS) return { ok: false, reason: "the privacy list is too long" };
   const seen = new Set<string>(), out: HistoryRow[] = [];
   for (const r of rows as Record<string, unknown>[]) {
-    if (!r || typeof r !== "object" || typeof r.kind !== "string" || !(KINDS as readonly string[]).includes(r.kind) || typeof r.value !== "string" || r.value.length > 4 * MAX_VALUE) return { ok: false, reason: "the privacy list has an entry that is not valid" };
+    if (!r || typeof r !== "object" || typeof r.kind !== "string" || !(KINDS as readonly string[]).includes(r.kind) || typeof r.value !== "string" || r.value.length > 10 * MAX_VALUE) return { ok: false, reason: `the privacy list has a value over ${MAX_VALUE} characters` };
     if (r.first_seen !== undefined && (typeof r.first_seen !== "string" || r.first_seen.length > 40)) return { ok: false, reason: "the privacy list has an entry that is not valid" };
+    if (normaliseFact(r.kind, r.value).length > MAX_VALUE) return { ok: false, reason: `the privacy list has a value over ${MAX_VALUE} characters` }; // over the advertised limit: the whole file is refused, never silently cut
     const v = keep(r.kind, r.value); if (!v) continue; // too short to mean anything: ignored, not an error
     const key = `${r.kind}\n${v}`; if (seen.has(key)) continue; seen.add(key); out.push({ kind: r.kind, value: v, first_seen: typeof r.first_seen === "string" ? r.first_seen : now.toISOString() });
   }

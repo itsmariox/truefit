@@ -29,7 +29,6 @@ import { markJobService, otherService } from "./job-service.ts";
 export type RuntimeDeps = {
   db: Db; secrets: SecretStore; statusRunner: StatusRunner; query: QueryFn; now?: () => Date; timers?: Timers;
   openai?: { fetch?: typeof fetch; baseUrl?: string; authBase?: string };   // where OpenAI is (tests point these at a pretend local service; the product leaves them out)
-  recoverHistory?: () => Promise<void>;   // re-seeds the identity history (from the profile and the job snapshots) when it cannot be read; without it a failed read stops every model call
   base: Omit<RunnerDeps, "profile" | "query" | "mode" | "beforeCall" | "onUsage">;   // tone, config, skillsDir, tmpRoot, env, writerMode ... from the shell
 };
 
@@ -47,9 +46,10 @@ export function createAccessRuntime(d: RuntimeDeps) {
   const watcher = createRecoveryWatcher({ access: { state: () => access.state(), lastError: () => access.lastError(), signedIn: () => access.signedIn(), mode: () => (settings()["claude.mode"] as Mode | null) ?? null }, db: d.db, checkStatus, now, timers: d.timers });
 
   // Nothing connected is a PAUSE with the sign-in message, never a hard failure: the job keeps its finished steps and Resume works once the user has connected.
-  // The privacy list (every hard fact ever saved). A FAILED read is not an empty list: it is recovered by re-seeding if possible, otherwise NOTHING is sent to any model.
+  // The privacy list (every hard fact ever saved). A FAILED read is not an empty list, and a list rebuilt from the profile and the snapshots is not complete either (a deleted phone number cannot be inferred):
+  // the read is retried (a transient error), and if it still fails NOTHING is sent to any model.
   const PRIVACY_STOPPED = "Truefit couldn't load its privacy list; nothing was sent. Restart the app.";
-  const history = async (): Promise<OwnFacts[] | null> => { try { return readHistory(d.db); } catch { /* try to recover below */ } try { await d.recoverHistory?.(); return readHistory(d.db); } catch { return null; } };
+  const history = async (): Promise<OwnFacts[] | null> => { for (let i = 0; i < 3; i++) { try { return readHistory(d.db); } catch { await new Promise((r) => setTimeout(r, 25 * (i + 1))); } } return null; };
   const notReady = (log: string) => ({ code: EXIT.auth as number, log: `call not started: ${log}` });
 
   return {

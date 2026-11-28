@@ -3,7 +3,7 @@
 // Nothing here is Claude- or OpenAI-specific. The Claude implementation is claude-provider.ts; a fake provider for tests is in tests/ (and the app's test build).
 import type { ClaudeCall } from "./options.ts";
 import type { Mode } from "../access/state.ts";
-import { compileMasker, type Masker, type OwnFacts } from "../persona.ts";
+import { compileMaskerCached, type Masker, type OwnFacts } from "../persona.ts";
 
 export type ProviderCall = ClaudeCall;                       // role label, model, system prompt, prompt, schema name, web search allowed, timeout
 export type Usage = { inTokens: number; outTokens: number; costUsd: number };
@@ -20,8 +20,7 @@ export type ProviderRun = { abort: AbortController; timedOut: () => boolean }; /
 // `facts` is one set, the UNION of several, or a function that returns them at the moment of the call (the identity history grows): the masker is compiled once per distinct list of values and reused.
 export type FactsSource = OwnFacts | OwnFacts[] | (() => OwnFacts | OwnFacts[]);
 export function withOwnFactsMasking(inner: ModelProvider, facts: FactsSource): ModelProvider {
-  let key = "", cached: Masker | null = null;
-  const masker = (): Masker => { const f = typeof facts === "function" ? facts() : facts, sets = (Array.isArray(f) ? f : [f]).filter((x) => Object.values(x).some(Boolean)), k = JSON.stringify(sets); if (!cached || k !== key) { cached = compileMasker(sets); key = k; } return cached; };
+  const masker = (): Masker => compileMaskerCached(typeof facts === "function" ? facts() : facts); // compiled once per distinct list of values, kept across calls (persona.ts)
   return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => { const m = masker(); return inner.run({ ...call, system: m.mask(call.system), prompt: m.mask(call.prompt, { context: true }) /* the static skill text never gets the single-name-part rules */ }, o, mode); } };
 }
 export interface ModelProvider {

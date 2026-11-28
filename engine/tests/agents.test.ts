@@ -154,6 +154,18 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
   const own = clone(priya); own.identity.name = "Will Young"; const dp = job(); writeFileSync(path.join(dp, "ad.md"), AD + "\nCandidate: Will Young Smith\nThanks! Will 2026 intake is open\nThanks,\nWill"); const qp = mkQuery({}); await runner(qp, { profile: own, alsoMask: [{ name: "Will Young Smith" }] })(dp, "analyst");
   ok("precedence (analyst payload): the longer saved name wins and a month-like part after 'Thanks!' stays", qp.seen[0].prompt.includes("Candidate: [name]") && !qp.seen[0].prompt.includes("[name] Smith") && qp.seen[0].prompt.includes("Thanks! Will 2026 intake is open") && qp.seen[0].prompt.includes("Thanks,\n[name]") || /Thanks,\\n\[name\]/.test(qp.seen[0].prompt)); void compileMasker;
 }
+{ // round 6: the same cases through the Analyst payload; the matcher cache
+  const own = clone(priya); Object.assign(own.identity, { name: "Will Young", email: "will@example.test", linkedin: "linkedin.com/in/will-young-x", github: "github.com/willy", website: "https://willy.example.dev/" });
+  const ad = ["Our recruiter Will Young Jr. will call you.", "Links: https://github.com/willy?tab=repositories https://www.linkedin.com/in/will-young-x/?trk=public_profile github.com/willy#about", "Mail will@example.test-other or will@example.test.", "Please call tomorrow. Thanks, Will.", "Thanks! Will 2026 intake applications are now open. Best, Will"].join("\n");
+  const d = job(); writeFileSync(path.join(d, "ad.md"), AD + "\n" + ad); const q = mkQuery({}); await runner(q, { profile: own })(d, "analyst"); const pr = q.seen[0].prompt;
+  ok("round 6 (analyst payload): query/fragment links, the name with a suffix, the email, a sign-off after body text are masked; 'will@example.test-other' and 'Thanks! Will 2026 intake' stay", !/tab=repositories|trk=public|#about|willy|will-young-x/.test(pr) && !/Will Young/.test(pr) && pr.includes("will@example.test-other") && !pr.includes("[email]-other") && pr.includes("Thanks! Will 2026 intake") && /Thanks, \[name\]\./.test(pr) && /Best, \[name\]/.test(pr));
+  const { compileCount } = await import("../src/persona.ts"); const c0 = (await import("../src/persona.ts")).compileCount;
+  const d2 = job(), d3 = job(); for (const x of [d2, d3]) writeFileSync(path.join(x, "ad.md"), AD + "\nWrite to will@example.test"); const q2 = mkQuery({}), q3 = mkQuery({}); await runner(q2, { profile: own })(d2, "analyst"); const c1 = (await import("../src/persona.ts")).compileCount; await runner(q3, { profile: own })(d3, "analyst"); const c2 = (await import("../src/persona.ts")).compileCount;
+  ok("cache: two consecutive calls (each through its own runner) with the same list of values compile the masker once (the second reuses the first)", c1 - c0 <= 1 && c2 === c1 && !q3.seen[0].prompt.includes("will@example.test")); void compileCount;
+}
+{ const { maskOwnFacts } = await import("../src/persona.ts");
+  ok("names with suffixes: a saved 'Will Young Jr.' matches the text with or without the dot; the base name matches and takes the suffix with it", maskOwnFacts("Will Young Jr and Will Young Jr. and Will Young", { name: "Will Young Jr." }) === "[name] and [name]. and [name]" || maskOwnFacts("Will Young Jr and Will Young Jr. and Will Young", { name: "Will Young Jr." }) === "[name] and [name] and [name]");
+}
 { // round 5: size and speed of a big history
   const { compileMasker } = await import("../src/persona.ts"), sets = Array.from({ length: 5000 }, (_, i) => ({ email: `user${i}@example.org`, name: `Person${i} Surname${i}`, phone: `+44 7${String(100000000 + i).slice(1)}`, github: `github.com/handle${i}` }));
   const prompt = ("Please write to user4999@example.org or Person4999 Surname4999 or call 07100004999 via github.com/handle4999. Ordinary text about marketing campaigns and reporting goes here. ").repeat(Math.ceil(60000 / 170)).slice(0, 60000);
@@ -198,7 +210,7 @@ function config(r: string) { return cfg.models[r as "coach"]; } function cfgMode
 }
 { // ALL six of the person's own hard facts, in a pasted ad / CV text / extras input, on EVERY role and mode: none reaches the provider; another person's similar values and a normal text are left alone
   const own = clone(priya); Object.assign(own.identity, { name: "Jordan Testwright", email: "jordan.testwright@example.com", phone: "+44 7700 900123", linkedin: "linkedin.com/in/jordan-testwright-example", github: "github.com/jordan-tw", website: "https://jordan-tw.example.dev/" });
-  const mine = "Hi Jordan Testwright, write to JORDAN.TESTWRIGHT@example.com or call 07700 900123 (or +44 (0)7700 900123, 44-7700-900-123). I am at https://www.linkedin.com/in/jordan-testwright-example/, github.com/jordan-tw/repo and jordan-tw.example.dev.\nThanks,\nJordan";
+  const mine = "Hi Jordan Testwright, write to JORDAN.TESTWRIGHT@example.com or call 07700 900123 (or +44 (0)7700 900123, 44-7700-900-123). I am at https://www.linkedin.com/in/jordan-testwright-example/, github.com/jordan-tw/repo and jordan-tw.example.dev. Thanks, Jordan.";
   const other = "Also ask Jordana Testwrighton (jordan.testwright@example.org, 07700 900124, github.com/jordan-tw-two, https://jordan-tw.example.dev.co.uk/) about the role at https://careers.acme.example/jobs.";
   const hit = (t: string) => /jordan|testwright|7700[ -]?900[ -]?123|44-7700|jordan-tw/i.test(t);
   const ALL2 = [["analyst", undefined], ["importer", undefined], ["writer", undefined], ["checker", undefined], ["checker", "text"], ...[...C.COACH_MODES].map((m) => ["coach", m] as const)] as const;

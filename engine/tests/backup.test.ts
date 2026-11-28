@@ -133,7 +133,7 @@ const mode = (p: string) => statSync(p).mode & 0o777;
 }
 {
   // a database from an OLDER version holding data: the upgrade is preceded by a backup
-  const d = fresh(), f = path.join(d, DB_FILE), old = openDb(f); migrate(old, MIGRATIONS.slice(0, 1)); saveProfile(old, priya, at(0)); setSettings(old, { tone: "concise" }, at(0)); old.close();
+  const d = fresh(), f = path.join(d, DB_FILE), old = openDb(f); migrate(old, MIGRATIONS.slice(0, 1)); old.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 1, ?)", JSON.stringify(JSON.parse(readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8"))), at(0).toISOString()); /* a profile as the OLD app stored it (the new save path needs the list table, which only the migration makes) */ setSettings(old, { tone: "concise" }, at(0)); old.close();
   const o = await openStore(d, { now: at(3) });
   const bk = o.status === "ok" ? o.backups : [];
   ok("an older database is upgraded after a 'pre-migration' backup of its profile and settings was written; nothing is lost", o.status === "ok" && o.migrated.length === MIGRATIONS.length - 1 && bk.length === 1 && bk[0].reason === "pre-migration" && o.profile === "ok" && getSettings(o.db).settings.tone === "concise");
@@ -146,7 +146,7 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   ok("a failing upgrade is reported plainly, a backup was taken first, and the data is exactly as before (old version, no half-made table, profile intact)", f2.status === "upgrade-failed" && /kaboom/.test(f2.message) && f2.backups.length === 1 && chk.version() === MIGRATIONS.length && loadProfile(chk).status === "ok" && !chk.all("SELECT name FROM sqlite_master").some((r: any) => r.name === "half"));
   chk.close();
   // backup folder unwritable, upgrade pending
-  const d3 = fresh(), old3 = openDb(path.join(d3, DB_FILE)); migrate(old3, MIGRATIONS.slice(0, 1)); saveProfile(old3, priya, at(0)); old3.close(); writeFileSync(path.join(d3, BACKUPS_DIR), "blocking file");
+  const d3 = fresh(), old3 = openDb(path.join(d3, DB_FILE)); migrate(old3, MIGRATIONS.slice(0, 1)); old3.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 1, ?)", readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8"), at(0).toISOString()); old3.close(); writeFileSync(path.join(d3, BACKUPS_DIR), "blocking file");
   const f3 = await openStore(d3, { now: at(5) });
   const c3 = openDb(path.join(d3, DB_FILE));
   ok("if no backup can be made, the upgrade is REFUSED and the data is not changed", f3.status === "upgrade-failed" && /no backup could be made first/.test(f3.message) && c3.version() === 1);
@@ -229,6 +229,16 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   IH.recordFacts(x, { phone: "+44 7700 900123" }, at(3)); IH.recordFacts(x, { phone: "07700-900-123" }, at(3)); IH.recordFacts(x, { name: "Will  Young" }, at(3)); IH.recordFacts(x, { name: "WILL young" }, at(3)); IH.recordFacts(x, { github: "https://www.GitHub.com/Alex/" }, at(3)); IH.recordFacts(x, { github: "github.com/alex" }, at(3));
   const n = (k: string) => (x.get<{ n: number }>("SELECT COUNT(*) AS n FROM identity_history WHERE kind = ?", k) as { n: number }).n;
   ok("size: 500 emails + an exact duplicate + a case variant -> 500 rows; names, links and phones in equivalent forms are one row each (phones differ by the country code, so two); no value is dropped", n("email") === 500 && n("name") === 1 && n("github") === 1 && n("phone") === 2 && IH.loadHistory(x).length === 504);
+}
+{ // a backup must FAIL (and write nothing) when the database should have a privacy list but it cannot be read; an oversized value is REJECTED, never silently cut
+  const d = mkdtempSync(path.join(os.tmpdir(), "cvapp-bk-fail-")); roots.push(d);
+  const x = openDb(":memory:"); migrate(x, MIGRATIONS); saveProfile(x, priya, at(0)); const all = x.all.bind(x); (x as { all: unknown }).all = (sql: string, ...p: never[]) => { if (/identity_history/.test(sql)) throw new Error("database is locked"); return (all as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
+  const res = await B.createBackup(x, path.join(d, "B"), { reason: "daily", now: at(1) });
+  ok("backup: with the privacy list unreadable the backup FAILS with a plain error and no file is written", !res.ok && /privacy list/.test((res as { error: string }).error) && !existsSync(path.join(d, "B")));
+  const y = openDb(":memory:"); migrate(y, MIGRATIONS); saveProfile(y, priya, at(0)); const made = await B.createBackup(y, d, { reason: "daily", now: at(1) }); if (!made.ok || !("file" in made)) throw new Error("backup failed");
+  const big = JSON.parse(readFileSync(path.join(d, made.file), "utf8")); big.payload.identity = [{ kind: "website", value: "https://example.org/" + "a".repeat(2001), first_seen: "t" }]; big.sha256 = (await import("node:crypto")).createHash("sha256").update(JSON.stringify(big.payload)).digest("hex"); writeFileSync(path.join(d, "backup-big.json"), JSON.stringify(big));
+  const z = openDb(":memory:"); migrate(z, MIGRATIONS); saveProfile(z, priya, at(0)); const before = JSON.stringify(z.all("SELECT doc FROM profile")), r2 = await B.restoreBackup(z, d, "backup-big.json");
+  ok("restore: a value over the advertised limit (2,000 characters after normalising) fails the WHOLE restore with a clear error, before any change", !r2.ok && /2000 characters/.test((r2 as { error: string }).error) && JSON.stringify(z.all("SELECT doc FROM profile")) === before);
 }
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall backup tests passed" : `\n${failures} backup test(s) FAILED`);

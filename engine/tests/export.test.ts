@@ -224,6 +224,12 @@ ok("importing into an empty app needs no confirmation and makes no backup (there
   const refused = await X.importExport({ zipFile: zb, db: dst.db, jobsDir: dst.jobsDir, backupsDir: dst.backupsDir, now: NOW, confirmReplace: true });
   ok("atomic import (b): a privacy list with an oversized value is refused before anything changes", !refused.ok && /privacy list/.test(JSON.stringify(refused)) && state() === before);
 }
+{ // an export must FAIL (and write no archive) when the privacy list cannot be read
+  const app = await makeApp(true), z = path.join(app.root, "nolist.zip"), all = app.db.all.bind(app.db);
+  (app.db as { all: unknown }).all = (sql: string, ...p: never[]) => { if (/identity_history/.test(sql)) throw new Error("database is locked"); return (all as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
+  const ex = await X.exportAll(app.db, app.jobsDir, z, { now: NOW });
+  ok("export: with the privacy list unreadable the export FAILS with a plain error and no archive is written", !ex.ok && /privacy list/.test(String((ex as { error?: string }).error)) && !existsSync(z));
+}
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall export tests passed" : `\n${failures} export test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
