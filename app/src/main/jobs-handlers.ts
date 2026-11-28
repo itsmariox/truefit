@@ -50,9 +50,9 @@ export function createJobsHandlers(d: { host: Host; now?: () => Date; fetchAd: (
       if (/^https?:\/\/\S+$/i.test(ad)) { // one link on its own: read the page (the main process does this, with its own safety checks)
         try { const f = await d.fetchAd(ad); url = f.url; ad = f.text; source = "link"; } catch { return refuse("link_failed"); }
       }
-      const r = await c.jobs.create(ad, source, url, { force: force === true });
+      const r = await c.jobs.create(ad, source, url, { force: force === true, fresh: force === true }); // "Try anyway" on a duplicate of a read-only job starts a fresh job; on any other duplicate it changes nothing
       if (r.ok) return { outcome: "created", job: toRow(r.job) };
-      if (r.reason === "duplicate") return { outcome: "duplicate", existing: toRow(r.existing) };
+      if (r.reason === "duplicate") return { outcome: "duplicate", existing: toRow(r.existing), ...(r.held ? { held: true } : {}) };
       return refuse(r.reason, r.missing ?? []);
     },
     "jobs:analyse": async ({ id }) => { const c = core(), j = await lookup(id); const r = c.jobs.analyse(j); return { queued: r.ok, reason: r.ok ? null : r.reason, note: r.ok ? null : r.note ?? null }; },

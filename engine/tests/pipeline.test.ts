@@ -283,6 +283,17 @@ const ctxP = profileToPersona(priya, NOW);
   // a job WITHOUT held facts behaves exactly as before: it builds, using its own snapshot, and nothing is refused
   const D = await seed(false); payloads.length = 0; const bd = await real.build(D), ex = await real.extra(D, "cover-note");
   ok("job without held facts: Build CV and an extra run as before (provider called, CV built), nothing refused, snapshot unchanged", bd.status === "built" && typeof ex === "string" && payloads.length > 0 && !PL.snapshotIsHeld(D.dir));
+  // fail closed: a snapshot that cannot be read (or is not a profile), or is missing on a job that already has generated inputs, is read-only too
+  const { chmodSync, rmSync: rmS } = await import("node:fs"), codes = (es: any[]) => es.every((e) => e instanceof PL.HeldSnapshotError && e.code === "snapshot_unreadable" && e.message === PL.UNREADABLE_SNAPSHOT_MESSAGE);
+  const all = async (j: any) => [await refused(() => real.analyse(j)), await refused(() => real.build(j)), await refused(() => real.resume({ ...j, resumeAt: "build" })), await refused(() => real.extra(j, "company-brief"))];
+  for (const [what, damage] of [["is not valid JSON", (f: string) => writeFileSync(f, "{broken")], ["is not a profile", (f: string) => writeFileSync(f, JSON.stringify({ hello: 1 }))], ["cannot be read (no permission)", (f: string) => chmodSync(f, 0o000)], ["is missing while the job has generated inputs", (f: string) => rmS(f)]] as const) {
+    const U = await seed(false); damage(path.join(U.dir, "profile-snapshot.json")); payloads.length = 0; const b4 = readdirSync(U.dir).sort().join();
+    const es = await all(U); try { chmodSync(path.join(U.dir, "profile-snapshot.json"), 0o600); } catch { /* it was removed */ }
+    ok(`fail closed: a snapshot that ${what}: analyse, build, resume and the company brief are refused (snapshot_unreadable) with ZERO provider calls and nothing else changes`, codes(es) && payloads.length === 0 && readdirSync(U.dir).sort().join() === b4);
+  }
+  const N = await real.createJob("A job ad with enough text. ".repeat(20), "text"); payloads.length = 0; const an = await real.analyse(N);
+  ok("a brand-new job (no snapshot yet, nothing generated) is not refused: it analyses as before", an.job.status === "analysed" && payloads.length > 0);
+
 }
 
 // ---------- the Writer changes focus; the layout choice ----------

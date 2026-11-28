@@ -71,7 +71,7 @@ export type UiExtra = { kind: "cover-note" | "interview-prep" | "recruiter-messa
 export type UiJobDetail = { build: UiBuild; extras: UiExtra[]; id: string; title: string; status: string; source: "text" | "link"; url: string | null; note: string | null; verdict: UiVerdict | null; coach: string | null; pause: UiMessage | null; queue: { state: string; position: number | null; blocked: boolean } | null };
 export type CreateJobOutcome =
   | { outcome: "created"; job: UiJobRow }
-  | { outcome: "duplicate"; existing: UiJobRow }
+  | { outcome: "duplicate"; existing: UiJobRow; held?: boolean }
   | { outcome: "refused"; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "link_failed" | "not_ready" | "too_short" | "not_a_job"; missing: string[] };
 export type AppInfo = { name: string; version: string; platform: string; packaged: boolean };
 export const channels = {

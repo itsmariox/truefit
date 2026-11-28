@@ -24,7 +24,7 @@ const REFUSED_RAW: Record<string, { title: string; body: string }> = {
   link_failed: { title: "We couldn't read that link", body: "Some sites need you to sign in, or don't let programs read them. Open the ad, copy its text, and paste the text here instead." },
   not_ready: { title: "The app isn't ready yet", body: "Try again in a moment." },
 };
-const DUPLICATE_RAW = { title: "You've looked at this job before", body: (title: string) => `This ad matches ${title}.`, open: "Open it", again: "Analyse again" };
+const DUPLICATE_RAW = { title: "You've looked at this job before", body: (title: string) => `This ad matches ${title}.`, open: "Open it", again: "Analyse again", fresh: "Start a new job from this ad", heldBody: (title: string) => `This ad matches ${title}, which can no longer be continued. You can still open it, or start a new job from this ad.` };
 const WAITING_RAW = { queued: (n: number | null, blocked = false) => `${n ? `Waiting for its turn (number ${n} in the line).` : "Waiting for its turn."}${blocked ? " Another job is paused, so nothing new starts until you resume or skip it." : ""}`, running: "Claude is reading the ad and checking it against your profile…", usually: "This usually takes a minute or two. You can leave this page; the job carries on." };
 const STATES_RAW: Record<string, { title: string; body: string }> = {
   interrupted: { title: "This job was interrupted", body: "The app was closed while it was working. Nothing is lost. Press Resume to carry on." },

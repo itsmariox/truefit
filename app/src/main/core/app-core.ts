@@ -23,7 +23,7 @@ import { type Timers, type WatchEvent, type WatchHandle } from "../../../../engi
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { minimalEnv } from "../../../../engine/src/agents/options.ts";
 import type { QueryFn, RunnerDeps } from "../../../../engine/src/agents/runner.ts";
-import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, HeldSnapshotError, HELD_SNAPSHOT_MESSAGE, snapshotIsHeld, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
+import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, HeldSnapshotError, snapshotBlock, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
 import { emptyProfile, meetsStartGate, type Profile } from "../../../../engine/src/profile.ts";
 import type { PdfRenderer } from "../../../../engine/src/cv/render.ts";
 import type { FontUrls } from "../../../../engine/src/cv/html.ts";
@@ -84,8 +84,8 @@ export async function startApp(d: CoreDeps): Promise<StartResult> {
   return { status: "ready", core, notes: { leftovers: o.leftovers, index: o.index, profile: o.profile, backups: o.backups, created: o.created, migrated: o.migrated } };
 }
 
-export type CreateJobResult = { ok: true; job: JobState } | { ok: false; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "too_short" | "not_a_job"; missing?: string[] } | { ok: false; reason: "duplicate"; existing: JobState };
-export type AnalyseResult = { ok: true; state: string } | { ok: false; reason: "no_profile" | "profile_incomplete" | "not_found" | "already_active" | "other_service" | "held_snapshot"; missing?: string[]; note?: string };
+export type CreateJobResult = { ok: true; job: JobState } | { ok: false; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "too_short" | "not_a_job"; missing?: string[] } | { ok: false; reason: "duplicate"; existing: JobState; held?: boolean };
+export type AnalyseResult = { ok: true; state: string } | { ok: false; reason: "no_profile" | "profile_incomplete" | "not_found" | "already_active" | "other_service" | "held_snapshot" | "snapshot_unreadable"; missing?: string[]; note?: string };
 export type CoreEvent =
   | { type: "queue"; snapshot: QueueSnapshot }
   | { type: "job"; job: JobState }
@@ -124,7 +124,7 @@ async function createCore(d: CoreDeps, db: Db) {
 
   // A job is carried on only by the service that started it: refuse (in plain words) before anything is queued.
   // An old job whose snapshot holds a fact that is on hold is read-only for model work: refused here, before anything is queued or sent (see snapshotIsHeld in the engine).
-  const heldGuard = (job: JobState): { ok: false; reason: "held_snapshot"; note: string } | null => (snapshotIsHeld(job.dir) ? { ok: false, reason: "held_snapshot", note: HELD_SNAPSHOT_MESSAGE } : null);
+  const heldGuard = (job: JobState): { ok: false; reason: "held_snapshot" | "snapshot_unreadable"; note: string } | null => { const b = snapshotBlock(job.dir); return b ? { ok: false, reason: b.reason, note: b.message } : null; };
   const serviceGuard = (job: JobState): { ok: false; reason: "other_service"; note: string } | null => { const cur = runtime.access.provider(), started = otherService(job.dir, cur); return started ? { ok: false, reason: "other_service", note: describeOtherService(started, cur) } : null; };
 
   // ---- queue ----
@@ -153,7 +153,7 @@ async function createCore(d: CoreDeps, db: Db) {
         }
         stopWatcher(); return { status: "done" };
       } catch (e) {
-        if (e instanceof HeldSnapshotError) return { status: "failed", reason: HELD_SNAPSHOT_MESSAGE };
+        if (e instanceof HeldSnapshotError) return { status: "failed", reason: e.message };
         if (e instanceof StepError && e.pausable) { void startWatcher(e.kind).catch(() => undefined); return { status: "paused", kind: e.kind }; }
         if (e instanceof StepError && e.job?.status === "needs_input") return { status: "needs_input" };
         return { status: "failed", reason: "This job did not finish." };
@@ -172,6 +172,7 @@ async function createCore(d: CoreDeps, db: Db) {
   if (pipeline) {
     for (const j of await pipeline.recoverInterrupted()) needsAttention.push(j);
     for (const j of await pipeline.listJobs()) if (j.status === "paused" || j.status === "interrupted" || j.status === "needs_input") {
+      if (snapshotBlock(j.dir)) continue; // a read-only job (held or unreadable snapshot) keeps its saved status and files, and never takes a place in the queue: unrelated jobs run
       if (j.status === "paused") queue.adopt(taskFor(j.id, labelOf(j), "resume"), "paused", kindFromNote(j.note));
       else if (j.status === "needs_input") queue.adopt(taskFor(j.id, labelOf(j), "resume"), "needs_input");
     }
@@ -273,11 +274,12 @@ async function createCore(d: CoreDeps, db: Db) {
     },
 
     jobs: {
-      async create(adText: string, source: "text" | "link" = "text", url?: string, opts: { force?: boolean } = {}): Promise<CreateJobResult> {
+      async create(adText: string, source: "text" | "link" = "text", url?: string, opts: { force?: boolean; fresh?: boolean } = {}): Promise<CreateJobResult> {
         const g = gate(); if (!g.ok) return g;
         const text = adText.trim(); if (!text) return { ok: false, reason: "empty" };
         if (text.length > (d.maxAdChars ?? 30000)) return { ok: false, reason: "too_long" };
-        const dup = await core.jobs.findDuplicate(text, url); if (dup) return { ok: false, reason: "duplicate", existing: dup };
+        const dup = await core.jobs.findDuplicate(text, url); // a duplicate that is a read-only (held) job: the person may start a FRESH job from the same ad (new folder, the old job untouched)
+        if (dup && !(opts.fresh && snapshotBlock(dup.dir))) return { ok: false, reason: "duplicate", existing: dup, ...(snapshotBlock(dup.dir) ? { held: true } : {}) };
         // Is it a job ad at all? A free local check first, then one small call on the cheapest model. "Try anyway" (force) skips both. Only a confident "no" ever stops anything.
         if (!opts.force) {
           if (source === "text" && !localAdCheck(text).ok) return { ok: false, reason: "too_short" };
@@ -288,12 +290,15 @@ async function createCore(d: CoreDeps, db: Db) {
       // The same link, or an ad with the same words (spacing and capitals ignored), is the same job: the screen opens the existing one.
       async findDuplicate(text: string, url?: string): Promise<JobState | null> {
         const h = hashText(text);
+        let held: JobState | null = null; // a job that is read-only is only reported when there is no ordinary match: a fresh job made from the same ad is what the person wants to land on
         for (const j of (await pipeline?.listJobs()) ?? []) {
-          if (url && j.url && j.url === url) return j;
-          const ad = await readFile(path.join(j.dir, "ad.md"), "utf8").catch(() => null);
-          if (ad !== null && hashText(ad) === h) return j;
+          let hit = false;
+          if (url && j.url && j.url === url) hit = true;
+          else { const ad = await readFile(path.join(j.dir, "ad.md"), "utf8").catch(() => null); hit = ad !== null && hashText(ad) === h; }
+          if (!hit) continue;
+          if (!snapshotBlock(j.dir)) return j; held ??= j;
         }
-        return null;
+        return held;
       },
       list: (q?: HistoryQuery) => searchJobs(db, q),
       all: () => allJobs(db),

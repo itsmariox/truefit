@@ -93,11 +93,29 @@ try {
   }
   // a job paused BEFORE a restart still shows its real pause message afterwards (the kind is read back from the job's note)
   R.script.next = "auth"; const c5 = await h["jobs:create"]({ text: AD("Restarted Co"), force: undefined }); if (c5.outcome !== "created") throw new Error("c5");
-  await h["jobs:analyse"]({ id: c5.job.id }); await settle(() => core); await core.shutdown({ finalBackup: false });
+  await h["jobs:analyse"]({ id: c5.job.id }); await settle(() => core);
+  { const old = JSON.parse(JSON.stringify(priya)); old.roles[0].bullets[0].text = "See my portfolio at [link] for samples"; writeFileSync(path.join((await core.jobs.get(c5.job.id))!.dir, "profile-snapshot.json"), JSON.stringify(old)); } // the paused job is now a held, read-only one
+  await core.shutdown({ finalBackup: false });
   const host2 = createHost({ start: () => startApp(R.deps()), onReady: () => undefined }); await host2.start();
   const h2 = createJobsHandlers({ host: host2, push: () => undefined, fetchAd: async () => { throw new Error("no"); } });
   const after = await h2["jobs:get"]({ id: c5.job.id });
   ok("18. after a restart a paused job still shows its real pause message (sign-in), not a generic one, with Resume", after?.status === "paused" && after.pause?.title === "Claude needs you to sign in again" && after.pause.actions.some((x) => x.label === "Resume"));
+  { // after the restart: the held PAUSED job is not adopted into the queue (unrelated jobs run), and pasting a held job's ad again starts a fresh job
+    const c2 = host2.core()!, held = await c2.jobs.get(c5.job.id), snapOf = (d: string) => readdirSync(d).sort().map((f) => `${f}:${readFileSync(path.join(d, f)).toString("base64")}`).join("|");
+    ok("19. after a restart the held paused job keeps its saved status and files and is NOT in the queue (the queue is not blocked)", held?.status === "paused" && !c2.queue.snapshot().blocked && c2.queue.snapshot().entries.every((e: any) => e.id !== c5.job.id));
+    R.script.next = "ok"; const fresh1 = await h2["jobs:create"]({ text: AD("Unrelated Co"), force: undefined }); if (fresh1.outcome !== "created") throw new Error("fresh1");
+    await h2["jobs:analyse"]({ id: fresh1.job.id }); await settle(() => c2);
+    ok("20. an unrelated new job runs to the end while the held job stays as it was", (await h2["jobs:get"]({ id: fresh1.job.id }))?.status === "analysed" && (await c2.jobs.get(c5.job.id))?.status === "paused");
+    const heldDir = held!.dir, before = snapOf(heldDir), calls0 = R.script.calls;
+    const dup = await h2["jobs:create"]({ text: AD("Restarted Co"), force: undefined });
+    ok("21. pasting the ad of a held job again returns the duplicate marked as held (the page offers 'Start a new job from this ad')", dup.outcome === "duplicate" && dup.held === true && dup.existing.id === c5.job.id);
+    const fresh = await h2["jobs:create"]({ text: AD("Restarted Co"), force: true });
+    ok("22. 'Start a new job from this ad' makes a FRESH job (new id, new folder) and leaves the held job untouched", fresh.outcome === "created" && fresh.job.id !== c5.job.id && snapOf(heldDir) === before);
+    if (fresh.outcome === "created") { await h2["jobs:analyse"]({ id: fresh.job.id }); await settle(() => c2); const fd = (await c2.jobs.get(fresh.job.id))!; const sn = JSON.parse(readFileSync(path.join(fd.dir, "profile-snapshot.json"), "utf8"));
+      ok("23. the fresh job analyses on the current profile (new snapshot, no placeholder) and the held job is still untouched", fd.status === "analysed" && fd.dir !== heldDir && !JSON.stringify(sn).includes("[link]") && sn.schemaVersion === 3 && R.script.calls > calls0 && snapOf(heldDir) === before);
+      const again = await h2["jobs:create"]({ text: AD("Restarted Co"), force: undefined });
+      ok("24. once a fresh job exists, pasting the ad again opens THAT job (an ordinary duplicate), not the held one", again.outcome === "duplicate" && again.existing.id === fresh.job.id && again.held === undefined); }
+  }
   await host2.core()!.shutdown({ finalBackup: false });
 } finally { rmSync(root, { recursive: true, force: true }); }
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1); } else console.log("\nALL PASS");

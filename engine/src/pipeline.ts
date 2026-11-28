@@ -7,7 +7,7 @@
 // A transient failure (login, limit, outage, account, timeout) PAUSES the job and keeps every finished step; asking again resumes where it stopped.
 import { upgradeView } from "./profile-upgrade.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync as readdirSyncFs } from "node:fs";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { EXIT, PAUSABLE } from "./agents/errors.ts";
@@ -51,11 +51,24 @@ export class StepError extends Error {
   constructor(kind: StepKind, message: string, pausable = false) { super(message); this.kind = kind; this.pausable = pausable; }
 }
 export const HELD_SNAPSHOT_MESSAGE = "This job used a line from your profile that is now on hold (it contains placeholder text such as [link]). Fix the line in My profile, then paste the ad again as a new job.";
-export class HeldSnapshotError extends Error { kind = "held_snapshot" as const; code = "held_snapshot" as const; pausable = false; constructor() { super(HELD_SNAPSHOT_MESSAGE); } }
-// Does this job's saved profile snapshot hold a fact that the placeholder rule puts on hold? A pure read (nothing is written); a missing or unreadable snapshot is not held.
-export function snapshotIsHeld(jobDir: string): boolean {
-  try { const raw = upgradeView(JSON.parse(readFileSync(path.join(jobDir, "profile-snapshot.json"), "utf8")) as Record<string, unknown>).profile; return hashOf(holdPlaceholders(raw)) !== hashOf(raw); } catch { return false; }
+export const UNREADABLE_SNAPSHOT_MESSAGE = "This job's saved data can't be read, so it can't be continued safely. Paste the ad again as a new job.";
+export type SnapshotBlock = { reason: "held_snapshot" | "snapshot_unreadable"; message: string };
+export class HeldSnapshotError extends Error { kind = "held_snapshot" as const; code: SnapshotBlock["reason"]; pausable = false; constructor(b: SnapshotBlock = { reason: "held_snapshot", message: HELD_SNAPSHOT_MESSAGE }) { super(b.message); this.code = b.reason; } }
+// Is this job read-only for model work? A pure read of its saved profile snapshot, FAILING CLOSED:
+//  - the snapshot holds a fact the placeholder rule puts on hold -> held_snapshot;
+//  - the snapshot cannot be read or is not a profile -> snapshot_unreadable (the job's old generated inputs must never be sent on the strength of a fallback profile);
+//  - the snapshot is simply absent: fine for a job that has not produced anything yet, but a job that already has generated inputs (analysis, extras) is treated as unreadable too.
+export function snapshotBlock(jobDir: string): SnapshotBlock | null {
+  const unreadable: SnapshotBlock = { reason: "snapshot_unreadable", message: UNREADABLE_SNAPSHOT_MESSAGE };
+  let text: string;
+  try { text = readFileSync(path.join(jobDir, "profile-snapshot.json"), "utf8"); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return unreadable;
+    try { return readdirSyncFs(jobDir).some((f) => f === "analysis.json" || f === "team.json" || /^coach-.*\.json$/.test(f)) ? unreadable : null; } catch (e2) { return (e2 as NodeJS.ErrnoException).code === "ENOENT" ? null : unreadable; } // a folder that is not there (a stale copy of a renamed job) holds nothing to send
+  }
+  try { const raw = upgradeView(JSON.parse(text) as Record<string, unknown>).profile; if (!raw || !Array.isArray(raw.roles) || !raw.rules || !raw.identity) return unreadable; return hashOf(holdPlaceholders(raw)) !== hashOf(raw) ? { reason: "held_snapshot", message: HELD_SNAPSHOT_MESSAGE } : null; } catch { return unreadable; }
 }
+export const snapshotIsHeld = (jobDir: string): boolean => snapshotBlock(jobDir) !== null;
 // The note on a paused job is the TITLE of the matching message in the access catalogue (src/access/messages.ts): one set of words for the whole app.
 const PLAIN: Record<string, string> = Object.fromEntries((["auth", "rate_limit", "unavailable", "account", "timeout", "cap"] as const).map((k) => [k, describePause(k, { now: new Date(0) }).title + "."]));
 
@@ -255,7 +268,7 @@ export function createPipeline(d: PipelineDeps) {
   // A job started by an older version can hold a fact that is now on hold (its snapshot has a redaction placeholder in a fact). Such a job is READ-ONLY for model work: everything already made stays
   // as it is and stays readable, but any action that would SEND the old snapshot or its generated inputs to a model (analyse, Build CV, resume, any extra, the company brief) is refused here, BEFORE
   // anything is written or sent. The check is a pure read of the snapshot at the moment of the action: there is no stored state that could go stale.
-  const refuseIfHeld = (job: JobState): void => { if (snapshotIsHeld(job.dir)) throw new HeldSnapshotError(); };
+  const refuseIfHeld = (job: JobState): void => { const b = snapshotBlock(job.dir); if (b) throw new HeldSnapshotError(b); };
   const analyse = async (job: JobState) => { refuseIfHeld(job); return analyse0(job); };
   const build = async (job: JobState, o: Parameters<typeof build0>[1] = {}) => { refuseIfHeld(job); return build0(job, o); };
   const extra = async (job: JobState, kind: Extra) => { refuseIfHeld(job); return extra0(job, kind); };

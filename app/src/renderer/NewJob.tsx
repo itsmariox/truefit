@@ -19,7 +19,7 @@ export function useAdSubmit(bridge: CvAppBridge, onOpen: (id: string) => void) {
       if (!r.ok) { setProblem(r.error.message); return; }
       const o = r.data;
       if (o.outcome === "created") { setText(""); await analyse(o.job.id); }
-      else if (o.outcome === "duplicate") setNotice({ title: DUPLICATE.title, body: DUPLICATE.body(o.existing.title), existing: o.existing, actions: [{ id: "open", label: DUPLICATE.open }, { id: "again", label: DUPLICATE.again }] });
+      else if (o.outcome === "duplicate") setNotice(o.held ? { title: DUPLICATE.title, body: DUPLICATE.heldBody(o.existing.title), existing: o.existing, actions: [{ id: "open", label: DUPLICATE.open }, { id: "fresh", label: DUPLICATE.fresh }] } : { title: DUPLICATE.title, body: DUPLICATE.body(o.existing.title), existing: o.existing, actions: [{ id: "open", label: DUPLICATE.open }, { id: "again", label: DUPLICATE.again }] });
       else { const m = REFUSED[o.reason] ?? REFUSED.not_ready, notAd = o.reason === "too_short" || o.reason === "not_a_job"; setNotice({ title: m.title, body: o.missing.length ? `${m.body} ${o.missing.join(", ")}.` : m.body, ...(notAd ? { retry: true, actions: [{ id: "force", label: NEW_JOB.tryAnyway }] } : {}) }); }
     } finally { setBusy(false); }
   };
@@ -29,7 +29,7 @@ export function useAdSubmit(bridge: CvAppBridge, onOpen: (id: string) => void) {
       {problem && <p role="alert" className="problem" data-testid="problem">{problem}</p>}
       {notice && (
         <Banner message={{ id: "newjob.notice", tone: "warn", title: notice.title, body: notice.body, actions: notice.actions ?? [], details: "" }} busy={busy} handled={() => true}
-          onAction={(id) => { if (notice.retry) { if (id === "force") void submit(true); return; } if (!notice.existing) return; if (id === "open") onOpen(notice.existing.id); else void analyse(notice.existing.id); }} />
+          onAction={(id) => { if (notice.retry) { if (id === "force") void submit(true); return; } if (!notice.existing) return; if (id === "open") onOpen(notice.existing.id); else if (id === "fresh") void submit(true); else void analyse(notice.existing.id); }} />
       )}
     </>
   );
