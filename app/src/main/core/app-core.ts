@@ -31,7 +31,7 @@ import { describePause as catalogue, type PauseKind } from "../../../../engine/s
 import type { Db } from "../../../../engine/src/store/db.ts";
 import { BACKUPS_DIR, JOBS_DIR, openStore, recoverFromBackup, startFresh } from "../../../../engine/src/store/open.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2, saveProfile, saveProfileV2 } from "../../../../engine/src/store/profile-store.ts";
-import { migrateV1ToV2, toV1View } from "../../../../engine/src/profile-v2.ts";
+import { migrateV1ToV2 } from "../../../../engine/src/profile-v2.ts";
 import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
 import { applyCardAction, reviewCards } from "../../../../engine/src/profile-review.ts";
 import { getSettings, setSettings, type Settings } from "../../../../engine/src/store/settings-store.ts";
