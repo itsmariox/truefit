@@ -57,14 +57,15 @@ export class HeldSnapshotError extends Error { kind = "held_snapshot" as const; 
 // Is this job read-only for model work? A pure read of its saved profile snapshot, FAILING CLOSED:
 //  - the snapshot holds a fact the placeholder rule puts on hold -> held_snapshot;
 //  - the snapshot cannot be read or is not a profile -> snapshot_unreadable (the job's old generated inputs must never be sent on the strength of a fallback profile);
-//  - the snapshot is simply absent: fine for a job that has not produced anything yet, but a job that already has generated inputs (analysis, extras) is treated as unreadable too.
+//  - the snapshot is simply absent: fine only for a pristine job (nothing but its ad and status files); a job with ANY other file (progress, cached steps, analysis, CV text, PDFs, extras) is treated as unreadable too.
 export function snapshotBlock(jobDir: string): SnapshotBlock | null {
   const unreadable: SnapshotBlock = { reason: "snapshot_unreadable", message: UNREADABLE_SNAPSHOT_MESSAGE };
   let text: string;
   try { text = readFileSync(path.join(jobDir, "profile-snapshot.json"), "utf8"); }
   catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") return unreadable;
-    try { return readdirSyncFs(jobDir).some((f) => f === "analysis.json" || f === "team.json" || /^coach-.*\.json$/.test(f)) ? unreadable : null; } catch (e2) { return (e2 as NodeJS.ErrnoException).code === "ENOENT" ? null : unreadable; } // a folder that is not there (a stale copy of a renamed job) holds nothing to send
+    // A pristine job has only the files it starts with (the ad and its status; a job made today also has its snapshot, so a missing one is rare). Anything else in the folder (cached steps, progress, a CV text, a PDF, an analysis, extras...) means work was done on a profile we can no longer see.
+    try { return readdirSyncFs(jobDir).some((f) => f !== "ad.md" && f !== "status.json") ? unreadable : null; } catch (e2) { return (e2 as NodeJS.ErrnoException).code === "ENOENT" ? null : unreadable; } // a folder that is not there (a stale copy of a renamed job) holds nothing to send
   }
   try { const raw = upgradeView(JSON.parse(text) as Record<string, unknown>).profile; if (!raw || !Array.isArray(raw.roles) || !raw.rules || !raw.identity) return unreadable; return hashOf(holdPlaceholders(raw)) !== hashOf(raw) ? { reason: "held_snapshot", message: HELD_SNAPSHOT_MESSAGE } : null; } catch { return unreadable; }
 }

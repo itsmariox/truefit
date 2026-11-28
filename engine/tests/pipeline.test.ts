@@ -291,6 +291,14 @@ const ctxP = profileToPersona(priya, NOW);
     const es = await all(U); try { chmodSync(path.join(U.dir, "profile-snapshot.json"), 0o600); } catch { /* it was removed */ }
     ok(`fail closed: a snapshot that ${what}: analyse, build, resume and the company brief are refused (snapshot_unreadable) with ZERO provider calls and nothing else changes`, codes(es) && payloads.length === 0 && readdirSync(U.dir).sort().join() === b4);
   }
+  { // a partial build: the snapshot is gone, but the job has cached steps and an old CV text (no analysis/team/coach files at all)
+    const P = await real.createJob("A job ad with enough text. ".repeat(20), "text"); rmS(path.join(P.dir, "profile-snapshot.json"));
+    writeFileSync(path.join(P.dir, "progress.json"), JSON.stringify({ "build:writer": { done: true } })); writeFileSync(path.join(P.dir, "selection-raw.json"), "{}"); writeFileSync(path.join(P.dir, "cv-text.txt"), HELD + " old CV text"); payloads.length = 0;
+    const b4 = readdirSync(P.dir).sort().map((f) => `${f}:${readFileSync(path.join(P.dir, f)).toString("base64")}`).join("|"), es = await all(P);
+    ok("fail closed: a partial build whose snapshot is missing (cached steps, a selection and an old CV text, no analysis) is refused on every action, zero provider calls, every file identical", codes(es) && payloads.length === 0 && readdirSync(P.dir).sort().map((f) => `${f}:${readFileSync(path.join(P.dir, f)).toString("base64")}`).join("|") === b4);
+    const Q = await real.createJob("Another ad with enough text. ".repeat(20), "text"); rmS(path.join(Q.dir, "profile-snapshot.json")); payloads.length = 0; // a pristine job (only its ad and status) with no snapshot is still fine
+    ok("a pristine job with no snapshot yet (only its ad and status files) is not refused", PL.snapshotBlock(Q.dir) === null);
+  }
   const N = await real.createJob("A job ad with enough text. ".repeat(20), "text"); payloads.length = 0; const an = await real.analyse(N);
   ok("a brand-new job (no snapshot yet, nothing generated) is not refused: it analyses as before", an.job.status === "analysed" && payloads.length > 0);
 
