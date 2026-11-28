@@ -32,7 +32,7 @@ const CITIZEN_OF = new RegExp(`^${SUBJ}(?:an?\\s+)?(?:citizen|national) of\\s+(.
 const CITIZEN = new RegExp(`^${SUBJ}(?:an?\\s+)?(.+?)\\s+(?:citizen|national)$`, "i");
 const TOPIC = /\b(?:work\w*|rights?|eligib\w+|authori[sz]\w+|citizen\w*|nationals?|permitted|allowed|entitled)\b/i;
 // "British citizen" (nationality word + citizen) is a clear statement about the person; only these common nationality words are read, anything else stays empty.
-const DEMONYM: Record<string, string> = { british: "GB", irish: "IE", american: "US", canadian: "CA", australian: "AU", "new zealand": "NZ", german: "DE", french: "FR", spanish: "ES", italian: "IT", dutch: "NL", polish: "PL", portuguese: "PT", swedish: "SE" };
+const DEMONYM: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, { british: "GB", irish: "IE", american: "US", canadian: "CA", australian: "AU", "new zealand": "NZ", german: "DE", french: "FR", spanish: "ES", italian: "IT", dutch: "NL", polish: "PL", portuguese: "PT", swedish: "SE" });
 const NOISE = /^(?:(?:the|and|also)\s+)+/i;
 export function parseWorkAuthorisation(statement: string, needsSponsorship = false): string[] {
   if (needsSponsorship || !statement.trim()) return [];
@@ -43,7 +43,7 @@ export function parseWorkAuthorisation(statement: string, needsSponsorship = fal
     if (!m) { if (TOPIC.test(raw)) return []; continue; } // unclear talk about work or rights: map nothing. A sentence on another subject (for example "Happy to relocate") is ignored.
     const codes: string[] = [];
     for (const part of m[1].split(/\s*(?:,|&|\band\b|\bplus\b)\s*/i).map((x) => x.replace(NOISE, "").trim()).filter(Boolean)) {
-      const code = resolveCountry(part) ?? (cit ? DEMONYM[part.toLowerCase()] : undefined);
+      const code = resolveCountry(part) ?? (cit && Object.hasOwn(DEMONYM, part.toLowerCase()) ? DEMONYM[part.toLowerCase()] : undefined);
       if (!code) return []; // a part we cannot tell: map nothing
       codes.push(code);
     }

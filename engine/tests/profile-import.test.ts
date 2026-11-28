@@ -38,6 +38,13 @@ const many = mergeImport(empty(), { roles: Array.from({ length: 80 }, (_, i) => 
 ok("9. there are limits: at most 30 roles and 14 bullets each", many.added.roles === 30 && many.profile.roles.every((x) => x.bullets.length <= 14));
 const valid = (await import("../src/profile.ts")).validateProfile(r.profile, { requireDates: false });
 ok("10. the merged profile passes the engine's own profile validator", valid.length === 0);
+{ const { maskForImport } = await import("../src/profile-import.ts");
+  const cv = ["Jane Doe", "Marketing Lead", "2020-2025 Engineer at employer.com", "", "Experience", "Acme Ltd 2020-2023", "See my portfolio at https://portfolio.example.test/", "Website: launched employer.com to support a \u00a31M campaign.", "Ran email campaigns, see https://acme.example/case"].join("\n"), m = maskForImport(cv);
+  ok("import redaction: 'my portfolio' wording anywhere in the CV redacts that address", /See my portfolio at \[link\]/.test(m) && !m.includes("portfolio.example.test"));
+  ok("import redaction: only the address token is replaced; the rest of a labelled line (the achievement) is kept", m.includes("Website: launched [link] to support a \u00a31M campaign."));
+  ok("import redaction: a role/date/company line in a headingless header keeps its company address", m.includes("2020-2025 Engineer at employer.com"));
+  ok("import redaction: an unlabelled address outside the header is left as it is", m.includes("see https://acme.example/case") && maskForImport("Jane\njane.example.dev | Leeds").includes("[link] | Leeds"));
+}
 void readFileSync;
 
 { // the independent review (2026-11-18): more contact shapes are masked before a CV goes to Claude

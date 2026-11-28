@@ -18,13 +18,17 @@ const maskExtra = (l: string) => l.replace(OBFUSCATED_EMAIL, "[email]").replace(
 const LABELLED = /^(\s*(?:personal\s+)?(?:web\s?site|portfolio|personal\s+(?:site|page)|blog|home\s?page|github|site|url|links?|online)\s*[:\u2013-]\s*).+$/i;
 const ADDRESS = /\b(?:https?:\/\/|www\.)[^\s|,;)]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|dev|me|co|uk|app|site|xyz|info|design|studio|online|blog|tech|ai|test|eu|de|es|fr|nl)\b(?:\/[^\s|,;)]*)?/gi;
 const HEADER_LINES = 8;
+// First-person or clearly personal wording ("my portfolio", "my GitHub", "personal site") anywhere in the CV: the address on that line is the person's own.
+const PERSONAL = /\b(?:my|personal)\s+(?:own\s+)?(?:web\s?site|portfolio|site|blog|github|home\s?page|page|online\s+\w+)\b|\bpersonal\s+(?:site|website|portfolio|blog)\b/i;
+// A role, date or company line in a headingless CV ("2020-2025 Engineer at employer.com") is not contact detail.
+const ROLE_LINE = /\b(?:19|20)\d{2}\s*(?:[-\u2013\u2014]|to)\s*(?:(?:19|20)\d{2}|present|now|current)\b|\bat\s+\S/i;
 const SECTION = /^\s*(?:work\s+)?(?:experience|employment|professional\s+experience|career|profile|summary|about|skills|education|projects|languages|certifications?)\s*:?\s*$/i;
 export function maskForImport(raw: string): string {
   let seen = 0, header = true;
   return String(raw).replace(/\r/g, "").split("\n").map((l) => {
-    let t = maskExtra(cleanText(l)); t = t.replace(LABELLED, "$1[link]");
+    let t = maskExtra(cleanText(l)); if (LABELLED.test(t) || PERSONAL.test(t)) t = t.replace(ADDRESS, "[link]"); // only the address itself is replaced, never the rest of the line
     if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
-    if (header && t.trim() && ++seen <= HEADER_LINES) t = t.replace(ADDRESS, "[link]");
+    if (header && t.trim() && ++seen <= HEADER_LINES && !ROLE_LINE.test(t)) t = t.replace(ADDRESS, "[link]");
     return t;
   }).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, IMPORT_LIMITS.chars);
 }
