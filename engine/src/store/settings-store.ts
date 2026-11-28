@@ -49,9 +49,9 @@ export function setSettings(db: Db, patch: Partial<Settings>, now: Date): { ok: 
   return { ok: true };
 }
 
-// Settings that earlier versions stored and this one no longer has (notifications, the subscription notices, the monthly spend limit), and the removed API-key way to connect.
+// Settings that earlier versions stored and this one no longer has (notifications, the subscription notices, the monthly spend limit, the right-to-work switch: migration 6 also deletes that one), and the removed API-key way to connect.
 // At start-up they are deleted from the database, without error: an old value never blocks anything, and the "apiKey" connection falls back to "not connected".
-const REMOVED_SETTINGS = ["notify.analysed", "notify.cvReady", "notify.needsInput", "notify.failed", "claude.noticeAcceptedAt", "openai.noticeAcceptedAt", "spend.monthlyCapUsd"];
+const REMOVED_SETTINGS = ["showRightToWork", "notify.analysed", "notify.cvReady", "notify.needsInput", "notify.failed", "claude.noticeAcceptedAt", "openai.noticeAcceptedAt", "spend.monthlyCapUsd"];
 export function dropRemovedSettings(db: Db): string[] {
   const dropped: string[] = [];
   db.transaction(() => {

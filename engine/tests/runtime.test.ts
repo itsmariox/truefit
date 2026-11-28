@@ -152,7 +152,7 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   const bad = await rr.rt.watchPause("account", () => { throw new Error("UI exploded"); })!; bad.stop(); rr.cleanup();
 }
 { // the job-ad check is a model call too: the person's own links never reach it
-  const r = await rig({ mode: "apiKey", key: "sk-ant-RUNTIMEKEY-0000000000000" }), ad = "We are hiring a marketing lead. Apply via github.com/example-person or https://portfolio.example.test/jobs. " + "More text. ".repeat(30);
+  const r = await rig({ mode: "subscription" }), ad = "We are hiring a marketing lead. Apply via github.com/example-person or https://portfolio.example.test/jobs. " + "More text. ".repeat(30);
   await r.rt.checkAd(ad, ["github.com/example-person", "https://portfolio.example.test/"]);
   const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("privacy: the job-ad check sends the ad but not the person's saved GitHub or website link", r.calls.length >= 1 && sent.includes("We are hiring a marketing lead") && !/example-person|portfolio\.example\.test/.test(sent) && sent.includes("[link]")); r.cleanup();
