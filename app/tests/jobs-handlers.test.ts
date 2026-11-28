@@ -75,6 +75,14 @@ try {
     ok("16c. a step starting or ending, or a recovery signal, does not make the page re-read the lists; a job or queue change does", !eventChangesLists({ type: "step" }) && !eventChangesLists({ type: "recovery" }) && eventChangesLists({ type: "job" }) && eventChangesLists({ type: "queue" }));
   }
   ok("17. the job's folder path never reaches the page", !JSON.stringify([d1, p, pushes]).includes(root) && readdirSync(path.join(root, "data", "jobs")).length >= 3);
+  { // an old job whose snapshot holds a fact that is now on hold: everything already produced is still shown (the REAL detail reader), and merely opening it sends nothing
+    const jd = (await core.jobs.get(c1.job.id))!.dir; const old = JSON.parse(JSON.stringify(priya)); old.roles[0].bullets[0].text = "See my portfolio at [link] for samples"; writeFileSync(path.join(jd, "profile-snapshot.json"), JSON.stringify(old));
+    writeFileSync(path.join(jd, "analysis.json"), JSON.stringify({ company: "Acme Retail", role: "Marketing Executive", verdict: "apply", fit_percent: 70, requirements: [{ text: "r", priority: "must", rating: "strong", evidence_quote: "See my portfolio at [link] for samples", note: "" }], constraint_checks: [], gaps: [], strengths: [] }));
+    for (const k of ["cover-note", "interview-prep", "recruiter-message", "company-brief"]) writeFileSync(path.join(jd, `coach-${k}.json`), JSON.stringify({ message: `old ${k}` }));
+    for (const f of ["cv.pdf", "cv-v1.pdf", "cv-v2.pdf"]) writeFileSync(path.join(jd, f), "%PDF-old");
+    const calls0 = R.script.calls + R.script.gateCalls, det = await core.jobs.detail(c1.job.id), page = await h["jobs:get"]({ id: c1.job.id });
+    ok("17b. an old job with a held fact: the job detail still shows all 4 extras, the verdict, the CV and both versions, and opening it made no call", Object.keys(det!.extras).length === 4 && det!.pdf === true && det!.versions === 2 && det!.analysis?.verdict === "apply" && page!.extras.length === 4 && page!.build.pdf === true && R.script.calls + R.script.gateCalls === calls0 && readdirSync(jd).includes("profile-snapshot.json"));
+  }
   // a job paused BEFORE a restart still shows its real pause message afterwards (the kind is read back from the job's note)
   R.script.next = "auth"; const c5 = await h["jobs:create"]({ text: AD("Restarted Co"), force: undefined }); if (c5.outcome !== "created") throw new Error("c5");
   await h["jobs:analyse"]({ id: c5.job.id }); await settle(() => core); await core.shutdown({ finalBackup: false });

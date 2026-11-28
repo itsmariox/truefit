@@ -6,6 +6,7 @@
 //   extra(job)   -> Coach with one on-request skill; texts the user will send or say are fact-checked and scanned for Do-not-use items
 // A transient failure (login, limit, outage, account, timeout) PAUSES the job and keeps every finished step; asking again resumes where it stopped.
 import { upgradeView } from "./profile-upgrade.ts";
+import { PLACEHOLDER } from "./persona.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -239,25 +240,37 @@ export function createPipeline(d: PipelineDeps) {
     const snap = path.join(job.dir, "profile-snapshot.json");
     const raw: Profile = await readJson(snap).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => d.profile); // a snapshot written by v0.0.1 is upgraded as it is read; the file itself is left as it is
     let profile = holdPlaceholders(raw); // facts that still hold a redaction placeholder are not usable (in memory only: the file is not rewritten)
-    if (hashOf(profile) !== hashOf(raw)) { // the usable facts changed: steps that were made with them are redone, ONCE (a marker remembers it)
-      const marker = path.join(job.dir, ".snapshot-held"), h = hashOf(profile);
-      if ((await readFile(marker, "utf8").catch(() => "")) !== h) {
-        await rm(progressFile(job.dir), { force: true });
-        // Generated inputs can carry quotes of the held fact (the analysis, the Writer's and Checker's files, the team and coach files): they are removed so the steps make them again.
-        // Finished CVs (cv.pdf, cv-v*.pdf, cv-text.txt), the ad, the status and the snapshot stay.
-        const STALE = /^(analysis\.json|fit-analysis\.md|selection(-raw)?\.json|writer-[\w-]+\.json|checker(-text)?\.json|check-text\.txt|team\.json|coach-[\w-]+\.json|extra-problems\.json)$/;
-        for (const f of await readdir(job.dir).catch(() => [] as string[])) if (STALE.test(f)) await rm(path.join(job.dir, f), { force: true });
-        await writeFile(marker, h, "utf8");
-      }
-    }
     if (d.config.resumeProfile === "current" && hashOf(raw) !== hashOf(d.profile)) {
       profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
     } else if (!(await stat(snap).catch(() => null))) await writeFile(snap, JSON.stringify(profile, null, 2), "utf8");
     return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile) };
   }
 
+  // A job started by an older version can hold a fact that is now on hold (it still has a redaction placeholder in it). NOTHING is deleted and everything already produced stays readable. But any action that
+  // would SEND the old snapshot or its generated inputs to a model (analyse, Build CV, a new extra, a company brief, resume) first starts the job afresh through the refreshProfile path: a new snapshot from the
+  // current profile, the kept steps dropped, and the generated inputs that can carry a quote of the held fact cleaned IN PLACE (the files stay). Reading results never comes here.
+  const FRESH_NOTE = "This job used a line that is now on hold, so it will be rebuilt with your current profile.";
+  const clean = (v: unknown): unknown => (typeof v === "string" ? (PLACEHOLDER.test(v) ? "" : v) : Array.isArray(v) ? v.map(clean) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v);
+  async function freshIfHeld(job: JobState): Promise<string | null> {
+    const raw = await readJson(path.join(job.dir, "profile-snapshot.json")).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => null);
+    if (!raw || hashOf(holdPlaceholders(raw)) === hashOf(raw)) return null; // no held fact: the job behaves exactly as before
+    await writeFile(path.join(job.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
+    const ctxNow = profileToPersona(d.profile, d.now?.());
+    for (const f of ["analysis.json", "team.json"]) { // cleaned in place: strings holding a placeholder go, and an evidence quote that is no longer in the usable profile is dropped (and its rating lowered)
+      const file = path.join(job.dir, f), cur = await readJson(file).catch(() => null); if (!cur) continue;
+      const c = clean(cur) as any;
+      if (f === "analysis.json") for (const r of c.requirements ?? []) if (r.evidence_quote && !quoteExists(ctxNow.text, String(r.evidence_quote))) { r.evidence_quote = ""; if (r.rating === "strong" || r.rating === "moderate") r.rating = "weak"; }
+      await writeFile(file, JSON.stringify(c, null, 2), "utf8");
+    }
+    return FRESH_NOTE;
+  }
+  const withNote = <T extends { message: string }>(note: string | null, r: T): T => (note ? { ...r, message: `${note} ${r.message}` } : r);
+  const analyse = async (job: JobState) => { const n = await freshIfHeld(job); return withNote(n, await analyse0(job)); };
+  const build = async (job: JobState, o: Parameters<typeof build0>[1] = {}) => { const n = await freshIfHeld(job); return withNote(n, await build0(job, o)); };
+  const extra = async (job: JobState, kind: Extra) => { const n = await freshIfHeld(job); const m = await extra0(job, kind); return n ? `${n} ${m}` : m; };
+
   // ---- step 1: analyse ----
-  async function analyse(job: JobState): Promise<{ job: JobState; message: string }> {
+  async function analyse0(job: JobState): Promise<{ job: JobState; message: string }> {
     let cur = job;
     return guard(() => cur, "analyse", async () => {
       const { profile, ctx, run } = await context(cur);
@@ -283,7 +296,7 @@ export function createPipeline(d: PipelineDeps) {
 
   // ---- step 2: build ----
   type Built = { job: JobState; status: "built" | "needs_input" | "failed"; message: string; pdf?: string };
-  async function build(job: JobState, o: { ignoreQuestions?: boolean; layout?: "shorter" | "anyway"; restart?: boolean; refreshProfile?: boolean } = {}): Promise<Built> {
+  async function build0(job: JobState, o: { ignoreQuestions?: boolean; layout?: "shorter" | "anyway"; restart?: boolean; refreshProfile?: boolean } = {}): Promise<Built> {
     let cur = job;
     return guard(() => cur, "build", async () => {
       // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it: new snapshot, build starts over.
@@ -392,7 +405,7 @@ export function createPipeline(d: PipelineDeps) {
   }
 
   // ---- extras, on request only ----
-  async function extra(job: JobState, kind: Extra): Promise<string> {
+  async function extra0(job: JobState, kind: Extra): Promise<string> {
     if (!EXTRAS.includes(kind)) throw new Error(`unknown extra "${kind}"`);
     const { ctx, run } = await context(job);
     const dir = job.dir, P = stepper(() => dir, `extra:${kind}`, (name, phase) => d.onStep?.({ jobId: job.id, scope: `extra:${kind}`, name, phase })), problemsFile = path.join(dir, "extra-problems.json");

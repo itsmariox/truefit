@@ -253,17 +253,43 @@ const ctxP = profileToPersona(priya, NOW);
   ok("old job: it used the job's own old profile (not today's), and the old snapshot file is left exactly as v0.0.1 wrote it", seen.every((p) => p.roles[0].company === "Northwind Traders") && JSON.parse(readFileSync(snapFile, "utf8")).schemaVersion === 1 && "rightToWork" in JSON.parse(readFileSync(snapFile, "utf8")).rules);
 }
 
-// ---------- an old snapshot with a verified bullet that holds a redaction placeholder ----------
+// ---------- an old job whose snapshot holds a fact that is now on hold (the REAL runner, a fake provider) ----------
 {
-  const old1: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8")); old1.roles[0].bullets[0].text = "See my portfolio at [link] for samples";
-  const s: Scn = { calls: [] }, r = rig(priya, s), aj = await analysed(r), snapFile = path.join(aj.dir, "profile-snapshot.json");
-  writeFileSync(snapFile, JSON.stringify(old1, null, 2)); writeFileSync(path.join(aj.dir, "progress.json"), "{}");
-  const an0 = JSON.parse(readFileSync(path.join(aj.dir, "analysis.json"), "utf8")); an0.requirements[0].evidence_quote = "See my portfolio at [link] for samples"; writeFileSync(path.join(aj.dir, "analysis.json"), JSON.stringify(an0)); // a quote of the held bullet, already in the analysis
-  const pdf0 = Buffer.from("%PDF-finished-cv-bytes"); writeFileSync(path.join(aj.dir, "cv.pdf"), pdf0); writeFileSync(path.join(aj.dir, "cv-v1.pdf"), pdf0);
-  const writerInputs: string[] = [], seen: Prof[] = [], texts: string[] = [], pl2 = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, runnerFor: (p) => { seen.push(p); texts.push(profileToPersona(p, NOW).text); const f = fake(p, s); return async (jd: string, role: string, mode?: string) => { if (role === "writer") writerInputs.push(existsSync(path.join(jd, "analysis.json")) ? readFileSync(path.join(jd, "analysis.json"), "utf8") : "(none)"); return f(jd, role, mode); }; }, renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW });
-  const b = await pl2.build((await pl2.listJobs())[0]);
-  ok("old job: a v0.0.1 snapshot whose verified bullet holds '[link]' is held back: the analyst/writer payload and the CV exclude it, the saved snapshot file is untouched, and the steps are redone", b.status === "built" && seen.length > 0 && texts.every((t) => !t.includes("[link]")) && seen.every((p) => p.roles[0].bullets[0].status === "draft") && !readFileSync(path.join(b.job.dir, "cv-text.txt"), "utf8").includes("[link]") && JSON.parse(readFileSync(snapFile, "utf8")).roles[0].bullets[0].status === "verified" && existsSync(path.join(b.job.dir, ".snapshot-held")));
-  ok("old job: the generated analysis that carried a quote of the held bullet is not what the Writer is given, and the finished CV files keep their bytes", writerInputs.length > 0 && writerInputs.every((x) => !x.includes("[link]")) && readFileSync(path.join(b.job.dir, "cv-v1.pdf")).equals(pdf0));
+  const { createSdkRunner } = await import("../src/agents/runner.ts"), HELD = "See my portfolio at [link] for samples";
+  const old1: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "v0.0.1", "profile-v1.json"), "utf8")); old1.roles[0].bullets[0].text = HELD;
+  const s: Scn = { calls: [] }, r = rig(priya, s);
+  const payloads: string[] = [], note = "now on hold, so it will be rebuilt with your current profile";
+  const cfg = { models: { analyst: "m", writer: "m", checker: "m", coach: "m" }, agentTimeoutSeconds: 30, researchTimeoutSeconds: 30, maxAdChars: 30000 };
+  const real = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, config: { accent: "oxford", resumeProfile: "snapshot" }, renderer, fonts, now: () => NOW,
+    runnerFor: (p) => createSdkRunner({ profile: p, tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), now: () => NOW, provider: { id: "fake", preflight: () => [], async run(call) {
+      payloads.push(`${call.system}\n${call.prompt}`); const ctx = profileToPersona(p, NOW);
+      const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, ctx.archetypes[0]?.id ?? null, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
+      return { type: "finished" as const, usage: { inTokens: 1, outTokens: 1, costUsd: 0 }, answer }; } } }) });
+  const pdf0 = Buffer.from("%PDF-finished-cv-bytes"), KINDS = ["cover-note", "interview-prep", "recruiter-message", "company-brief"] as const;
+  const seed = async (held: boolean) => { // a job made by an older version: analysis, extras, two finished CVs, and (held) an old snapshot with the placeholder bullet
+    const aj = await analysed(r), an = JSON.parse(readFileSync(path.join(aj.dir, "analysis.json"), "utf8"));
+    if (held) { an.requirements[0].evidence_quote = HELD; writeFileSync(path.join(aj.dir, "analysis.json"), JSON.stringify(an)); writeFileSync(path.join(aj.dir, "profile-snapshot.json"), JSON.stringify(old1, null, 2)); }
+    writeFileSync(path.join(aj.dir, "team.json"), JSON.stringify({ analyst: held ? HELD : "ok" }));
+    for (const k of KINDS) writeFileSync(path.join(aj.dir, `coach-${k}.json`), JSON.stringify({ message: `old ${k}` }));
+    for (const f of ["cv.pdf", "cv-v1.pdf", "cv-v2.pdf"]) writeFileSync(path.join(aj.dir, f), pdf0);
+    return aj; };
+  const snapshot = (d: string) => readFileSync(path.join(d, "profile-snapshot.json"), "utf8"), seen = () => payloads.join("\n");
+  // (a) opening and reading anything triggers nothing: every file stays, no model call
+  const A = await seed(true), before = readdirSync(A.dir).sort().join(), snapBefore = snapshot(A.dir); payloads.length = 0;
+  const lst = await real.listJobs(); void lst;
+  ok("held old job (a): all 4 extras and both finished CVs are still there, nothing was deleted or sent just by reading the job", payloads.length === 0 && readdirSync(A.dir).sort().join() === before && KINDS.every((k) => existsSync(path.join(A.dir, `coach-${k}.json`))) && existsSync(path.join(A.dir, "analysis.json")) && existsSync(path.join(A.dir, "team.json")) && ["cv.pdf", "cv-v1.pdf", "cv-v2.pdf"].every((f) => readFileSync(path.join(A.dir, f)).equals(pdf0)) && snapshot(A.dir) === snapBefore);
+  // (b) Build CV: told in one line, started afresh from the current profile, no held quote reaches the provider
+  const b = await real.build(A);
+  ok("held old job (b): Build CV says why in one plain line, runs on the current profile (new snapshot), and NO provider payload contains the held placeholder bullet or its quote", b.status === "built" && b.message.includes(note) && payloads.length > 0 && !seen().includes("[link]") && snapshot(b.job.dir) !== snapBefore && JSON.parse(snapshot(b.job.dir)).schemaVersion === 3);
+  ok("held old job (b): the old extras, the old CV files and the analysis file are all kept (the analysis cleaned in place)", KINDS.every((k) => readFileSync(path.join(b.job.dir, `coach-${k}.json`), "utf8").includes(`old ${k}`) || existsSync(path.join(b.job.dir, `coach-${k}.json`))) && ["cv-v1.pdf", "cv-v2.pdf"].every((f) => readFileSync(path.join(b.job.dir, f)).equals(pdf0)) && existsSync(path.join(b.job.dir, "analysis.json")) && !readFileSync(path.join(b.job.dir, "analysis.json"), "utf8").includes("[link]"));
+  // (c) a company brief on another held job: no ENOENT, no held quote sent
+  const C = await seed(true); payloads.length = 0;
+  let text = "", err: unknown = null; try { text = await real.extra(C, "company-brief"); } catch (e) { err = e; }
+  ok("held old job (c): a company brief works (no missing-file error), says why, and sends nothing of the held bullet", err === null && text.includes(note) && payloads.length > 0 && !seen().includes("[link]"));
+  // (d) a job WITHOUT held facts behaves exactly as before: no note, snapshot and analysis untouched
+  const D = await seed(false), snapD = snapshot(D.dir), anD = readFileSync(path.join(D.dir, "analysis.json"), "utf8"); payloads.length = 0;
+  const bd = await real.build(D);
+  ok("job without held facts (d): no note, the snapshot and the analysis file are byte for byte unchanged by the build", bd.status === "built" && !bd.message.includes("on hold") && snapshot(D.dir) === snapD && readFileSync(path.join(D.dir, "analysis.json"), "utf8") === anD);
 }
 
 // ---------- the Writer changes focus; the layout choice ----------
