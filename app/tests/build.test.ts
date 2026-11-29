@@ -70,6 +70,14 @@ try {
   const r3 = await h["jobs:get"]({ id: c3.job.id }), j3 = (await core.jobs.get(c3.job.id))!, snapAfter = readFileSync(path.join(j3.dir, "profile-snapshot.json"), "utf8");
   ok("16. after the profile edit was saved, the retry refreshes the job's profile snapshot, runs the analysis AGAIN before the Writer, and builds", rf.queued && snapAfter !== snapBefore && /two weeks notice/.test(snapAfter) && count("analyst") - an0 === 1 && count("writer") - wr0 >= 1 && controls.seen.filter((x) => x.role === "coach").length > co0 && r3?.status === "built" && r3.build.failure === null && r3.analysis?.fit.state === "known");
   ok("17. the re-analysis finished before the build began: the saved analysis carries the three scores of the NEW snapshot, and the re-analysis marker is cleared", JSON.parse(readFileSync(path.join(j3.dir, "analysis.json"), "utf8")).scores.version === 2 && j3.reanalyse === undefined);
+  { // review fix: a saved analysis that parses but is not an object (a JSON string) must not crash the page, and the refusal to build on it is its OWN failure kind (not a service failure)
+    const { writeFileSync: wf } = await import("node:fs"); const jb = (await core.jobs.get(c3.job.id))!;
+    wf(path.join(jb.dir, "analysis.json"), '"just a string"');
+    const pg = await h["jobs:get"]({ id: c3.job.id });
+    ok("18. a saved analysis that is a JSON string does not crash the job page (it simply has no analysis)", pg !== null && pg.analysis === null);
+    const calls1 = controls.seen.length; await h["jobs:build"]({ id: c3.job.id, ...B }); await settle(core); const bad = await h["jobs:get"]({ id: c3.job.id });
+    ok("19. building on it is refused with NO model call, as its own failure kind 'unreadable' (the page says to analyse the job again), distinct from a provider or checker failure", bad?.status === "failed" && bad.build.failure?.kind === "unreadable" && bad.build.state === "failed" && controls.seen.length === calls1 && /Analyse the job again/.test(bad.note ?? ""));
+  }
   await core.shutdown({ finalBackup: false });
   ok("9. nothing was left running or open", existsSync(path.join(root, "data")));
 } finally { rmSync(root, { recursive: true, force: true }); }

@@ -37,7 +37,7 @@ export function History({ bridge, onOpen }: { bridge: CvAppBridge; onOpen: (id: 
       <ul className="history-list">{data?.rows.map((r) => (
         <li key={r.id}><button type="button" className="job-row" onClick={() => onOpen(r.id)} data-testid="history-row">
           <JobMark kind={markOf(r).kind} label={markOf(r).label} />
-          <span className="job-text"><span className="job-title">{r.title}</span><span className="job-sub" aria-hidden="true"></span></span><span className="job-side" aria-hidden="true">{r.analysed && <span className="job-fit">{r.fit ?? "–"}</span>}<span className="job-sub">{markOf(r).label || r.status.charAt(0).toUpperCase() + r.status.slice(1)}</span></span></button></li>))}</ul>
+          <span className="job-text"><span className="job-title">{r.title}</span><span className="job-sub" aria-hidden="true"></span></span><span className="job-side" aria-hidden="true">{r.analysed && r.take !== "pending" && <span className="job-fit">{r.fit ?? "–"}</span>}<span className="job-sub">{markOf(r).label || r.status.charAt(0).toUpperCase() + r.status.slice(1)}</span></span></button></li>))}</ul>
       {data && data.total > data.rows.length && <div className="row"><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void more()} data-testid="history-more">{T.more(data.rows.length, data.total)}</button></div>}
     </div>
   );

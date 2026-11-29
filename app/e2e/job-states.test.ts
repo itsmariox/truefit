@@ -10,16 +10,17 @@ import { fileURLToPath } from "node:url";
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), bundle = path.join(appDir, "dist", "test", `Truefit-darwin-${process.arch}`, "Truefit.app"), exe = path.join(bundle, "Contents", "MacOS", "Truefit");
 const evidence = process.env.CVAPP_EVIDENCE_DIR ? path.resolve(process.env.CVAPP_EVIDENCE_DIR) : null; if (evidence) mkdirSync(evidence, { recursive: true });
 const shots: string[] = [];
-const shot = async (page: any, name: string) => { if (!evidence) return; const f = path.join(evidence, `${name}.png`); await page.screenshot({ path: f }); shots.push(f); };
+const manifest: string[] = [];
+const shot = async (page: any, name: string, how = "reached by real actions in the app") => { if (!evidence) return; const f = path.join(evidence, `${name}.png`); await page.screenshot({ path: f }); shots.push(f); manifest.push(`- ${name}.png: ${how}`); };
 let failures = 0; const check = (n: string, c: boolean, extra = "") => { if (!c) failures++; console.log((c ? "PASS " : "FAIL ") + n + (c ? "" : "  " + extra)); };
 const SERVICE = "CVAppPkg Safe Storage"; try { execFileSync("/usr/bin/security", ["find-generic-password", "-s", SERVICE], { stdio: "ignore" }); console.error("a leftover test Keychain item exists"); process.exit(2); } catch { /* none: good */ }
 const data = mkdtempSync(path.join(os.tmpdir(), "cvapp-states-")), claudeDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-states-claude-")), cvDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-states-cv-")), cvFile = path.join(cvDir, "cv.txt");
 writeFileSync(cvFile, "Marketing Executive, Acme Retail, 2020 to now. Ran weekly email campaigns and reported in Google Analytics. Skills: email marketing, analytics, paid search. BA Marketing, 2019. ".repeat(3));
 const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkg", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_FAKE_CLAUDE: "1", CVAPP_CLAUDE_BINARY: path.join(appDir, "e2e", "fake-claude-cli.sh"), CVAPP_CV_FILE: cvFile, CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json") } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
 const jobsDir = path.join(data, "data", "jobs");
-const app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
+let app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
 try {
-  const page = await app.firstWindow(); await page.setViewportSize({ width: 1180, height: 820 }).catch(() => undefined);
+  let page = await app.firstWindow(); await page.setViewportSize({ width: 1180, height: 820 }).catch(() => undefined);
   await page.waitForSelector('[data-testid="onboarding"]', { timeout: 60000 });
   await page.click('[data-testid="ob-next"]'); await page.click('[data-testid="ob-next"]'); await page.waitForSelector('[data-testid="connect"]', { timeout: 30000 });
   await page.click('button:has-text("Connect Claude")'); await page.waitForSelector('[data-testid="ob-connected"]', { timeout: 60000 });
@@ -62,12 +63,17 @@ try {
   check("an ad that names no country: Can you take it: Unclear", /Unclear/.test(await page.textContent('[data-testid="take-value"]') ?? ""));
   await shot(page, "04-unclear-job-scores");
 
-  // 4. queued and running: two jobs started together
-  const q1 = await make(BASE + "Queue test one, Leeds, UK. "), q2 = await make(BASE + "Queue test two, Leeds, UK. ");
-  await invoke("jobs:analyse", { id: q1 }); await invoke("jobs:analyse", { id: q2 });
-  await page.locator('aside[aria-label="Jobs"] button').first().click(); await sleep(150);
-  const sawQueued = (await page.locator('[data-testid="action-bar"] [data-testid="action-note"]').count()) > 0; if (sawQueued) await shot(page, "05-queued-or-running-bar");
-  await waitStatus(q1, (d) => d.status === "analysed"); await waitStatus(q2, (d) => d.status === "analysed");
+  // 4. queued and running, for real: the first job is held by a pretend slow analysis ("[fake:slow]", test build only), so the second one WAITS its turn in the real queue
+  const q1 = await make(BASE + "Queue test one, Leeds, UK. [fake:slow] "), q2 = await make(BASE + "Queue test two, Leeds, UK. ");
+  await invoke("jobs:analyse", { id: q1 }); await sleep(800); await invoke("jobs:analyse", { id: q2 }); await sleep(600);
+  await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').first().click(); await page.waitForSelector('[data-testid="working"].is-queued', { timeout: 10000 }).catch(() => undefined); await sleep(500);
+  const queuedBar = await barNames(), queuedText = await page.textContent('[data-testid="working"]') ?? "";
+  check("a job waiting its turn in the real queue: the page says it is waiting and the bar holds only Skip this job", /Waiting for its turn/.test(queuedText) && queuedBar.join("|") === "Skip this job", queuedText + "|" + queuedBar.join("|"));
+  await shot(page, "05-queued-bar", "real queue: a second job behind a held (slow) analysis; no state was written by hand");
+  await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').nth(1).click(); await sleep(500);
+  check("the job being worked on: a working card and a bar that says the actions come back when it is done", (await page.locator('[data-testid="working"]').count()) === 1 && /come back when it is done/.test(await page.textContent('[data-testid="action-bar"]') ?? ""));
+  await shot(page, "05b-running-bar", "real: the first job, running (held slow)");
+  await waitStatus(q1, (d) => d.status === "analysed", 120000); await waitStatus(q2, (d) => d.status === "analysed", 120000);
 
   // 5. build: running then built
   await recent(0).click(); await page.waitForSelector('[data-testid="scores"]'); await sleep(900); // the newest job: the second queue test
@@ -106,14 +112,24 @@ try {
   const inject = async (id: string, patch: Record<string, unknown>, shotName: string, testid: string) => {
     setStatus(id, patch); await page.reload(); await page.waitForSelector('[data-testid="main"]', { timeout: 30000 }); await sleep(600);
     const rows: { id: string; needsYou: boolean }[] = await invoke("jobs:list"); const order = [...rows.filter((r) => r.needsYou), ...rows.filter((r) => !r.needsYou)].map((r) => r.id); // the sidebar lists "Needs you" first, then the rest, newest first in each
-    await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').nth(order.indexOf(id)).click(); await page.waitForSelector(`[data-testid="${testid}"]`, { timeout: 15000 }).catch(() => undefined); await sleep(900); await shot(page, shotName);
+    await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').nth(order.indexOf(id)).click(); await page.waitForSelector(`[data-testid="${testid}"]`, { timeout: 15000 }).catch(() => undefined); await sleep(900); await shot(page, shotName, "state WRITTEN TO THE JOB'S STATUS FILE (not reached by actions): a CV that overflows one page cannot be made by the pretend Claude");
   };
-  await inject(q1, { status: "needs_input", needs: "layout", note: "the CV runs to 2 pages" }, "11-layout-choice-bar", "needs-layout");
+  await inject(q1, { status: "needs_input", needs: "layout", note: "the CV runs to 2 pages" }, "11-layout-choice-bar", "needs-layout"); // (this one state is written to the status file: a CV that cannot fit one page cannot be produced by the pretend Claude)
   check("a layout choice: the two answers are in the bar", (await barNames()).slice(0, 2).join("|") === "Try a shorter version|Deliver it as a longer CV", (await barNames()).join("|"));
-  await inject(unclearId, { status: "interrupted", resumeAt: "analyse", note: "interrupted by a restart" }, "12-interrupted-bar", "action-bar");
-  check("an interrupted job: Resume and Skip in the bar", (await barNames()).join("|") === "Resume|Skip this job", (await barNames()).join("|"));
-  await inject(blockedId, { status: "paused", resumeAt: "build", note: "Claude needs you to sign in again." }, "13-paused-bar", "action-bar");
-  check("a paused job: the plain message above, Resume and Skip in the bar", /sign in again/i.test(await page.textContent('[data-testid="job-detail"]') ?? "") && (await barNames()).join("|") === "Resume|Skip this job", (await barNames()).join("|"));
+  // interrupted, for real: close the app while a job is being analysed, then open it again (the app marks the job interrupted when it starts)
+  const slowId = await make(BASE + "Interrupt test, Leeds, UK. [fake:slow] "); await invoke("jobs:analyse", { id: slowId }); await waitStatus(slowId, (d) => d.status === "analysing", 30000); await sleep(800);
+  await app.close().catch(() => undefined);
+  app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 }); page = await app.firstWindow(); await page.setViewportSize({ width: 1180, height: 820 }).catch(() => undefined); await page.waitForSelector('[data-testid="main"]', { timeout: 60000 }); await sleep(800);
+  { const rows: { id: string; needsYou: boolean }[] = await invoke("jobs:list"); const order = [...rows.filter((r) => r.needsYou), ...rows.filter((r) => !r.needsYou)].map((r) => r.id); await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').nth(order.indexOf(slowId)).click(); }
+  await page.waitForSelector('[data-testid="job-detail"][data-status="interrupted"]', { timeout: 15000 }); await sleep(900);
+  check("an interrupted job (the app was really closed mid-analysis): Resume and Skip in the bar", (await barNames()).join("|") === "Resume|Skip this job", (await barNames()).join("|"));
+  await shot(page, "12-interrupted-bar", "real: the app was closed while the job was being analysed and opened again");
+  // paused, for real: the pretend Claude fails like an expired sign-in ("[fake:auth]", test build only)
+  const authId = await make(BASE + "Pause test, Leeds, UK. [fake:auth] "); await invoke("jobs:analyse", { id: authId }); await waitStatus(authId, (d) => d.status === "paused", 60000);
+  { const rows: { id: string; needsYou: boolean }[] = await invoke("jobs:list"); const order = [...rows.filter((r) => r.needsYou), ...rows.filter((r) => !r.needsYou)].map((r) => r.id); await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').nth(order.indexOf(authId)).click(); }
+  await page.waitForSelector('[data-testid="job-detail"][data-status="paused"]', { timeout: 15000 }); await sleep(900);
+  check("a paused job (a real sign-in failure from the pretend Claude): the plain message above, Resume and Skip in the bar", /sign in again/i.test(await page.textContent('[data-testid="job-detail"]') ?? "") && (await barNames()).join("|") === "Resume|Skip this job", (await barNames()).join("|"));
+  await shot(page, "13-paused-bar", "real: the pretend Claude failed the call like an expired sign-in; the job paused by itself");
   // 9. skip
   await page.click('button:has-text("Skip this job")'); await page.waitForSelector('[data-testid="job-detail"][data-status="skipped"]', { timeout: 15000 }); await sleep(700);
   check("Skip this job marks it skipped; the bar then offers Analyse again", (await barNames()).join("|") === "Analyse again");
@@ -125,4 +141,4 @@ try {
   await page.click('button:has-text("History")'); await page.waitForSelector('[data-testid="history"]'); await sleep(900); await shot(page, "16-history");
   check("History shows the same compact rows and its summary has no verdict split", !/Apply|Long shot/.test(await page.textContent('[data-testid="history"]') ?? "") && /analysed/.test(await page.textContent('[data-testid="history-summary"]') ?? ""));
 } finally { await app.close().catch(() => undefined); rmSync(data, { recursive: true, force: true }); rmSync(claudeDir, { recursive: true, force: true }); rmSync(cvDir, { recursive: true, force: true }); }
-console.log("screenshots:\n" + shots.join("\n")); console.log(failures === 0 ? "\nall job-state checks passed" : `\n${failures} job-state check(s) FAILED`); process.exit(failures === 0 ? 0 : 1);
+if (evidence) writeFileSync(path.join(evidence, "MANIFEST.md"), "# How each screenshot was reached\n\n" + manifest.join("\n") + "\n"); console.log("screenshots:\n" + shots.join("\n")); console.log(failures === 0 ? "\nall job-state checks passed" : `\n${failures} job-state check(s) FAILED`); process.exit(failures === 0 ? 0 : 1);

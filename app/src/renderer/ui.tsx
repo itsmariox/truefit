@@ -92,14 +92,14 @@ export function JobMark({ kind, label, size = 20 }: { kind: MarkKind; label: str
 }
 
 // ONE marker per job: a job that needs you or is still working says so; otherwise "Can you take it" (blocked or unclear; nothing when it is fine). There is no verdict.
-export const markOf = (j: { analysed: boolean; take: "ok" | "unclear" | "blocked" | "unavailable" | null; needsYou: boolean }): { kind: MarkKind; label: string } =>
-  j.needsYou ? { kind: "wait", label: "Needs you" } : !j.analysed ? { kind: "none", label: "Working" } : j.take === "blocked" ? { kind: "blocked", label: TAKE_MARK.blocked } : j.take === "unclear" ? { kind: "unclear", label: TAKE_MARK.unclear } : { kind: "ok", label: "" };
+export const markOf = (j: { analysed: boolean; take: "ok" | "unclear" | "blocked" | "unavailable" | "pending" | null; needsYou: boolean }): { kind: MarkKind; label: string } =>
+  j.take === "pending" ? { kind: "none", label: TAKE_MARK.pending } : j.needsYou ? { kind: "wait", label: "Needs you" } : !j.analysed ? { kind: "none", label: "Working" } : j.take === "blocked" ? { kind: "blocked", label: TAKE_MARK.blocked } : j.take === "unclear" ? { kind: "unclear", label: TAKE_MARK.unclear } : { kind: "ok", label: "" };
 // One job as a row: its marker, its title, and its skills fit on the right (a dash when it is unknown). The marker is the named image; the number is decoration for the eye (aria-hidden), so nothing is read twice.
 export function JobRowButton({ row, selected, onOpen, testId = "job-row", className }: { row: UiJobRow; selected?: boolean; onOpen: (id: string) => void; testId?: string; className?: string }) {
   const m = markOf(row);
   return (
     <button type="button" className={cx("job-row", selected && "selected", className)} onClick={() => onOpen(row.id)} aria-current={selected ? "true" : undefined} data-testid={testId}>
-      <JobMark kind={m.kind} label={m.label} /><span className="job-text"><span className="job-title">{row.title}</span></span><span className="job-side" aria-hidden="true">{row.analysed && <span className="job-fit">{row.fit ?? "–"}</span>}{m.label && <span className="job-sub">{m.label}</span>}</span>
+      <JobMark kind={m.kind} label={m.label} /><span className="job-text"><span className="job-title">{row.title}</span></span><span className="job-side" aria-hidden="true">{row.analysed && row.take !== "pending" && <span className="job-fit">{row.fit ?? "–"}</span>}{m.label && <span className="job-sub">{m.label}</span>}</span>
     </button>
   );
 }

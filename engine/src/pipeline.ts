@@ -336,7 +336,7 @@ export function createPipeline(d: PipelineDeps) {
       // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it. The job gets the new snapshot and its analysis is done AGAIN first, so the three scores
       // always belong to the profile the CV is built from (old ratings are never paired with a new snapshot). `reanalyse` stays set until that analysis has finished, so a pause and a Resume cannot skip it.
       // The INTENT is saved first (the marker), then the snapshot is replaced: if anything stops between the two writes the marker is still there, and the next run finishes the job (below).
-      if (o.refreshProfile) { cur = await saveState({ ...cur, reanalyse: true }, now()); await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
+      if (o.refreshProfile) { cur = await saveState({ ...cur, reanalyse: true, fit: undefined }, now()); await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
       else if (cur.reanalyse && profileChangedSince(cur.dir, d.profile)) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); } // an interrupted refresh: its snapshot was not replaced yet (or the profile changed again since): make it the current profile and start the analysis over
       if (cur.reanalyse) {
         cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined, failure: undefined }, now());

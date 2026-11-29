@@ -61,7 +61,7 @@ export type ImportFileResult = { status: "picked"; text: string; kind: "pdf" | "
 export type ProfileSaveResult = { ok: true; warnings: string[]; gate: ProfileGate; updatedAt: string; profile?: Record<string, unknown> } | { ok: false; errors: string[] };
 // ---- jobs (4f) ----
 // The three scores of a job (v0.0.2). "unavailable" = a job analysed by an earlier version whose saved data is not enough to say. There is no verdict label any more.
-export type UiTake = "ok" | "unclear" | "blocked" | "unavailable";
+export type UiTake = "ok" | "unclear" | "blocked" | "unavailable" | "pending"; // "pending" = the profile was refreshed and the scores are being worked out again: none are shown
 export type UiJobRow = { id: string; title: string; status: string; analysed: boolean; fit: number | null; take: UiTake | null; needsYou: boolean; created: string; updated: string };
 export type UiMatchItem = { key: string; result: "met" | "not_met" | "unknown"; reason: string };
 export type UiAnalysis = {
@@ -72,9 +72,9 @@ export type UiAnalysis = {
   strengths: string[]; gaps: { gap: string; handle: string }[];
 };
 // failure: why the last build ended, kept apart: "checker" (the Checker refused the CV; `problems` are the unsupported claims), "selection"/"render" (the page could not be made), "provider" (the AI service or connection failed), "other".
-export type UiBuild = { state: "none" | "building" | "needs_fact" | "needs_layout" | "built" | "failed"; question: string | null; layoutWhy: string | null; pdf: boolean; versions: number; failure: { kind: "checker" | "selection" | "render" | "provider" | "other"; problems: string[] } | null };
+export type UiBuild = { state: "none" | "building" | "needs_fact" | "needs_layout" | "built" | "failed"; question: string | null; layoutWhy: string | null; pdf: boolean; versions: number; failure: { kind: "checker" | "selection" | "render" | "provider" | "unreadable" | "other"; problems: string[] } | null };
 export type UiExtra = { kind: "cover-note" | "interview-prep" | "recruiter-message" | "company-brief"; text: string };
-export type UiJobDetail = { build: UiBuild; extras: UiExtra[]; id: string; title: string; status: string; source: "text" | "link"; url: string | null; note: string | null; analysis: UiAnalysis | null; coach: string | null; pause: UiMessage | null; queue: { state: string; position: number | null; blocked: boolean } | null };
+export type UiJobDetail = { build: UiBuild; extras: UiExtra[]; id: string; title: string; status: string; source: "text" | "link"; url: string | null; note: string | null; analysis: UiAnalysis | null; reanalysing: boolean; coach: string | null; pause: UiMessage | null; queue: { state: string; position: number | null; blocked: boolean } | null };
 export type CreateJobOutcome =
   | { outcome: "created"; job: UiJobRow }
   | { outcome: "duplicate"; existing: UiJobRow; held?: boolean }

@@ -51,8 +51,12 @@ export function fakeAnswer(profileOrPath: string | Profile, controls: Partial<Fa
 export function fakeQuery(profileOrPath: string | Profile, controls: Partial<FakeControls> = {}) {
   return (a: { prompt?: string; options: any }) => {
     const answer = fakeAnswer(profileOrPath, controls, String(a.options.systemPrompt), String(a.prompt ?? ""));
+    const analystAd = /# Fit analysis/.test(String(a.options.systemPrompt)) ? String(a.prompt ?? "") : "";
     return (async function* () {
       yield { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [], plugins: [], skills: [], cwd: a.options.cwd, permissionMode: "default", apiKeySource: a.options.env.ANTHROPIC_API_KEY ? "ANTHROPIC_API_KEY" : "none" };
+      // Test build only: words in the ad hold the analysis for a few seconds ("[fake:slow]", so a second job can be seen WAITING its turn, or the app closed mid-run) or make it fail like a sign-in that expired ("[fake:auth]").
+      if (/\[fake:slow\]/.test(analystAd)) await new Promise((r) => setTimeout(r, 6000));
+      if (/\[fake:auth\]/.test(analystAd)) { yield { type: "assistant", error: "authentication_failed" }; yield { type: "result", subtype: "success", is_error: true, api_error_status: null, result: "Not logged in · Please run /login", total_cost_usd: 0, modelUsage: {}, errors: [] }; throw new Error("Claude Code returned an error result: Not logged in · Please run /login"); }
       yield { type: "result", subtype: "success", is_error: false, structured_output: answer, total_cost_usd: 0.01, modelUsage: { m: { inputTokens: 100, outputTokens: 20 } }, errors: [] };
     })();
   };

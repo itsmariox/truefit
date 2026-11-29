@@ -273,6 +273,15 @@ for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_faile
   for (const [role, mode, file, what, prep] of cases) { const d = job(); prep(d); const before = readFileSync(path.join(d, file), "utf8"), q = mkQuery({}); const r = await runner(q)(d, role, mode);
     ok(`round 12: a torn ${file} for ${role}${mode ? ":" + mode : ""}: no provider call, no fragment, a plain refusal, the file untouched`, q.seen.length === 0 && r.code !== X.ok && r.log.includes(`saved ${what} can't be read. Analyse the job again.`) && !/Rhea/.test(r.log) && readFileSync(path.join(d, file), "utf8") === before); }
 }
+{ // review fix: the record of the ad the analyst was given is the text that was ACTUALLY handed to the service (after the final masking and the cut), not an earlier copy
+  const d = job(); writeFileSync(path.join(d, "ad.md"), `Role at Acme. Contact ${priya.identity.name} or Dana Whitfield about it. We do not offer visa sponsorship. ` + "x".repeat(200));
+  const q = mkQuery({ company: "Acme" }); const r = await runner(q, { alsoMask: [{ name: "Dana Whitfield" }], config: { ...cfg, maxAdChars: 150 } })(d, "analyst");
+  const sentBlock = /<job_ad>\n([\s\S]*?)\n<\/job_ad>/.exec(q.seen[0].prompt)?.[1] ?? "", rec = readFileSync(path.join(d, "ad-as-sent.txt"), "utf8");
+  ok("runner: ad-as-sent.txt equals the job ad block of the prompt the service really received (masked with the whole history, then cut to the limit); a name from the history is not in it", r.code === 0 && rec === sentBlock && rec.length > 0 && rec.length <= 150 + 20 && !rec.includes("Dana Whitfield") && !rec.includes(priya.identity.name));
+  const bad = job(); writeFileSync(path.join(bad, "ad-as-sent.txt"), "STALE");
+  const q2 = mkQuery({ company: "Acme" }); await runner(q2, { query: undefined, provider: { id: "x", preflight: () => [], run: async () => ({ type: "finished", usage: null, answer: null, failure: { msg: "down", text: "down" } }) } })(bad, "analyst");
+  ok("runner: a failed analyst call leaves no old record behind (an earlier ad-as-sent.txt is removed when the call starts)", !existsSync(path.join(bad, "ad-as-sent.txt")));
+}
 ok("runner: the engine has no module-level job or profile folder any more (nothing read from the environment when the module loads)", !/process\.env\.(JOB_DIR|PERSONA_DIR|VAULT_DIR|SKILLS_DIR|BOT_CONFIG)/.test(readFileSync(path.join(root, "src", "agents", "runner.ts"), "utf8") + readFileSync(path.join(root, "src", "agents", "prompts.ts"), "utf8")));
 rmSync(tmpRoot, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall agents tests passed" : `\n${failures} agents test(s) FAILED`);

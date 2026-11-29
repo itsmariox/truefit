@@ -32,7 +32,7 @@ export function createDataHandlers(d: Deps): Pick<Handlers, "history:search" | "
     "history:search": ({ text, take, sort, offset }) => {
       const r = searchJobs(core().db, { text: text || undefined, canTake: take ? [take] : undefined, sort, limit: 200, offset: offset && /^\d{1,7}$/.test(offset) ? Number(offset) : 0 });
       return { rows: r.rows.filter((x) => x.id).map((x) => toRow({ id: x.id!, dir: "", status: x.status, created: x.created, updated: x.updated, source: x.source === "link" ? "link" : "text", company: x.company ?? undefined, role: x.role ?? undefined } as never,
-        { analysed: x.analysed === 1, fit: x.fit, take: (x.can_take as JobSummary["take"]) ?? null })), total: r.total };
+        { analysed: x.analysed === 1, fit: x.can_take === "pending" ? null : x.fit, take: (x.can_take as JobSummary["take"]) ?? null })), total: r.total };
     },
     "history:summary": (): UiSummary => { const s = historySummary(core().db); return { jobs: s.jobs, analysed: s.analysed, built: s.built, avgFit: s.averageFit === null ? null : Math.round(s.averageFit), blocked: s.canTake.blocked ?? 0, unclear: s.canTake.unclear ?? 0 }; },
     "settings:get": () => view(),

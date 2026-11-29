@@ -37,7 +37,7 @@ import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
 import { applyCardAction, reviewCards } from "../../../../engine/src/profile-review.ts";
 import { dropRemovedSettings, getSettings, setSettings, type Settings } from "../../../../engine/src/store/settings-store.ts";
 import { allJobs, searchJobs, upsertJob, type HistoryQuery } from "../../../../engine/src/store/jobs-index.ts";
-import { jobScores, readSnapshot, readSummary, type JobScores, type JobSummary } from "../../../../engine/src/job-view.ts";
+import { jobScores, readAnalysis, readSnapshot, readSummary, type JobScores, type JobSummary } from "../../../../engine/src/job-view.ts";
 import { createBackup, scheduledBackup, type BackupInfo } from "../../../../engine/src/store/backup.ts";
 import { deleteEverything } from "../../../../engine/src/store/delete.ts";
 import type { SecretStore } from "../../../../engine/src/store/secrets.ts";
@@ -329,12 +329,12 @@ async function createCore(d: CoreDeps, db: Db) {
       },
       states: async (): Promise<JobState[]> => (await pipeline?.listJobs()) ?? [],
       // The jobs with what their files say about their scores (one shared read for new and old jobs): the sidebar and History rows.
-      rows: async (): Promise<{ job: JobState; sum: JobSummary }[]> => Promise.all((((await pipeline?.listJobs()) ?? []) as JobState[]).map(async (job) => ({ job, sum: await readSummary(job.dir) }))),
+      rows: async (): Promise<{ job: JobState; sum: JobSummary }[]> => Promise.all((((await pipeline?.listJobs()) ?? []) as JobState[]).map(async (job) => ({ job, sum: await readSummary(job.dir, job) }))),
       get: (id: string) => fresh(id),
       // A job with what the screen needs: its analysis (if there is one) and the coach's plain message about it.
       async detail(id: string): Promise<{ job: JobState; analysis: Record<string, any> | null; scores: JobScores; coach: string | null; question: string | null; pdf: boolean; versions: number; extras: Partial<Record<Extra, string>> } | null> {
         const job = await fresh(id); if (!job) return null;
-        const analysis = await readFile(path.join(job.dir, "analysis.json"), "utf8").then((t) => JSON.parse(t) as Record<string, any>).catch(() => null);
+        const analysis = await readAnalysis(job.dir); // the one shared parser: a file that parses but is not an object is simply no analysis
         const scores = jobScores(analysis, analysis && !("scores" in analysis) ? await readSnapshot(job.dir) : null);
         const coach = job.status === "analysed" || job.status === "built" ? await coachMessage(job.dir, "verdict").catch(() => null) : null;
         const question = job.status === "needs_input" && job.needs === "fact" ? await coachMessage(job.dir, "question").catch(() => null) : null;

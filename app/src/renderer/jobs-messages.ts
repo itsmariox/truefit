@@ -37,7 +37,7 @@ const STATES_RAW: Record<string, { title: string; body: string }> = {
 const SCORES_RAW = {
   title: "How this job fits",
   fit: { title: "Skills fit", hint: "How much of what the ad asks for your profile shows.", unknown: "Unknown", unknownWhy: "The ad had no requirements that could be rated.", unavailable: "Not available", n: (n: number) => `${n}%` },
-  take: { title: "Can you take it", ok: "Yes", unclear: "Unclear", blocked: "No", unavailable: "Not available", hint: "Whether you can work there, from where you can work without sponsorship and what the ad says about it." },
+  take: { title: "Can you take it", ok: "Yes", unclear: "Unclear", blocked: "No", unavailable: "Not available", pending: "Updating", hint: "Whether you can work there, from where you can work without sponsorship and what the ad says about it." },
   match: { title: "Job match", hint: "Your own preferences, one by one.", unknown: "Unknown", unavailable: "Not available" },
   items: { pay: "Pay", workMode: "Work mode", place: "Place", level: "Level" } as Record<string, string>,
   result: { met: "Met", not_met: "Not met", unknown: "Unknown" } as Record<string, string>,
@@ -45,7 +45,7 @@ const SCORES_RAW = {
   quoteLabel: "The ad says:",
 };
 // The one marker on a job in a list (nothing is shown when you can take it).
-const TAKE_MARK_RAW = { blocked: "Can't take it", unclear: "Unclear" } as const;
+const TAKE_MARK_RAW = { blocked: "Can't take it", unclear: "Unclear", pending: "Updating scores" } as const;
 const CARD_RAW = {
   actions: "Actions for this job", barBusy: "Working. The actions for this job come back when it is done.", barQueued: "In the line. You can skip it while it waits.", why: "Summary", strengths: "What fits you", gaps: "Where you're thin", handle: "How to handle it", note: "Claude's note",
   build: "Build CV", buildAgain: "Build again", skip: "Skip this job", again: "Analyse again", resume: "Resume", tryAgain: "Try again", openProfile: "Open My profile", manage: "Manage usage",
@@ -60,6 +60,8 @@ const BUILD_RAW = {
   built: { title: "Your CV is ready", versions: (n: number) => (n > 1 ? `${n} versions are kept in this job's folder.` : "It is kept in this job's folder."), open: "Open CV", reveal: "Show in Finder" },
   // Three different reasons a build can end without a CV, each in its own words.
   refused: { title: "No CV this time", why: "The checker compares every line of the CV with your profile. It found claims your profile doesn't support, so it didn't make a CV. Nothing was kept, and nothing was made up.", claims: "What it couldn't support:", next: "If you have the missing facts, add them to your profile and build again. Or build again as it is.", added: "I've added it, build again", again: "Build again" },
+  unreadable: { title: "This job's saved results can't be read", body: "Some of the files saved with this job are damaged or were changed, so it can't be continued safely. Analyse the job again to start from the ad." },
+  updating: { title: "Updating the scores", body: "You updated your profile, so this job's scores are being worked out again with it. The old scores are hidden until then." },
   renderFailed: { title: "The CV couldn't be laid out", body: "The content was ready, but the page couldn't be made to fit the rules, so nothing was kept. Trying again often works." },
   providerFailed: { title: "The AI service didn't answer", body: "This is a problem with the connection or the service, not with your profile or the ad. Nothing was kept. Try again in a moment." },
   otherFailed: { title: "This job didn't finish", body: "Something went wrong while building the CV. You can try again, or skip the job." },

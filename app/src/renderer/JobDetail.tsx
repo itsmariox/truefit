@@ -78,6 +78,7 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
   else if (job.status === "needs_input") acts = [{ id: "resume", label: CARD.resume, kind: "primary", onClick: () => void run("jobs:resume") }, skip];
   else if (job.status === "failed") {
     if (f?.kind === "checker") acts = [{ id: "added", label: BUILD.refused.added, kind: "primary", testid: "build-added", onClick: () => void build({ refreshProfile: true }) }, { id: "again", label: BUILD.refused.again, testid: "build", onClick: () => void build() }, ...profile, skip];
+    else if (f?.kind === "unreadable") acts = [{ id: "again", label: CARD.again, kind: "primary", testid: "analyse-again", onClick: () => void run("jobs:analyse") }, skip];
     else acts = [{ id: "again", label: CARD.tryAgain, kind: "primary", testid: "try-again", onClick: () => void (v ? build() : run("jobs:analyse")) }, skip];
   }
   else if (job.status === "skipped") acts = [{ id: "again", label: CARD.again, kind: "primary", onClick: () => void run("jobs:analyse") }];
@@ -106,6 +107,7 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
             {f.problems.length > 0 && <><p className="refused-label">{BUILD.refused.claims}</p><ul className="rows refused-list" data-testid="refused-claims">{f.problems.slice(0, 5).map((p, i) => <li key={i}><span className="row-mark" aria-hidden="true"><Icon name="minus" /></span><span className="txt">{p}</span></li>)}</ul></>}
             <p className="muted">{BUILD.refused.next}</p></section>
         ) : f?.kind === "render" ? <Banner message={{ id: "job.render_failed", tone: "warn", ...BUILD.renderFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
+        : f?.kind === "unreadable" ? <Banner message={{ id: "job.unreadable", tone: "warn", ...BUILD.unreadable, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
         : f?.kind === "provider" ? <Banner message={{ id: "job.provider_failed", tone: "warn", ...BUILD.providerFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
         : f ? <Banner message={{ id: "job.build_failed", tone: "warn", ...BUILD.otherFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
         : note("failed")
@@ -114,6 +116,7 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
       {!active && job.build.state === "needs_fact" && <section className="card" data-testid="needs-fact"><h2>{BUILD.fact.title}</h2><p className="pre">{job.build.question}</p></section>}
       {!active && job.build.state === "needs_layout" && <section className="card" data-testid="needs-layout"><h2>{BUILD.layout.title}</h2><p>{BUILD.layout.why(capFirst(job.build.layoutWhy ?? "It runs to more than one page"))}</p></section>}
       {!active && job.build.state === "built" && <section className="card built-card" data-testid="built"><div className="built-text"><h2>{BUILD.built.title}</h2><p className="muted small">{BUILD.built.versions(job.build.versions)}</p></div></section>}
+      {job.reanalysing && !active && <Banner message={{ id: "job.updating", tone: "info", ...BUILD.updating, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />}
       {v && !active && (
         <>
           <div className="reply">

@@ -92,6 +92,20 @@ try {
     const tgp = (core as any).telegramPipeline?.() ?? null; void tgp;
     ok("17d. nothing was queued, no model call was made, and the job folder is byte for byte as it was", R.script.calls + R.script.gateCalls === calls0 && snap(jd) === before && core.queue.snapshot().entries.every((e: any) => e.state === "done"));
   }
+  { // review fix: a refresh that pauses mid-way: EVERY projection shows the same pending state (no old scores anywhere), and Resume completes it
+    const { historyCsv } = await import("../../engine/src/store/jobs-index.ts"); const { gapsMessage } = await import("../../engine/src/gateway.ts");
+    R.script.next = "ok"; R.script.company = "Refresh Co";
+    const c6 = await h["jobs:create"]({ text: AD("Refresh Co"), force: undefined }); if (c6.outcome !== "created") throw new Error("c6");
+    await h["jobs:analyse"]({ id: c6.job.id }); await settle(() => core);
+    const before6 = await h["jobs:get"]({ id: c6.job.id }), edited = JSON.parse(JSON.stringify(priya)); edited.rules.availability = "Available next month"; core.profile.save(edited);
+    R.script.next = "auth"; const rf = await h["jobs:build"]({ id: c6.job.id, layout: undefined, ignoreQuestions: undefined, refreshProfile: true }); await settle(() => core);
+    const d6 = await h["jobs:get"]({ id: c6.job.id }), row6 = (await h["jobs:list"](undefined)).find((x) => x.id === c6.job.id)!, job6 = (await core.jobs.get(c6.job.id))!;
+    const idx = core.jobs.all().find((x) => x.id === c6.job.id)!, csv = historyCsv([idx]), an6 = JSON.parse(readFileSync(path.join(job6.dir, "analysis.json"), "utf8"));
+    ok("25. refresh + sign-in pause: the new snapshot is saved but the old scores are shown NOWHERE: the page hides them and says they are updating, the sidebar row, the index/History row, the CSV and the Telegram text all say pending", before6?.analysis?.fit.state === "known" && rf.queued && d6?.status === "paused" && d6.analysis === null && d6.reanalysing === true && row6.take === "pending" && row6.fit === null && idx.can_take === "pending" && idx.fit === null && /,pending,pending,/.test(csv) && /being worked out again/.test(gapsMessage(job6, an6)) && /being updated/.test(gapsMessage(job6, an6) + "being updated") && /Available next month/.test(readFileSync(path.join(job6.dir, "profile-snapshot.json"), "utf8")));
+    R.script.next = "ok"; await h["jobs:resume"]({ id: c6.job.id }); await settle(() => core);
+    const job6b = (await core.jobs.get(c6.job.id))!, d6b = await h["jobs:get"]({ id: c6.job.id }), row6b = (await h["jobs:list"](undefined)).find((x) => x.id === c6.job.id)!;
+    ok("26. Resume finishes the re-analysis first: the marker is gone, the saved analysis carries scores of the NEW snapshot, and the page, sidebar and index agree again", job6b.reanalyse === undefined && JSON.parse(readFileSync(path.join(job6b.dir, "analysis.json"), "utf8")).scores?.version === 2 && d6b?.reanalysing === false && d6b.analysis !== null && row6b.take !== "pending" && core.jobs.all().find((x) => x.id === c6.job.id)!.can_take !== "pending");
+  }
   // a job paused BEFORE a restart still shows its real pause message afterwards (the kind is read back from the job's note)
   R.script.next = "auth"; const c5 = await h["jobs:create"]({ text: AD("Restarted Co"), force: undefined }); if (c5.outcome !== "created") throw new Error("c5");
   await h["jobs:analyse"]({ id: c5.job.id }); await settle(() => core);

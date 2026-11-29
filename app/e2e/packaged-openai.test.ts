@@ -59,7 +59,7 @@ try {
     await page.reload(); await page.waitForSelector('[data-testid="main"]', { timeout: 30000 }); await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').first().click(); await page.waitForSelector('[data-testid="action-bar"] button', { timeout: 15000 }); await page.waitForTimeout(800);
     const names = (await page.locator('[data-testid="action-bar"] button').allTextContents()).map((t) => t.trim());
     check("a ChatGPT usage-limit pause: the action bar offers Manage usage FIRST, then Resume, then Skip this job", names.join("|") === "Manage usage|Resume|Skip this job", names.join("|"));
-    await shot(page, "job-13b-chatgpt-paused-manage-usage-first"); }
+    await shot(page, "job-13b-chatgpt-paused-manage-usage-first-STATE-WRITTEN-TO-STATUS-FILE"); }
   await page.click('button[aria-label="Settings"]'); await page.waitForSelector('[data-testid="connection-card"]', { timeout: 15000 });
   check("Settings > AI (ChatGPT tab) shows ONE card: 'Using ChatGPT plan' with Test connection, Usage, Disconnect and Use a different account", (await page.locator('[data-testid="connection-card"]').count()) === 1 && /Using ChatGPT plan/.test(await page.textContent('[data-testid="connection-card"]') ?? "") && (await page.locator('[data-testid="connection-card"] button').count()) === 4);
   await shot(page, "07-settings-ai-chatgpt-tab");

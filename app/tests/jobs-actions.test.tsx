@@ -88,6 +88,10 @@ describe("three different 'no CV' outcomes", () => {
     await build("A marketing role where the renderfail happens, new ad.");
     await screen.findByText(BUILD.renderFailed.title, undefined, { timeout: 5000 }); expect(screen.queryByTestId("refused")).toBeNull(); once(CARD.tryAgain);
   });
+  it("saved results that can't be read have their own words and offer Analyse again (never Try again, never a provider message)", async () => {
+    await build("A marketing role whose results are unreadable, new ad.");
+    await screen.findByText(BUILD.unreadable.title, undefined, { timeout: 5000 }); expect(document.body.textContent).toContain("Analyse the job again"); expect(document.body.textContent).not.toContain(BUILD.providerFailed.title); once(CARD.again); expect(names()).not.toContain(CARD.tryAgain);
+  });
   it("a provider failure has its own words and says it is not about the profile or the ad", async () => {
     await build("A marketing role during an outage, new ad.");
     await screen.findByText(BUILD.providerFailed.title, undefined, { timeout: 5000 }); expect(screen.queryByTestId("refused")).toBeNull(); expect(document.body.textContent).toContain("not with your profile or the ad"); once(CARD.tryAgain);

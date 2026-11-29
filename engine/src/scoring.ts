@@ -8,7 +8,7 @@
 //   Job match       per preference (pay, work mode, place, level) met | not met | unknown with a reason, shown as counts: "2 met · 1 not met · 1 unknown". Unset preferences are left out.
 //
 // An ad fact whose quote cannot be found in the text that was sent to the model is dropped (that field is "unknown"): see `normaliseExtraction`.
-import { EU_EEA_CODES, EU_MEMBERS, authorisedIn, countryName, expandCountries, fold, isCountryCode, isCurrencyCode, mentionsCountry, resolveCountry, EU_EEA } from "./profile-countries.ts";
+import { EU_EEA_CODES, EU_MEMBERS, authorisedIn, countryName, fold, isCountryCode, isCurrencyCode, mentionsCountry, resolveCountry, EU_EEA } from "./profile-countries.ts";
 import { LEVELS } from "./profile.ts";
 import type { Profile } from "./profile.ts";
 

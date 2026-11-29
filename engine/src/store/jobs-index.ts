@@ -15,7 +15,7 @@ export function upsertJob(db: Db, j: JobState, sum?: JobSummary | null): void {
     for (const old of db.all<{ folder: string }>("SELECT folder FROM jobs WHERE id = ? AND folder <> ?", j.id, folder)) { db.run("DELETE FROM jobs_fts WHERE folder = ?", old.folder); db.run("DELETE FROM jobs WHERE folder = ?", old.folder); }
     db.run(`INSERT INTO jobs(folder, id, status, source, url, company, role, verdict, fit, created, updated, analysed, can_take) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(folder) DO UPDATE SET id=excluded.id, status=excluded.status, source=excluded.source, url=excluded.url, company=excluded.company, role=excluded.role, verdict=excluded.verdict, fit=excluded.fit, created=excluded.created, updated=excluded.updated, analysed=excluded.analysed, can_take=excluded.can_take`,
-      folder, j.id, j.status, j.source, j.url ?? null, j.company ?? null, j.role ?? null, j.verdict ?? null, sum?.fit ?? (typeof j.fit === "number" ? Math.round(j.fit) : null), j.created, j.updated, sum?.analysed || typeof j.fit === "number" || j.verdict ? 1 : 0, sum?.take ?? null);
+      folder, j.id, j.status, j.source, j.url ?? null, j.company ?? null, j.role ?? null, j.verdict ?? null, sum?.take === "pending" ? null : sum?.fit ?? (typeof j.fit === "number" ? Math.round(j.fit) : null), j.created, j.updated, sum?.analysed || typeof j.fit === "number" || j.verdict ? 1 : 0, sum?.take ?? null);
     db.run("DELETE FROM jobs_fts WHERE folder = ?", folder);
     db.run("INSERT INTO jobs_fts(company, role, folder) VALUES (?, ?, ?)", j.company ?? "", j.role ?? "", folder);
   });

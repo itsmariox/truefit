@@ -42,7 +42,7 @@ export function createMockBridge(scenario: string): CvAppBridge {
   const rowOf = (j: MJob) => j.row; const pushRows = () => emit("jobs:changed", { rows: jobs.map(rowOf) });
   const addJob = (text: string, status: string, source: "text" | "link" = "text"): MJob => {
     const id = `job${++seq}`, t = status === "analysed" ? titles(text) : "New job";
-    const j: MJob = { text, row: { id, title: t, status, analysed: false, fit: null, take: null, needsYou: false, created: new Date(Date.now() + seq).toISOString(), updated: new Date().toISOString() }, detail: { id, title: t, status, source, url: null, note: null, analysis: null, coach: null, pause: null, queue: null, build: { state: "none", question: null, layoutWhy: null, pdf: false, versions: 0, failure: null }, extras: [] } };
+    const j: MJob = { text, row: { id, title: t, status, analysed: false, fit: null, take: null, needsYou: false, created: new Date(Date.now() + seq).toISOString(), updated: new Date().toISOString() }, detail: { id, title: t, status, source, url: null, note: null, analysis: null, reanalysing: false, coach: null, pause: null, queue: null, build: { state: "none", question: null, layoutWhy: null, pdf: false, versions: 0, failure: null }, extras: [] } };
     jobs.unshift(j); return j;
   };
   const finishAnalysis = (j: MJob) => { const v = analysisFor(j.text), t = titles(j.text); j.row = { ...j.row, title: t, status: "analysed", analysed: true, fit: v.fit.percent, take: v.take.status, updated: new Date().toISOString() }; j.detail = { ...j.detail, title: t, status: "analysed", analysis: v, coach: `Skills fit ${v.fit.percent}%: ${t}\n\n${v.summary}`, queue: null, pause: null }; pushRows(); };
@@ -127,7 +127,7 @@ export function createMockBridge(scenario: string): CvAppBridge {
     "jobs:build": ({ id, layout, ignoreQuestions }: { id: string; layout?: string; ignoreQuestions?: boolean }) => { const j = jobs.find((x) => x.row.id === id); if (!j) return { queued: false, reason: "not_found" };
       j.detail = { ...j.detail, status: "building", queue: { state: "running", position: null, blocked: false }, build: { ...j.detail.build, state: "building" } }; j.row = { ...j.row, status: "building" }; pushRows();
       setTimeout(() => {
-        const bad = /refuse/i.test(j.text) ? "checker" : /renderfail/i.test(j.text) ? "render" : /outage/i.test(j.text) ? "provider" : null;
+        const bad = /unreadable/i.test(j.text) ? "unreadable" : /refuse/i.test(j.text) ? "checker" : /renderfail/i.test(j.text) ? "render" : /outage/i.test(j.text) ? "provider" : null;
         if (bad) { j.row = { ...j.row, status: "failed", needsYou: true }; j.detail = { ...j.detail, status: "failed", queue: null, build: { state: "failed", question: null, layoutWhy: null, pdf: false, versions: 0, failure: { kind: bad, problems: bad === "checker" ? ["Led a team of 12 people", "Managed a six-figure paid search budget"] : [] } } }; pushRows(); return; }
         const asks = /question/i.test(j.text) && !ignoreQuestions, tall = /layout/i.test(j.text) && !layout;
         if (asks) { j.row = { ...j.row, status: "needs_input", needsYou: true }; j.detail = { ...j.detail, status: "needs_input", queue: null, build: { state: "needs_fact", question: "I need a fact that isn't in your profile:\n• Have you managed a paid search budget? If so, how large?\nAnswer it, or build without it.", layoutWhy: null, pdf: false, versions: 0, failure: null } }; }
