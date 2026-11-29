@@ -59,9 +59,9 @@ It runs on your Mac with the AI service you choose, and asks before your profile
 
 ## Your profile is the source of truth
 
-- You confirm every fact. Only confirmed facts are shown to the AI service.
+- You confirm every fact. Of your profile facts, only confirmed ones are shown to the AI service.
 - Anything uncertain waits under "Needs a look" and is not used until you accept or fix it.
-- Hard facts (name, city, country, email, phone, LinkedIn, GitHub, website) are locked: only you can change them, except that a CV import can fill blank email, phone and LinkedIn fields on this Mac (otherwise only you change them).
+- Hard facts (name, city, country, email, phone, LinkedIn, GitHub, website) are kept apart from the rest of your profile. CV import can fill a blank name, email, phone or LinkedIn field on this Mac for you to check. You can edit these fields yourself.
 - What I want (pay and currency, places, work modes, the levels you'd take, and the countries where you can work without a visa or sponsorship) is yours too. Anywhere else, you'd need sponsorship. Your CV always carries a short "Authorised to work in" line built from those countries.
 - In v1, CV bullets are chosen and ordered, not rewritten: they stay word for word as you wrote them.
 
@@ -71,7 +71,7 @@ It runs on your Mac with the AI service you choose, and asks before your profile
 - **One update check.** Truefit asks GitHub for the latest version when it starts and once a day. GitHub sees your IP address and the app version. Nothing about you or your jobs is sent.
 - **Your data stays on your Mac.** Profile, jobs, CVs and history live in a local folder.
 - **Keys are stored encrypted.** Your ChatGPT sign-in and your Telegram bot token are encrypted and protected by the macOS Keychain.
-- **For job work, only verified facts reach the AI service.** Plus the job ad itself, which the service needs to read. Importing a CV is a separate send: the text of your CV goes to the AI service once. Before sending, Truefit hides names and contact details it can recognise, but unrecognised details, including a personal website, may still be sent.
+- **For job work, only verified profile facts reach the AI service.** Job prompts also carry your matching preferences (What I want) and, where needed for checking, earlier analysis or draft text, plus the job ad itself, which the service needs to read. Importing a CV is a separate send: the text of your CV goes to the AI service once. Before sending, Truefit hides names and contact details it can recognise, but unrecognised details, including a personal website, may still be sent.
 - **Plans only.** The app connects with your own Claude or ChatGPT plan. It never asks for an API key.
 
 One thing worth knowing: when you paste a job ad, the first part of it (up to 3,000 characters) goes to the AI service you chose for a small "is this a job ad?" check, using that service's cheapest model, before the full analysis. If the check cannot run, your job goes through anyway. If you paste a link, the app reads that page once.
@@ -124,7 +124,7 @@ The app is free. You pay the AI service you choose: your existing Claude or Chat
 Claude (your Claude plan) and ChatGPT (your ChatGPT plan). Choose a service, press Connect and approve it in your browser; the app tests the connection by itself. Anthropic and OpenAI decide how plans may be used. Using a ChatGPT plan is a beta preview that OpenAI may change or stop. If you used an API key in an earlier version, the app forgets it and asks you to connect.
 
 **Where does my data go?**
-It stays on your Mac, except what the chosen AI service needs to do the work (for job work, your confirmed facts and the job ad; for a CV import, the text of your CV, with names and contact details hidden where Truefit can recognise them, so an unrecognised detail such as a personal website may still be sent), Telegram messages if you turn Telegram on, and a job link you paste, which the app reads once. The one other thing that leaves your Mac is the update check: Truefit asks GitHub for the latest version when it starts and once a day, and GitHub sees your IP address and the app version. Nothing about you or your jobs is sent. There is no telemetry.
+It stays on your Mac, except what the chosen AI service needs to do the work (for job work, your confirmed profile facts, your matching preferences, earlier analysis or draft text where checking needs it, and the job ad; for a CV import, the text of your CV, with names and contact details hidden where Truefit can recognise them, so an unrecognised detail such as a personal website may still be sent), Telegram messages if you turn Telegram on, and a job link you paste, which the app reads once. The one other thing that leaves your Mac is the update check: Truefit asks GitHub for the latest version when it starts and once a day, and GitHub sees your IP address and the app version. Nothing about you or your jobs is sent. There is no telemetry.
 
 **Can it make mistakes?**
 Yes. The AI can misjudge a job or write something clumsy. The design limits the damage: the CV is built only from facts you confirmed, bullets are not rewritten in v1, and a checker must find a supporting quote in your profile for every claim. Read the CV before you send it.
