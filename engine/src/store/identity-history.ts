@@ -13,9 +13,12 @@ export type HistoryRow = { kind: string; value: string; first_seen: string };
 export const MAX_VALUE = 2000, MAX_ROWS = 200_000; // the limits an archive is checked against (and the ones the messages quote)
 const MIN: Record<string, number> = { name: 2, email: 5, phone: 7, linkedin: 4, github: 4, website: 4 };
 // The ONE rule for every path (a profile save, an import, a restore, the seeding): the value is normalised (trimmed, case-folded...) FIRST, then measured. Too short to mean anything: ignored. Over the limit: refused (see tooLong).
-const keep = (kind: string, raw: unknown): string => { if (typeof raw !== "string" || raw.length > MAX_RAW) return ""; const v = normaliseFact(kind, raw); return v.length >= (MIN[kind] ?? 99) && v.length <= MAX_VALUE && (kind !== "email" || v.includes("@")) ? v : ""; };
+// MAX_VALUE is what a NEW hard fact may be (profile saves refuse more). HARD_MAX is what the list will HOLD: a value that is already stored (an older build allowed any length) is protected whatever its length
+// up to this cap, through shortening, removal, restart, backups and exports. Past the cap nothing can be guaranteed, so the operation is refused (never silently filtered).
+export const HARD_MAX = 100_000;
+const keep = (kind: string, raw: unknown, max = HARD_MAX): string => { if (typeof raw !== "string" || raw.length > MAX_RAW) return ""; const v = normaliseFact(kind, raw); return v.length >= (MIN[kind] ?? 99) && v.length <= max && (kind !== "email" || v.includes("@")) ? v : ""; };
 export const MAX_RAW = 1_000_000;
-export const tooLong = (kind: string, raw: unknown): boolean => typeof raw === "string" && (raw.length > MAX_RAW || normaliseFact(kind, raw).length > MAX_VALUE);
+export const tooLong = (kind: string, raw: unknown, max = MAX_VALUE): boolean => typeof raw === "string" && (raw.length > MAX_RAW || normaliseFact(kind, raw).length > max);
 export class PrivacyListError extends Error { constructor(message: string) { super(message); this.name = "PrivacyListError"; } }
 export const PRIVACY_SAVE_MESSAGE = "Truefit couldn't save because its privacy list can't be read. Your saved profile is safe and nothing was sent. Restart the app; if this keeps happening, restore a backup in Settings > Your data.";
 export const TOO_LONG_MESSAGE = (what: string) => `This ${what} is too long to save (the limit is ${MAX_VALUE.toLocaleString("en-GB")} characters). Shorten it under Hard facts.`;
@@ -27,10 +30,30 @@ export function writeRows(db: Db, rows: { kind: string; value: string; first_see
 }
 const rowsOf = (facts: OwnFacts & { links?: string[] }, now: Date): HistoryRow[] => {
   const at = now.toISOString(), out: HistoryRow[] = [];
-  for (const k of KINDS) { const v = keep(k, (facts as Record<string, unknown>)[k]); if (v) out.push({ kind: k, value: v, first_seen: at }); }
-  for (const l of facts.links ?? []) { const v = keep("website", l); if (v) out.push({ kind: "website", value: v, first_seen: at }); }
+  const add = (k: string, raw: unknown) => { if (tooLong(k, raw, HARD_MAX)) throw new PrivacyListError(`a ${k} over ${HARD_MAX} characters cannot be kept in the privacy list`); const v = keep(k, raw); if (v) out.push({ kind: k, value: v, first_seen: at }); }; // over the cap: refused, never silently filtered
+  for (const k of KINDS) add(k, (facts as Record<string, unknown>)[k]);
+  for (const l of facts.links ?? []) add("website", l);
   return out;
 };
+// The hard facts of ANY stored profile document (the v2 shape, or the older v1 view): every one of them goes into the list, whatever its length (up to HARD_MAX).
+export function factsOfDoc(doc: unknown): OwnFacts & { links?: string[] } {
+  const d = doc as { locked?: { identity?: { name?: string }; contact?: { email?: string; phone?: string; linkedin?: string; github?: string; website?: string; links?: string[] } }; identity?: OwnFacts };
+  if (d?.locked) { const c = d.locked.contact ?? {}; return { name: d.locked.identity?.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }; }
+  return d?.identity ?? {};
+}
+// What is stored RIGHT NOW (the profile row): called before anything replaces it, and at start-up.
+export function recordStoredProfile(db: Db, now: Date): void {
+  const row = db.get<{ doc: string }>("SELECT doc FROM profile WHERE id = 1"); if (!row) return;
+  let doc: unknown; try { doc = JSON.parse(row.doc); } catch { return; }
+  recordFactsStrict(db, factsOfDoc(doc), now);
+}
+// An incoming profile (a restore, an import): its hard facts must be holdable BEFORE anything changes. Returns the problems (empty = fine).
+export function incomingProfileProblems(doc: unknown): string[] {
+  const f = factsOfDoc(doc), out: string[] = [];
+  for (const k of KINDS) if (tooLong(k, (f as Record<string, unknown>)[k], HARD_MAX)) out.push(`a ${k} in this profile is over ${HARD_MAX.toLocaleString("en-GB")} characters (too long to save)`);
+  for (const l of f.links ?? []) if (tooLong("website", l, HARD_MAX)) out.push(`a link in this profile is over ${HARD_MAX.toLocaleString("en-GB")} characters (too long to save)`);
+  return [...new Set(out)];
+}
 // The size check every SAVE of the profile makes (see profile-store.ts): a hard fact that cannot be kept in the privacy list is refused, never saved unprotected.
 export function hardFactSizeProblems(f: OwnFacts & { links?: string[] }): string[] {
   const out: string[] = [], what: Record<string, string> = { name: "name", email: "email address", phone: "phone number", linkedin: "link", github: "link", website: "link" };
@@ -62,7 +85,7 @@ export function validateHistory(rows: unknown, now: Date): { ok: true; rows: His
   for (const r of rows as Record<string, unknown>[]) {
     if (!r || typeof r !== "object" || typeof r.kind !== "string" || !(KINDS as readonly string[]).includes(r.kind) || typeof r.value !== "string") return { ok: false, reason: "the privacy list has an entry that is not valid" };
     if (r.first_seen !== undefined && (typeof r.first_seen !== "string" || r.first_seen.length > 40)) return { ok: false, reason: "the privacy list has an entry that is not valid" };
-    if (tooLong(r.kind, r.value)) return { ok: false, reason: `the privacy list has a value over ${MAX_VALUE} characters` }; // measured AFTER normalising (trimming), and refused, never silently cut
+    if (tooLong(r.kind, r.value, HARD_MAX)) return { ok: false, reason: `the privacy list has a value over ${HARD_MAX} characters` }; // measured AFTER normalising (trimming), and refused, never silently cut
     const v = keep(r.kind, r.value); if (!v) continue; // too short to mean anything: ignored, not an error
     const key = `${r.kind}\n${v}`; if (seen.has(key)) continue; seen.add(key); out.push({ kind: r.kind, value: v, first_seen: typeof r.first_seen === "string" ? r.first_seen : now.toISOString() });
   }

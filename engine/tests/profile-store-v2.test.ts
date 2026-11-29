@@ -122,8 +122,8 @@ function meetsStartGateOf(r: import("../src/profile.ts").Rules) { return r.workA
   const P2 = JSON.parse(JSON.stringify(priya)); P2.identity.website = " ".repeat(8100) + "https://short.example.dev/";
   const okSave = S.saveProfile(db, P2, T0);
   ok("limit: the value is trimmed BEFORE it is measured: 8,100 spaces + a short address saves, and the short address is in the privacy list", okSave.ok && IH.loadHistory(db).some((f) => f.website === "short.example.dev"));
-  const pad = IH.validateHistory([{ kind: "website", value: " ".repeat(8100) + "short.example.dev", first_seen: "t" }], T0), big = IH.validateHistory([{ kind: "website", value: "a.example/" + "b".repeat(2000), first_seen: "t" }], T0);
-  ok("limit: an archive row with an 8,100-space prefix and a short address validates to ONE row (not zero); one over 2,000 normalised characters is rejected", pad.ok && pad.rows.length === 1 && pad.rows[0].value === "short.example.dev" && !big.ok);
+  const pad = IH.validateHistory([{ kind: "website", value: " ".repeat(8100) + "short.example.dev", first_seen: "t" }], T0), big = IH.validateHistory([{ kind: "website", value: "a.example/" + "b".repeat(100_000), first_seen: "t" }], T0);
+  ok("limit: an archive row with an 8,100-space prefix and a short address validates to ONE row (not zero); one over the 100,000-character cap is rejected", pad.ok && pad.rows.length === 1 && pad.rows[0].value === "short.example.dev" && !big.ok);
   // an existing profile that already holds an over-limit value (made by an older version) still loads; the next save is refused explicitly until it is shortened
   const old = fresh(); const longP = JSON.parse(JSON.stringify(priya)); longP.identity.website = "https://example.org/" + "a".repeat(2100); const v2 = V.migrateV1ToV2(longP, T0.toISOString()); old.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", JSON.stringify(v2), T0.toISOString());
   const ld = S.loadProfile(old), again = ld.status === "ok" ? S.saveProfile(old, ld.profile, T1) : null;

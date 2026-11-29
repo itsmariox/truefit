@@ -30,7 +30,7 @@ import type { FontUrls } from "../../../../engine/src/cv/html.ts";
 import { describePause as catalogue, type PauseKind } from "../../../../engine/src/access/messages.ts";
 import type { Db } from "../../../../engine/src/store/db.ts";
 import { BACKUPS_DIR, JOBS_DIR, openStore, recoverFromBackup, startFresh } from "../../../../engine/src/store/open.ts";
-import { recordFacts, seedFromJobs } from "../../../../engine/src/store/identity-history.ts";
+import { recordStoredProfile, seedFromJobs } from "../../../../engine/src/store/identity-history.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2, saveProfile, saveProfileV2 } from "../../../../engine/src/store/profile-store.ts";
 import { migrateV1ToV2 } from "../../../../engine/src/profile-v2.ts";
 import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
@@ -105,7 +105,7 @@ async function createCore(d: CoreDeps, db: Db) {
   const listeners = new Set<(e: CoreEvent) => void>(); const emit = (e: CoreEvent) => { for (const l of [...listeners]) { try { l(e); } catch { /* a screen's handler never breaks the core */ } } };
   let profile: Profile | null = (() => { const p = loadProfile(db); return p.status === "ok" ? p.profile : null; })();
   // The identity history (every hard fact ever saved) is seeded here from the current profile and every existing job snapshot (read only): protection must not depend on what was saved after this version.
-  try { if (profile) recordFacts(db, profile.identity, now()); await seedFromJobs(db, jobsDir, now()); } catch { log("the identity history could not be seeded"); }
+  try { recordStoredProfile(db, now()); await seedFromJobs(db, jobsDir, now()); } catch { log("the identity history could not be seeded"); }
   let shuttingDown = false, watcher: WatchHandle | null = null, signIn: SignInHandle | null = null;
 
   // ---- upgrade clean-up (v0.0.2): the API-key way to connect, the notices and the spend limit are gone ----

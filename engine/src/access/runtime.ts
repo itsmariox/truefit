@@ -19,7 +19,7 @@ import { minimalEnv } from "../agents/options.ts";
 import type { Mode } from "./state.ts";
 import { withOwnFactsMasking } from "../agents/provider.ts";
 import { readHistory } from "../store/identity-history.ts";
-import type { OwnFacts } from "../persona.ts";
+import { compileMaskerCached, type OwnFacts } from "../persona.ts";
 import { checkJobAd, CLAUDE_GATE_MODEL, OPENAI_GATE_MODEL, type AdGateResult } from "./adgate.ts";
 import { createClaudeProvider } from "../agents/claude-provider.ts";
 import { createRecoveryWatcher, type Timers, type WatchEvent, type WatchHandle, type WatchKind } from "./watch.ts";
@@ -80,7 +80,7 @@ export function createAccessRuntime(d: RuntimeDeps) {
       const hist = await history(); if (!hist) return { verdict: "unsure", why: PRIVACY_STOPPED }; // nothing is sent
       const provider = d.base.provider ?? (openai ? openaiProvider : createClaudeProvider({ query: d.query, env: minimalEnv(d.base.env ?? process.env, { configDir: d.base.configDir }), tmpRoot: d.base.tmpRoot }));
       const main = openai ? (d.base.config.openaiModels ?? DEFAULT_OPENAI_MODELS).analyst : d.base.config.models.analyst, cheap = openai ? OPENAI_GATE_MODEL : CLAUDE_GATE_MODEL;
-      return checkJobAd(text, { provider: withOwnFactsMasking(provider, [own, ...hist]), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
+      const sets = [own, ...hist]; return checkJobAd(text, { mask: (t) => compileMaskerCached(sets).mask(t, { context: true }) /* masked BEFORE the sample is cut */, provider: withOwnFactsMasking(provider, sets), mode: chosen, provider_id: openai ? "openai" : "claude", models: cheap === main ? [cheap] : [cheap, main], db: d.db, now });
     },
     // The words for a paused job, with what is known now (the reset time of a limit).
     describePause(kind: PauseKind, o: { pausable?: boolean; details?: string } = {}): Message {

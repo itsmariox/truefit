@@ -8,7 +8,7 @@ import { SETTINGS } from "./settings-store.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile } from "./profile-store.ts";
 import { validateProfile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
-import { exportHistory, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
+import { exportHistory, incomingProfileProblems, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
 import type { Profile2 } from "../profile-v2.ts";
 
 export const BACKUP_FORMAT = 1;
@@ -116,6 +116,7 @@ export async function restoreBackup(db: Db, dir: string, name: string): Promise<
     try { p = upgradeProfileDoc(p, payload.profile.updated_at).profile; } catch (e) { return { ok: false, error: `the profile in this backup is not valid: ${(e as Error).message}` }; } // a v0.0.1 backup (format 1 or 2) is upgraded as it is put back
     const errs = validateProfile2(p, { requireDates: false });
     if (errs.length) return { ok: false, error: `the profile in this backup is not valid: ${errs[0]}` };
+    const big = incomingProfileProblems(p); if (big.length) return { ok: false, error: `${big[0]}: nothing was restored` }; // an incoming profile whose hard fact the privacy list cannot hold is refused BEFORE anything changes
     profileDoc = JSON.stringify(p);
   }
   const hist = validateHistory(payload.identity, new Date()); if (!hist.ok) return { ok: false, error: `${hist.reason} in this backup: nothing was restored` }; // checked BEFORE anything changes

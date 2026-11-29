@@ -218,7 +218,7 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   const src = base(), made = await B.createBackup(src, d, { reason: "daily", now: at(5) }); if (!made.ok || !("file" in made)) throw new Error("backup failed");
   const a2 = base(), before2 = state(a2); failing(a2); const r2 = await B.restoreBackup(a2, d, made.file);
   ok("atomic restore (a2): the same for a NEW backup (with a privacy list)", !r2.ok && state(a2) === before2);
-  const bad = JSON.parse(readFileSync(path.join(d, made.file), "utf8")); bad.payload.identity = [{ kind: "email", value: "x".repeat(5000), first_seen: "t" }]; bad.sha256 = (await import("node:crypto")).createHash("sha256").update(JSON.stringify(bad.payload)).digest("hex"); writeFileSync(path.join(d, "backup-bad.json"), JSON.stringify(bad));
+  const bad = JSON.parse(readFileSync(path.join(d, made.file), "utf8")); bad.payload.identity = [{ kind: "email", value: "x".repeat(100_001), first_seen: "t" }]; bad.sha256 = (await import("node:crypto")).createHash("sha256").update(JSON.stringify(bad.payload)).digest("hex"); writeFileSync(path.join(d, "backup-bad.json"), JSON.stringify(bad));
   const a3 = base(), before3 = state(a3), r3 = await B.restoreBackup(a3, d, "backup-bad.json");
   ok("atomic restore (b): a privacy list with an oversized value is refused BEFORE anything changes", !r3.ok && /privacy list/.test((r3 as { error: string }).error) && state(a3) === before3);
 }
@@ -236,9 +236,18 @@ const mode = (p: string) => statSync(p).mode & 0o777;
   const res = await B.createBackup(x, path.join(d, "B"), { reason: "daily", now: at(1) });
   ok("backup: with the privacy list unreadable the backup FAILS with a plain error and no file is written", !res.ok && /privacy list/.test((res as { error: string }).error) && !existsSync(path.join(d, "B")));
   const y = openDb(":memory:"); migrate(y, MIGRATIONS); saveProfile(y, priya, at(0)); const made = await B.createBackup(y, d, { reason: "daily", now: at(1) }); if (!made.ok || !("file" in made)) throw new Error("backup failed");
-  const big = JSON.parse(readFileSync(path.join(d, made.file), "utf8")); big.payload.identity = [{ kind: "website", value: "https://example.org/" + "a".repeat(2001), first_seen: "t" }]; big.sha256 = (await import("node:crypto")).createHash("sha256").update(JSON.stringify(big.payload)).digest("hex"); writeFileSync(path.join(d, "backup-big.json"), JSON.stringify(big));
+  const big = JSON.parse(readFileSync(path.join(d, made.file), "utf8")); big.payload.identity = [{ kind: "website", value: "https://example.org/" + "a".repeat(100_001), first_seen: "t" }]; big.sha256 = (await import("node:crypto")).createHash("sha256").update(JSON.stringify(big.payload)).digest("hex"); writeFileSync(path.join(d, "backup-big.json"), JSON.stringify(big));
   const z = openDb(":memory:"); migrate(z, MIGRATIONS); saveProfile(z, priya, at(0)); const before = JSON.stringify(z.all("SELECT doc FROM profile")), r2 = await B.restoreBackup(z, d, "backup-big.json");
-  ok("restore: a value over the advertised limit (2,000 characters after normalising) fails the WHOLE restore with a clear error, before any change", !r2.ok && /2000 characters/.test((r2 as { error: string }).error) && JSON.stringify(z.all("SELECT doc FROM profile")) === before);
+  ok("restore: a privacy-list value over the cap (100,000 characters after normalising) fails the WHOLE restore with a clear error, before any change", !r2.ok && /100000 characters/.test((r2 as { error: string }).error) && JSON.stringify(z.all("SELECT doc FROM profile")) === before);
+}
+{ // round 8: an archive whose PROFILE holds an over-limit website is never silently filtered: it is accepted and the value is protected (up to the cap), or refused beyond the cap
+  const IH = await import("../src/store/identity-history.ts"), V = await import("../src/profile-v2.ts"), d = mkdtempSync(path.join(os.tmpdir(), "cvapp-bk-big-")); roots.push(d); const { maskOwnFacts } = await import("../src/persona.ts");
+  const mk = async (len: number) => { const P = clone(priya); P.identity.website = "https://big.example.org/" + "a".repeat(len); const x = openDb(":memory:"); migrate(x, MIGRATIONS); x.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", JSON.stringify(V.migrateV1ToV2(P, at(0).toISOString())), at(0).toISOString()); IH.recordFacts(x, { email: "other@example.org" }, at(0)); const m = await B.createBackup(x, d, { reason: "daily", now: at(len % 997 + 1) }); if (!m.ok || !("file" in m)) throw new Error("backup failed"); return m.file; };
+  const f1 = await mk(2100), f2 = await mk(100_500), dst = () => { const y = openDb(":memory:"); migrate(y, MIGRATIONS); saveProfile(y, priya, at(0)); return y; };
+  const y1 = dst(), r1 = await B.restoreBackup(y1, d, f1);
+  ok("restore: a backup whose profile holds a 2,100-character website (an older build allowed it) restores AND the value is protected in the privacy list (never silently left out)", r1.ok && maskOwnFacts("x https://big.example.org/" + "a".repeat(2100) + " y", IH.loadHistory(y1)) === "x [link] y");
+  const y2 = dst(), before = JSON.stringify(y2.all("SELECT doc FROM profile")), r2 = await B.restoreBackup(y2, d, f2);
+  ok("restore: a profile hard fact beyond the cap (100,000 characters) refuses the WHOLE restore with the 'too long' message, before any change", !r2.ok && /too long to save/.test((r2 as { error: string }).error) && JSON.stringify(y2.all("SELECT doc FROM profile")) === before);
 }
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall backup tests passed" : `\n${failures} backup test(s) FAILED`);

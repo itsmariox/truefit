@@ -210,5 +210,27 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("round 7: saved URLs WITH their own query/fragment (GitHub, LinkedIn, website) and their bare forms are masked in the ad check and the Analyst payload, from the history; another handle (willow-other) stays", first.ok && r.calls.length >= 2 && !/github\.com\/willow(?!-other)|linkedin\.com\/in\/willow|willow\.example\.dev|tab=repositories|#about|ref=cv/.test(sent) && sent.includes("github.com/willow-other")); r.cleanup();
 }
+{ // round 8: a value an OLDER build stored at any length stays protected through shortening, removal, restart (seeding), backup and export round trips
+  const { saveProfile, loadProfile } = await import("../src/store/profile-store.ts"), V = await import("../src/profile-v2.ts"), IH = await import("../src/store/identity-history.ts"), { maskOwnFacts } = await import("../src/persona.ts");
+  const LONG = "https://legacy.example.org/" + "a".repeat(2100), legacyDoc = () => { const P = JSON.parse(JSON.stringify(priya)); P.identity.website = LONG; return JSON.stringify(V.migrateV1ToV2(P, new Date(T0).toISOString())); };
+  for (const seeded of [true, false]) {
+    const r = await rig({ mode: "subscription" }); r.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", legacyDoc(), new Date(T0).toISOString());
+    if (seeded) IH.recordStoredProfile(r.db, new Date(T0)); // start-up seeding
+    const ld = loadProfile(r.db) as { profile: typeof priya }, sameSave = saveProfile(r.db, ld.profile, new Date(T0 + 1000));
+    const short = JSON.parse(JSON.stringify(ld.profile)); short.identity.website = "https://short.example.dev/"; const shortened = saveProfile(r.db, short, new Date(T0 + 2000));
+    const ad = ("We are hiring a marketing lead. See " + LONG + " and also https://short.example.dev/ for more. ").repeat(4); r.calls.length = 0;
+    await r.rt.checkAd(ad, {}); const j = await r.pl.createJob(ad, "text"); try { await r.pl.analyse(j); } catch { /* only the payloads matter */ }
+    const sent = r.calls.map((c) => c.prompt).join("\n");
+    ok(`legacy over-limit value (${seeded ? "seeded at start-up" : "kept when the edit replaces it"}): the unchanged save is refused, the shortened save works, and then the ad check and the Analyst payload carry neither the original long URL nor the new one`, !sameSave.ok && shortened.ok && r.calls.length >= 2 && !sent.includes("legacy.example.org") && !sent.includes("short.example.dev") && sent.includes("[link]"));
+    const bk = await (await import("../src/store/backup.ts")).createBackup(r.db, path.join(r.root, "BK"), { reason: "daily", now: new Date(T0 + 3000) }); if (!bk.ok || !("file" in bk)) throw new Error("backup failed");
+    const d2 = (await import("../src/store/db.ts")).openDb(":memory:"); (await import("../src/store/migrate.ts")).migrate(d2, (await import("../src/store/schema.ts")).MIGRATIONS); const rs = await (await import("../src/store/backup.ts")).restoreBackup(d2, path.join(r.root, "BK"), bk.file);
+    ok(`legacy over-limit value (${seeded ? "seeded" : "replaced"}): it survives a backup and restore (the restored list still masks the original long URL)`, rs.ok && maskOwnFacts("see " + LONG + " now", IH.loadHistory(d2)) === "see [link] now"); r.cleanup();
+  }
+}
+{ // masking happens BEFORE the ad sample / maxAdChars cut: a private value cut in half by the cut must not leak its beginning
+  const r = await rig({ mode: "subscription" }), ad = "We are hiring a marketing lead. ".repeat(93) + "Write to alex.cut@example.org for details. More text follows. ".repeat(3); r.calls.length = 0;
+  await r.rt.checkAd(ad, { email: "alex.cut@example.org" }); const sent = r.calls.map((c) => c.prompt).join("\n");
+  ok("masking before the cut: an email straddling the 3,000-character ad sample boundary leaves no fragment in the ad check", r.calls.length >= 1 && ad.indexOf("alex.cut@example.org") < 3000 && ad.indexOf("alex.cut@example.org") + 20 > 3000 && !/alex\.cut|@example\.org/.test(sent) && sent.includes("[email]")); r.cleanup();
+}
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

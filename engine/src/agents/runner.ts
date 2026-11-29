@@ -4,7 +4,7 @@
 import { appendFile, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { redact } from "../checks.ts";
-import { ownFactsOf, type OwnFacts } from "../persona.ts";
+import { compileMaskerCached, ownFactsOf, type OwnFacts } from "../persona.ts";
 import { profileToPersona } from "../profile.ts";
 import type { Profile, ProfilePersona } from "../profile.ts";
 import { EXIT, exitCodeFor } from "./errors.ts";
@@ -56,27 +56,30 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
 
   // Whatever any prompt is built from, the person's own GitHub and website links never reach a model (they are printed on the CV by code; the CV text read back from the PDF carries them).
+  // The text that goes into a prompt is masked HERE, at the moment it is read and BEFORE any cut to a length (maxAdChars, the ad sample...): a private value cut in half at the cut would no longer match.
+  // The provider masks the whole call again (the same masker, idempotent).
+  const sets = [ownFactsOf(d.profile), ...(d.alsoMask ?? [])], M = (t: string) => compileMaskerCached(sets).mask(t, { context: true });
   async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> {
     const skillsDir = d.skillsDir;
-    const ad = async () => (await read(dir, "ad.md"));
-    if (role === "importer") return importerPrompt({ skillsDir, cvText: await read(dir, "cv-source.txt") });
+    const ad = async () => M(await read(dir, "ad.md"));
+    if (role === "importer") return importerPrompt({ skillsDir, cvText: M(await read(dir, "cv-source.txt")) });
     if (role === "analyst") return analystPrompt({ skillsDir, ctx, adText: (await ad()).slice(0, d.config.maxAdChars) });
     if (role === "writer") {
-      const analysis = await read(dir, "analysis.json");
+      const analysisRaw = await read(dir, "analysis.json"), analysis = M(analysisRaw);
       const forced = await readOpt(dir, "writer-focus.json"); // the pipeline writes the focus the selection will be judged against (the Writer may change it on a retry)
-      const focus = forced ? validFocus(JSON.parse(forced).focus) : validFocus(JSON.parse(analysis).focus_id);
+      const focus = forced ? validFocus(JSON.parse(forced).focus) : validFocus(JSON.parse(analysisRaw).focus_id);
       return writerPrompt({ skillsDir, ctx, profile: d.profile, adText: (await ad()).slice(0, d.config.maxAdChars), analysisJson: analysis, focus, problemsJson: await readOpt(dir, "writer-problems.json"), now: d.now?.(), mode: d.writerMode });
     }
-    if (role === "checker" && mode === "text") return checkerTextPrompt({ skillsDir, ctx, text: await read(dir, "check-text.txt"), hideNames: [d.profile.identity.name] });
+    if (role === "checker" && mode === "text") return checkerTextPrompt({ skillsDir, ctx, text: M(await read(dir, "check-text.txt")), hideNames: [d.profile.identity.name] });
     if (role === "checker") {
       const sel = JSON.parse(await read(dir, "selection.json"));
       const orig = new Map(ctx.bullets.map((b) => [b.id, b.text]));
       const rewrites = ((sel.rewrites ?? []) as { id: string; text: string }[]).filter((r) => orig.has(r.id)).map((r) => ({ id: r.id, original: orig.get(r.id)!, reworded: r.text })); // the final selection: only bullets still on the CV
-      return checkerPrompt({ skillsDir, ctx, summary: String(sel.summary ?? ""), cvText: await read(dir, "cv-text.txt"), hideNames: [d.profile.identity.name], rewrites });
+      return checkerPrompt({ skillsDir, ctx, summary: String(sel.summary ?? ""), cvText: M(await read(dir, "cv-text.txt")), hideNames: [d.profile.identity.name], rewrites });
     }
     if (role === "coach") {
       const m = mode as CoachMode;
-      return coachPrompt({ skillsDir, mode: m, ctx, tone: d.tone, teamJson: await read(dir, "team.json"), adText: NEEDS_AD.includes(m) ? (await ad()).slice(0, d.config.maxAdChars) : undefined, problemsJson: WITH_PROBLEMS.includes(m) ? await readOpt(dir, "extra-problems.json") : null });
+      return coachPrompt({ skillsDir, mode: m, ctx, tone: d.tone, teamJson: M(await read(dir, "team.json")), adText: NEEDS_AD.includes(m) ? (await ad()).slice(0, d.config.maxAdChars) : undefined, problemsJson: WITH_PROBLEMS.includes(m) ? await readOpt(dir, "extra-problems.json") : null });
     }
     throw new Error(`unknown role "${role}"`);
   }

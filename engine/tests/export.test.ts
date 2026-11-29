@@ -218,7 +218,7 @@ ok("importing into an empty app needs no confirmation and makes no backup (there
   const bad = await X.importExport({ zipFile: z, db: dst.db, jobsDir: dst.jobsDir, backupsDir: dst.backupsDir, now: NOW, confirmReplace: true });
   ok("atomic import (a): a forced privacy-list write failure rolls back the profile, settings and jobs, and an error is reported", !bad.ok && /nothing was changed/.test(String((bad as { error?: string }).error)) && state() === before);
   (dst.db as { run: unknown }).run = run;
-  const files = unzipSync(new Uint8Array(readFileSync(z))); files["identity-history.json"] = strToU8(JSON.stringify([{ kind: "email", value: "y".repeat(5000), first_seen: "t" }]));
+  const files = unzipSync(new Uint8Array(readFileSync(z))); files["identity-history.json"] = strToU8(JSON.stringify([{ kind: "email", value: "y".repeat(100_001), first_seen: "t" }]));
   const man = JSON.parse(strFromU8(files["cvapp-export.json"])); man.files = Object.keys(files).filter((n) => n !== "cvapp-export.json").map((n) => ({ path: n, size: files[n].length, sha256: hash(files[n]) })); files["cvapp-export.json"] = strToU8(JSON.stringify(man));
   const zb = path.join(src.root, "bad-history.zip"); writeFileSync(zb, zipSync(files));
   const refused = await X.importExport({ zipFile: zb, db: dst.db, jobsDir: dst.jobsDir, backupsDir: dst.backupsDir, now: NOW, confirmReplace: true });
@@ -229,6 +229,15 @@ ok("importing into an empty app needs no confirmation and makes no backup (there
   (app.db as { all: unknown }).all = (sql: string, ...p: never[]) => { if (/identity_history/.test(sql)) throw new Error("database is locked"); return (all as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
   const ex = await X.exportAll(app.db, app.jobsDir, z, { now: NOW });
   ok("export: with the privacy list unreadable the export FAILS with a plain error and no archive is written", !ex.ok && /privacy list/.test(String((ex as { error?: string }).error)) && !existsSync(z));
+}
+{ // round 8 (ZIP import): an over-limit profile website is accepted and protected; beyond the cap the WHOLE import is refused
+  const IH = await import("../src/store/identity-history.ts"), V = await import("../src/profile-v2.ts"), { maskOwnFacts } = await import("../src/persona.ts");
+  const mk = async (len: number) => { const app = await makeApp(true), P = JSON.parse(JSON.stringify(priya)); P.identity.website = "https://big.example.org/" + "a".repeat(len); app.db.exec("DELETE FROM profile"); app.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", JSON.stringify(V.migrateV1ToV2(P, NOW.toISOString())), NOW.toISOString()); const z = path.join(app.root, `big-${len}.zip`); const ex = await X.exportAll(app.db, app.jobsDir, z, { now: NOW }); if (!ex.ok) throw new Error("export failed"); return z; };
+  const z1 = await mk(2100), z2 = await mk(100_500), dst = await makeApp(true, 1);
+  const i1 = await X.importExport({ zipFile: z1, db: dst.db, jobsDir: dst.jobsDir, backupsDir: dst.backupsDir, now: NOW, confirmReplace: true });
+  ok("ZIP import: a profile with a 2,100-character website (an older build allowed it) imports AND the value is protected in the privacy list", i1.ok && maskOwnFacts("x https://big.example.org/" + "a".repeat(2100) + " y", IH.loadHistory(dst.db)) === "x [link] y");
+  const dst2 = await makeApp(true, 1), before = JSON.stringify([dst2.db.all("SELECT doc FROM profile"), readdirSync(dst2.jobsDir).sort()]), i2 = await X.importExport({ zipFile: z2, db: dst2.db, jobsDir: dst2.jobsDir, backupsDir: dst2.backupsDir, now: NOW, confirmReplace: true });
+  ok("ZIP import: a profile hard fact beyond the cap refuses the WHOLE import with the 'too long' message, before the database or the jobs change", !i2.ok && /too long to save/.test(JSON.stringify(i2)) && JSON.stringify([dst2.db.all("SELECT doc FROM profile"), readdirSync(dst2.jobsDir).sort()]) === before);
 }
 for (const r of roots) rmSync(r, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall export tests passed" : `\n${failures} export test(s) FAILED`);

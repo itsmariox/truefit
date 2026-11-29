@@ -20,7 +20,7 @@ export function localAdCheck(text: string): LocalAdCheck {
 }
 
 export type AdGateResult = { verdict: "job" } | { verdict: "not_job"; kind: string; why: string } | { verdict: "unsure"; why: string };
-export type AdGateDeps = { provider: ModelProvider; mode: Mode | undefined; provider_id: "claude" | "openai"; models: string[]; db?: Db; now?: () => Date; timeoutMs?: number };
+export type AdGateDeps = { mask?: (text: string) => string; provider: ModelProvider; mode: Mode | undefined; provider_id: "claude" | "openai"; models: string[]; db?: Db; now?: () => Date; timeoutMs?: number };
 
 const SYSTEM = [
   "# Job ad check",
@@ -37,7 +37,7 @@ export async function checkJobAd(text: string, d: AdGateDeps): Promise<AdGateRes
   const pre = d.provider.preflight(d.mode); if (pre.length) return { verdict: "unsure", why: pre.join("; ") };
   let lastWhy = "no answer";
   for (const model of d.models) {
-    const call: ProviderCall = { role: "adcheck", model, system: SYSTEM, prompt: `<<<AD TEXT\n${text.slice(0, SAMPLE_CHARS)}\nAD TEXT>>>`, schema: "adcheck", web: false, timeoutSeconds: Math.ceil((d.timeoutMs ?? 20_000) / 1000) };
+    const call: ProviderCall = { role: "adcheck", model, system: SYSTEM, prompt: `<<<AD TEXT\n${(d.mask ? d.mask(text) : text).slice(0, SAMPLE_CHARS)}\nAD TEXT>>>`, schema: "adcheck", web: false, timeoutSeconds: Math.ceil((d.timeoutMs ?? 20_000) / 1000) };
     const ac = new AbortController(); let timedOut = false; const t0 = Date.now();
     const timer = setTimeout(() => { timedOut = true; ac.abort(); }, d.timeoutMs ?? 20_000);
     let out: Awaited<ReturnType<ModelProvider["run"]>> | null = null;

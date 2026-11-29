@@ -10,7 +10,7 @@ import { openDb } from "./db.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS } from "./schema.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
-import { exportHistory, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
+import { exportHistory, incomingProfileProblems, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
 import { countryName } from "../profile-countries.ts";
 import type { Profile } from "../profile.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2 } from "./profile-store.ts";
@@ -140,6 +140,7 @@ export async function readExport(zipFile: string, limits = LIMITS): Promise<Read
     try { profile = upgradeProfileDoc(raw, m.createdAt).profile; } catch (e) { return { ok: false, problems: [`the profile in the export is not valid: ${(e as Error).message}`] }; } // an export from v0.0.1 (format 1 or 2) is upgraded here
     const errs = validateProfile2(profile, { requireDates: false });
     if (errs.length) return { ok: false, problems: [`the profile in the export is not valid: ${errs[0]}`] };
+    const big = incomingProfileProblems(profile); if (big.length) return { ok: false, problems: [`${big[0]}: nothing was imported`] };
   }
   let settings: Record<string, unknown> = {};
   if (files.has("settings.json")) { try { settings = JSON.parse(strFromU8(files.get("settings.json")!)); } catch { return { ok: false, problems: ["settings.json cannot be read"] }; } if (!settings || typeof settings !== "object" || Array.isArray(settings)) return { ok: false, problems: ["settings.json is not a settings file"] }; }
