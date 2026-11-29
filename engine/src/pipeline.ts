@@ -1,7 +1,7 @@
 // The orchestrator (phase 1 step 7b): plain code, no AI. It runs the agents in a fixed order through an AgentRunner, checks every result in code,
 // renders and checks the CV, and keeps each job's status in its own folder. Everything it needs arrives as a parameter (jobs folder, profile,
 // runner, renderer): no environment variable, no global.
-//   analyse(job) -> Analyst, code checks, Coach "verdict"                  (then the user presses Build CV or Skip)
+//   analyse(job) -> Analyst (extracts the ad's facts, rates the requirements), code works out the three scores, Coach summary   (then the user presses Build CV or Skip)
 //   build(job)   -> Writer, rules (1 retry), render + fit + ATS checks, Checker (1 fix round), Coach "delivered"
 //   extra(job)   -> Coach with one on-request skill; texts the user will send or say are fact-checked and scanned for Do-not-use items
 // A transient failure (login, limit, outage, account, timeout) PAUSES the job and keeps every finished step; asking again resumes where it stopped.
@@ -12,13 +12,15 @@ import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 
 import path from "node:path";
 import { EXIT, PAUSABLE } from "./agents/errors.ts";
 import type { AgentRunner } from "./agents/runner.ts";
-import { normalise, oneLine, quoteExists, scanForInjection } from "./checks.ts";
+import { maskThenCap, normalise, oneLine, quoteExists, scanForInjection } from "./checks.ts";
 import { makeCv } from "./cv/fit.ts";
 import type { Accent, FontUrls } from "./cv/html.ts";
 import type { PdfRenderer } from "./cv/render.ts";
 import { scanText, validateCvSelection } from "./cv/selection.ts";
 import type { CvSelection, WriterMode } from "./cv/selection.ts";
 import { extraLines, holdPlaceholders, profileToPersona } from "./profile.ts";
+import { SCORES_VERSION, normaliseExtraction, personRules, scoreJob } from "./scoring.ts";
+import { jobScores, readSummary, type JobSummary } from "./job-view.ts";
 import { describePause } from "./access/messages.ts";
 import type { Profile, ProfilePersona, Rules } from "./profile.ts";
 
@@ -30,10 +32,16 @@ export const CHECKED_EXTRAS: Extra[] = ["cover-note", "recruiter-message", "inte
 export type JobStatus = "analysing" | "analysed" | "building" | "needs_input" | "paused" | "interrupted" | "built" | "failed" | "skipped";
 export type JobState = {
   id: string; dir: string; status: JobStatus; created: string; updated: string; source: "text" | "link"; url?: string;
-  company?: string; role?: string; verdict?: string; fit?: number; note?: string;
+  company?: string; role?: string; fit?: number; note?: string;
+  verdict?: string;                                  // LEGACY (v0.0.1 jobs): kept in old files as raw data, never written now and never shown
   resumeAt?: "analyse" | "build"; needs?: "fact" | "layout";
+  reanalyse?: boolean;                               // the user refreshed the profile for this job: the next build runs the analysis again FIRST (set until it has finished, so a pause and Resume cannot skip it)
+  failure?: JobFailure;                              // why a job ended as "failed" (structured: the page never has to read the note)
 };
-export type PipelineConfig = { accent: Accent; resumeProfile: "snapshot" | "current"; writerMode?: WriterMode }; // writerMode must equal the runner's (default choose-and-order)
+// "checker" = the Checker refused the CV (a claim the profile does not support); "selection" = the CV's content broke the code's rules twice; "render" = the page could not be laid out; "provider" = the AI service or the
+// connection failed; "other" = anything else. `problems` are short plain lines (masked before they were kept).
+export type JobFailure = { kind: "checker" | "selection" | "render" | "provider" | "other"; problems: string[] };
+export type PipelineConfig = { accent: Accent; resumeProfile: "snapshot" | "current"; writerMode?: WriterMode; maxAdChars?: number }; // writerMode must equal the runner's (default choose-and-order)
 export type PipelineDeps = {
   jobsDir: string;                                  // REQUIRED: never guessed, so a run can never write jobs into the wrong place
   profile: Profile;                                 // the user's current profile; each job keeps its own snapshot (see config.resumeProfile)
@@ -41,7 +49,7 @@ export type PipelineDeps = {
   runnerFor: (profile: Profile) => AgentRunner;     // a runner bound to ONE profile (the job's)
   renderer: PdfRenderer; fonts: FontUrls; config: PipelineConfig; now?: () => Date;
   onStep?: (e: { jobId: string; scope: string; name: string; phase: "start" | "done" }) => void; // a step of a run begins or ends (the app shows which agent is working); never called for a kept step; an error in it never breaks a job
-  onJobChange?: (job: JobState) => void;           // called after every saved job state (the History index listens); an error in it never breaks a job
+  onJobChange?: (job: JobState, summary: JobSummary | null) => void;           // called after every saved job state (the History index listens); an error in it never breaks a job
 };
 
 // ---- errors ----
@@ -112,7 +120,10 @@ const canonical = (x: unknown): unknown => (Array.isArray(x) ? x.map(canonical) 
 const hashOf = (x: unknown) => createHash("sha256").update(JSON.stringify(canonical(x))).digest("hex").slice(0, 16);
 
 // ---- code checks on the Analyst's answer ----
-export function checkAnalysis(a: any, ctx: ProfilePersona, rules: Rules, adText: string, mask?: (t: string) => string): { analysis: any; notes: string[] } {
+// The model extracted the ad's facts and rated the requirements. Code now (1) downgrades ratings whose evidence quote is not in the profile, (2) checks every extracted fact's quote against the ad text THAT WAS SENT
+// (`sentAd`: masked and cut as the model saw it; the original ad is only the fallback, and for the injection scan), and (3) works out the three scores (src/scoring.ts), saved in `analysis.scores`.
+// `who` is the job's profile (its snapshot): the rules and the country of residence the scores are worked out against. A bare `Rules` is also accepted.
+export function checkAnalysis(a: any, ctx: ProfilePersona, who: Rules | Pick<Profile, "rules" | "identity">, adText: string, mask?: (t: string) => string, sentAd?: string): { analysis: any; notes: string[] } {
   const notes: string[] = [];
   for (const r of a.requirements ?? []) {
     if ((r.rating === "strong" || r.rating === "moderate") && !quoteExists(ctx.text, String(r.evidence_quote ?? ""))) {
@@ -120,15 +131,12 @@ export function checkAnalysis(a: any, ctx: ProfilePersona, rules: Rules, adText:
       r.rating = "weak"; r.note = `${r.note ?? ""} (evidence quote not found in the profile; downgraded by code)`.trim();
     }
   }
-  const floor = rules.salaryFloor;
-  if (floor && floor.currency === "GBP" && typeof a.salary_min_gbp === "number" && a.salary_min_gbp > 0 && a.salary_min_gbp < floor.amount) {
-    const note = `stated salary from £${a.salary_min_gbp.toLocaleString("en-GB")} is below your £${floor.amount.toLocaleString("en-GB")} floor`;
-    const c = (a.constraint_checks ?? []).find((x: any) => x.rule === "salary");
-    if (c) { c.status = "fail"; c.note = note; } else (a.constraint_checks ??= []).push({ rule: "salary", status: "fail", note });
-  }
-  const failed = (a.constraint_checks ?? []).filter((c: any) => c.status === "fail");
-  if (failed.length && a.verdict === "apply") { a.verdict = "long_shot"; notes.push(`verdict lowered from apply to long shot: a hard rule fails (${failed.map((c: any) => c.rule).join(", ")})`); }
-  a.fit_percent = Math.max(0, Math.min(100, Math.round(Number(a.fit_percent) || 0)));
+  const person = personRules("rules" in who ? (who as Pick<Profile, "rules" | "identity">) : { rules: who as Rules, identity: { name: "", city: "", country: "" } });
+  const { extracted, notes: factNotes } = normaliseExtraction(a.extracted, sentAd ?? adText);
+  notes.push(...factNotes);
+  const scores = scoreJob(person, extracted, a.requirements);
+  a.facts = extracted; a.scores = scores; a.fit_percent = scores.fit.percent; // null = unknown (nothing could be rated)
+  delete a.verdict; delete a.constraint_checks; delete a.salary_min_gbp; delete a.fit_note; // the model no longer decides these; a stale value must never survive
   const fallback = ctx.archetypes[0]?.id ?? null;
   if (a.focus_id !== null && !ctx.archetypes.some((x) => x.id === a.focus_id)) { notes.push(`focus type ${a.focus_id} does not exist; using ${fallback ?? "none"}`); a.focus_id = fallback; }
   else if (a.focus_id === null && fallback !== null) a.focus_id = fallback;
@@ -140,12 +148,15 @@ export function checkAnalysis(a: any, ctx: ProfilePersona, rules: Rules, adText:
 
 export function analysisMd(a: any): string {
   const rows = (a.requirements ?? []).map((r: any) => `| ${oneLine(r.text, 120)} | ${r.priority} | ${r.rating} | ${oneLine(r.evidence_quote, 140) || "-"} |`);
-  return [`# Fit analysis: ${oneLine(a.role, 120)} at ${oneLine(a.company, 80)}`, "", `**Verdict:** ${String(a.verdict).replace("_", " ")} · **fit** ${a.fit_percent}% · focus type ${a.focus_id ?? "none"}`, "",
-    `Location: ${oneLine(a.location, 120)} (${oneLine(a.work_mode, 40)}) · Salary: ${oneLine(a.salary_text, 80) || "not stated"} · Years asked: ${a.years_required ?? "-"} · Years (employment only): ${a.experience?.years ?? "-"} (${oneLine(a.experience?.basis, 200)})`, "",
+  const v = jobScores(a, null), f = a.facts ?? {};
+  const line = [`**Skills fit** ${v.fit.state === "known" ? v.fit.percent + "%" : v.fit.state === "unknown" ? "unknown" : "unavailable"}`, `**Can you take it** ${v.take.status}`, `**Job match** ${v.match.state === "known" ? v.match.summary : "unavailable"}`, `focus type ${a.focus_id ?? "none"}`].join(" · ");
+  return [`# Fit analysis: ${oneLine(a.role, 120)} at ${oneLine(a.company, 80)}`, "", line, "",
+    `Location: ${oneLine(a.location, 120)} (${oneLine(f.workMode ?? a.work_mode, 40)}) · Salary: ${oneLine(a.salary_text, 80) || "not stated"} · Years asked: ${a.years_required ?? "-"} · Years (employment only): ${a.experience?.years ?? "-"} (${oneLine(a.experience?.basis, 200)})`, "",
     "| Requirement | Priority | Rating | Evidence (quoted from the profile) |", "|---|---|---|---|", ...rows, "",
-    "## Hard rules", ...(a.constraint_checks ?? []).map((c: any) => `- ${c.rule}: **${c.status}** ${oneLine(c.note, 200)}`), "",
+    "## Can you take it", `- ${v.take.status}: ${oneLine(v.take.reason, 300)}`, ...(v.take.quotes ?? []).map((q: string) => `  - "${oneLine(q, 200)}"`), "",
+    "## Job match", ...(v.match.state === "known" ? v.match.items.map((i) => `- ${i.key}: **${i.result.replace("_", " ")}** ${oneLine(i.reason, 240)}`) : ["- unavailable"]), "",
     "## Gaps", ...(a.gaps ?? []).map((g: any) => `- **${oneLine(g.gap, 60)}** (${oneLine(g.requirement, 100)}): ${oneLine(g.handle, 240)}`), "",
-    "## Notes", `- ${oneLine(a.fit_note, 400)}`, ...(a.code_notes ?? []).map((n: string) => `- Code check: ${n}`), ""].join("\n");
+    "## Notes", ...(a.code_notes ?? []).map((n: string) => `- Code check: ${n}`), ""].join("\n");
 }
 
 // ---- the Checker's answer, verified in code ----
@@ -188,7 +199,7 @@ export async function coachMessage(dir: string, mode: string): Promise<string> {
   if (msg.length >= 10) return msg;
   // The Coach returned nothing usable: say the facts plainly instead (a channel may refuse an empty message).
   const t = await readJson(path.join(dir, "team.json")).catch(() => ({} as any));
-  const head = `${String(t.verdict ?? "?").replace("_", " ")}, ${t.fit_percent ?? "?"}%: ${oneLine(t.role, 100) || "the role"} at ${oneLine(t.company, 60) || "the company"}`;
+  const head = `Skills fit ${typeof t.skills_fit_percent === "number" ? t.skills_fit_percent + "%" : "unknown"}: ${oneLine(t.role, 100) || "the role"} at ${oneLine(t.company, 60) || "the company"}`;
   const gaps = (t.gaps ?? []).slice(0, 3).map((g: any) => `⚠️ ${oneLine(g.gap, 60)}: ${oneLine(g.handle, 160)}`);
   const lines: Record<string, string[]> = {
     verdict: [head, ...gaps], delivered: ["📎 CV ready.", ...gaps], question: ["I need a fact that isn't in your profile:", ...(t.questions ?? []).map((q: string) => "• " + oneLine(q, 200)), "Answer it, or build without it."],
@@ -199,9 +210,12 @@ export async function coachMessage(dir: string, mode: string): Promise<string> {
 
 async function writeTeam(dir: string, extra: Record<string, unknown>) {
   const a = await readJson(path.join(dir, "analysis.json")).catch(() => ({}));
+  const v = jobScores(a, null); // a job analysed by v0.0.1 is read the same way (its saved fit, and "Can you take it" from its saved check)
   const t = {
-    company: a.company, role: a.role, location: a.location, work_mode: a.work_mode, salary: a.salary_text, verdict: a.verdict, fit_percent: a.fit_percent, fit_note: a.fit_note,
-    experience: a.experience, strengths: a.strengths, gaps: a.gaps, hard_rule_problems: (a.constraint_checks ?? []).filter((c: any) => c.status !== "ok"),
+    company: a.company, role: a.role, location: a.location, work_mode: a.facts?.workMode ?? a.work_mode, salary: a.salary_text,
+    skills_fit_percent: v.fit.state === "known" ? v.fit.percent : null, can_you_take_it: { status: v.take.status, reason: v.take.reason },
+    job_match: v.match.state === "known" ? { summary: v.match.summary, items: v.match.items.map((i) => ({ what: i.key, result: i.result, reason: i.reason })) } : null,
+    experience: a.experience, strengths: a.strengths, gaps: a.gaps,
     unverified_needed: a.unverified_needed, injection: !!a.injection_suspected || (a.injection_code ?? []).length > 0, code_notes: a.code_notes ?? [], ...extra,
   };
   await writeFile(path.join(dir, "team.json"), JSON.stringify(t, null, 2), "utf8");
@@ -213,7 +227,7 @@ async function nextVersion(dir: string, base: string, ext: string): Promise<numb
 }
 
 export function createPipeline(d: PipelineDeps) {
-  const saveState = async (st: JobState, at = new Date()): Promise<JobState> => { const r = await saveStateFile(st, at); try { d.onJobChange?.(r); } catch { /* the index is only a convenience */ } return r; };
+  const saveState = async (st: JobState, at = new Date()): Promise<JobState> => { const r = await saveStateFile(st, at); try { d.onJobChange?.(r, await readSummary(r.dir).catch(() => null)); } catch { /* the index is only a convenience */ } return r; };
   const now = () => d.now?.() ?? new Date();
 
   async function agent(run: AgentRunner, dir: string, role: string, mode?: string) {
@@ -231,7 +245,8 @@ export function createPipeline(d: PipelineDeps) {
       const latest = { ...(await loadState(cur.dir).catch(() => cur)), dir: cur.dir };
       if (e instanceof StepError && e.pausable) e.job = await saveState({ ...latest, status: "paused", resumeAt, note: PLAIN[e.kind] ?? e.message }, now());
       else if (e instanceof Error) {
-        const failed = await saveState({ ...latest, status: "failed", resumeAt: undefined, needs: undefined, note: oneLine(e.message, 200) }, now()).catch(() => undefined);
+        const failure: JobFailure = { kind: e instanceof StepError ? "provider" : "other", problems: [] };
+        const failed = await saveState({ ...latest, status: "failed", resumeAt: undefined, needs: undefined, note: oneLine(e.message, 200), failure }, now()).catch(() => undefined);
         await rm(progressFile(cur.dir), { force: true }).catch(() => undefined);
         if (e instanceof StepError) e.job = failed;
         else (e as Error & { job?: JobState }).job = failed;
@@ -250,6 +265,7 @@ export function createPipeline(d: PipelineDeps) {
   }
   async function nameJob(s: JobState, company: string, role: string): Promise<JobState> {
     const base = `${slug(company)}-${slug(role)}-${s.created.slice(0, 10)}`;
+    if (new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(-\\d+)?$`).test(path.basename(s.dir))) return s; // analysed again with the same name: the folder stays (it must not move to "-2")
     let name = base;
     for (let i = 2; i < 50; i++) { try { await stat(path.join(d.jobsDir, name)); name = `${base}-${i}`; } catch { break; } }
     const dir = path.join(d.jobsDir, name);
@@ -277,28 +293,34 @@ export function createPipeline(d: PipelineDeps) {
   const extra = async (job: JobState, kind: Extra) => { refuseIfHeld(job); return extra0(job, kind); };
 
   // ---- step 1: analyse ----
+  // The steps of an analysis: the Analyst, the code checks (which work out the three scores), the Coach's summary. `final` = the job becomes "analysed" at the end; when the analysis runs INSIDE a build
+  // (the profile was refreshed) the job stays "building".
+  async function analyseSteps(job: JobState, final: boolean, track: (j: JobState) => void): Promise<{ job: JobState; message: string }> {
+    let cur = job;
+    const { profile, ctx, run, mask } = await context(cur);
+    const P = stepper(() => cur.dir, "analyse", (name, phase) => d.onStep?.({ jobId: cur.id, scope: "analyse", name, phase }));
+    await P.step("analyst", async () => { await agent(run, cur.dir, "analyst"); return true; });
+    const named = await P.step("check", async () => {
+      const adText = await readFile(path.join(cur.dir, "ad.md"), "utf8");
+      // The facts' quotes are checked against the ad text exactly as it was SENT (masked, then cut): the runner saved it beside the ad. Without that file, the same steps are repeated here.
+      const sentAd = await readFile(path.join(cur.dir, "ad-as-sent.txt"), "utf8").catch(() => maskThenCap(adText, d.config.maxAdChars ?? Infinity, mask));
+      const { analysis, notes } = checkAnalysis(await readJson(path.join(cur.dir, "analysis.json")), ctx, profile, adText, mask, sentAd);
+      analysis.code_notes = notes;
+      await writeFile(path.join(cur.dir, "analysis.json"), JSON.stringify(analysis, null, 2), "utf8");
+      await writeFile(path.join(cur.dir, "fit-analysis.md"), analysisMd(analysis), "utf8");
+      const renamed = await nameJob(cur, String(analysis.company || "company"), String(analysis.role || "role"));
+      cur = renamed; track(cur); // the folder was renamed: the kept progress moves with it, and every later path must use the new name (the caller's error handling must know it too)
+      return { folder: path.basename(renamed.dir), company: oneLine(analysis.company, 80), role: oneLine(analysis.role, 120), fit: typeof analysis.fit_percent === "number" ? (analysis.fit_percent as number) : null };
+    });
+    cur = await saveState({ ...cur, dir: path.join(d.jobsDir, named.folder ?? path.basename((named as { dir?: string }).dir ?? cur.dir)), status: final ? "analysed" : cur.status, resumeAt: final ? undefined : cur.resumeAt, needs: undefined, company: named.company, role: named.role, verdict: undefined, fit: named.fit ?? undefined, failure: undefined, note: undefined }, now()); track(cur);
+    await P.step("coach", async () => { await writeTeam(cur.dir, {}); await agent(run, cur.dir, "coach", "verdict"); return true; }); // the Coach's file keeps its old name (coach-verdict.json): jobs made by v0.0.1 keep their saved text
+    const message = await coachMessage(cur.dir, "verdict");
+    await P.clear();
+    return { job: cur, message };
+  }
   async function analyse0(job: JobState): Promise<{ job: JobState; message: string }> {
     let cur = job;
-    return guard(() => cur, "analyse", async () => {
-      const { profile, ctx, run, mask } = await context(cur);
-      const P = stepper(() => cur.dir, "analyse", (name, phase) => d.onStep?.({ jobId: cur.id, scope: "analyse", name, phase }));
-      await P.step("analyst", async () => { await agent(run, cur.dir, "analyst"); return true; });
-      const named = await P.step("check", async () => {
-        const adText = await readFile(path.join(cur.dir, "ad.md"), "utf8");
-        const { analysis, notes } = checkAnalysis(await readJson(path.join(cur.dir, "analysis.json")), ctx, profile.rules, adText, mask);
-        analysis.code_notes = notes;
-        await writeFile(path.join(cur.dir, "analysis.json"), JSON.stringify(analysis, null, 2), "utf8");
-        await writeFile(path.join(cur.dir, "fit-analysis.md"), analysisMd(analysis), "utf8");
-        const renamed = await nameJob(cur, String(analysis.company || "company"), String(analysis.role || "role"));
-        cur = renamed; // the folder was renamed: the kept progress moves with it, and every later path must use the new name
-        return { folder: path.basename(renamed.dir), company: oneLine(analysis.company, 80), role: oneLine(analysis.role, 120), verdict: analysis.verdict as string, fit: analysis.fit_percent as number };
-      });
-      cur = await saveState({ ...cur, dir: path.join(d.jobsDir, named.folder ?? path.basename((named as { dir?: string }).dir ?? cur.dir)), status: "analysed", resumeAt: undefined, needs: undefined, company: named.company, role: named.role, verdict: named.verdict, fit: named.fit, note: undefined }, now());
-      await P.step("coach", async () => { await writeTeam(cur.dir, {}); await agent(run, cur.dir, "coach", "verdict"); return true; });
-      const message = await coachMessage(cur.dir, "verdict");
-      await P.clear();
-      return { job: cur, message };
-    });
+    return guard(() => cur, "analyse", async () => { const r = await analyseSteps(cur, true, (j) => { cur = j; }); cur = r.job; return r; });
   }
 
   // ---- step 2: build ----
@@ -306,14 +328,20 @@ export function createPipeline(d: PipelineDeps) {
   async function build0(job: JobState, o: { ignoreQuestions?: boolean; layout?: "shorter" | "anyway"; restart?: boolean; refreshProfile?: boolean } = {}): Promise<Built> {
     let cur = job;
     return guard(() => cur, "build", async () => {
-      // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it: new snapshot, build starts over.
-      if (o.refreshProfile) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
+      // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it. The job gets the new snapshot and its analysis is done AGAIN first, so the three scores
+      // always belong to the profile the CV is built from (old ratings are never paired with a new snapshot). `reanalyse` stays set until that analysis has finished, so a pause and a Resume cannot skip it.
+      if (o.refreshProfile) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); cur = await saveState({ ...cur, reanalyse: true }, now()); }
+      if (cur.reanalyse) {
+        cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined, failure: undefined }, now());
+        cur = (await analyseSteps(cur, false, (j) => { cur = j; })).job;
+        cur = await saveState({ ...cur, reanalyse: undefined }, now());
+      }
       const { profile, ctx, run, mask } = await context(cur);
       const dir = () => cur.dir;
       const P = stepper(dir, "build", (name, phase) => d.onStep?.({ jobId: cur.id, scope: "build", name, phase }));
       if (o.restart) await P.clear();
       if (o.layout) for (const pre of ["render", "checker", "w2", "coach"]) await P.clear(pre); // the user chose a layout: keep what the Writer did, redo the rendering and what follows
-      cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined }, now());
+      cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined, failure: undefined }, now());
       const validFocus = (f: unknown) => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : null);
 
       await P.step("init", async () => { await rm(path.join(dir(), "writer-problems.json"), { force: true }); await rm(path.join(dir(), "writer-focus.json"), { force: true }); return true; });
@@ -333,8 +361,9 @@ export function createPipeline(d: PipelineDeps) {
         await writeFile(path.join(dir(), "writer-focus.json"), JSON.stringify({ focus: a.focus ?? analysisFocus }));
         return P.step(`${tag}b`, runWriter);
       };
-      const fail = async (problems: string[]): Promise<Built> => {
-        const st = await saveState({ ...cur, status: "failed", needs: undefined, note: oneLine(problems[0], 200) }, now());
+      const fail = async (problems: string[], kind: "checker" | "selection" | "render"): Promise<Built> => {
+        const lines = problems.slice(0, 6).map((x) => oneLine(x, 240, mask));
+        const st = await saveState({ ...cur, status: "failed", needs: undefined, note: oneLine(problems[0], 200, mask), failure: { kind, problems: lines } }, now());
         cur = st; await writeTeam(st.dir, { failed: problems });
         let message = `⚠️ No CV this time. It didn't pass the checks:\n${problems.slice(0, 4).map((x) => "• " + oneLine(x, 200)).join("\n")}`;
         try { await agent(run, st.dir, "coach", "failed"); message = await coachMessage(st.dir, "failed"); } catch { /* the plain version above is enough */ }
@@ -357,7 +386,7 @@ export function createPipeline(d: PipelineDeps) {
       });
 
       const c1 = await choose("w1", []);
-      if (!c1.sel) return fail([`the CV selection broke the rules twice: ${c1.errors.slice(0, 4).join("; ")}`]);
+      if (!c1.sel) return fail([`the CV selection broke the rules twice: ${c1.errors.slice(0, 4).join("; ")}`], "selection");
       let sel = c1.sel;
       await writeFile(path.join(dir(), "selection.json"), JSON.stringify(sel, null, 2));
       if (sel.questions.length && !o.ignoreQuestions) {
@@ -376,7 +405,7 @@ export function createPipeline(d: PipelineDeps) {
           cur = await saveState({ ...cur, status: "needs_input", needs: "layout", note: oneLine(why, 200) }, now());
           return { job: cur, status: "needs_input", message: `The CV does not fit on one page (${why}). You can try a shorter version, which drops the least relevant bullets, or deliver it anyway as a longer CV.` };
         }
-        return fail(r.errors);
+        return fail(r.errors, "render");
       };
       let r1 = await render("1", sel) as R;
       const lc1 = await layoutChoice(r1); if (lc1) return lc1;
@@ -385,12 +414,12 @@ export function createPipeline(d: PipelineDeps) {
       if (!v1.pass) {
         await P.step("w2prep", async () => { await writeFile(path.join(dir(), "writer-problems.json"), JSON.stringify({ source: "Checker", problems: v1.problems }, null, 2)); await writeFile(path.join(dir(), "writer-focus.json"), JSON.stringify({ focus: sel.focus_id })); return true; });
         const c2 = await choose("w2", v1.problems);
-        if (!c2.sel) return fail([...v1.problems, ...c2.errors].slice(0, 6));
+        if (!c2.sel) return fail([...v1.problems, ...c2.errors].slice(0, 6), "checker");
         sel = c2.sel;
         const r2 = await render("2", sel) as R;
         const lc2 = await layoutChoice(r2); if (lc2) return lc2;
         const v2 = await check("2");
-        if (!v2.pass) { await rm(path.join(dir(), "cv.pdf"), { force: true }); return fail(v2.problems); }
+        if (!v2.pass) { await rm(path.join(dir(), "cv.pdf"), { force: true }); return fail(v2.problems, "checker"); }
         finalR = r2;
       }
       const headline = ctx.archetypes.find((a) => a.id === sel.focus_id)?.headline ?? profile.roles.find((r) => r.id === sel.roles[0]?.role)?.title;

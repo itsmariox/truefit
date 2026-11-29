@@ -73,7 +73,13 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
     // Every prompt builder gets the masker: each value is masked WHOLE and only then cut (maskThenCap), whatever field it fills. The files are read as they are (originals stay for local checks).
     const mask = M, ad = async () => await read(dir, "ad.md"), capAd = (t: string) => maskThenCap(t, d.config.maxAdChars, M);
     if (role === "importer") return importerPrompt({ skillsDir, cvText: await read(dir, "cv-source.txt"), mask });
-    if (role === "analyst") return analystPrompt({ skillsDir, ctx, adText: capAd(await ad()), mask });
+    if (role === "analyst") {
+      const sp = await analystPrompt({ skillsDir, ctx, adText: capAd(await ad()), mask });
+      // The ad exactly as the model is given it (masked, cut, tags neutralised): the pipeline checks every fact's quote against THIS text, so a quote the model could not have seen is never trusted.
+      const sent = /^<job_ad>\n([\s\S]*)\n<\/job_ad>/.exec(sp.prompt)?.[1] ?? "";
+      await writeFile(path.join(dir, "ad-as-sent.txt"), sent, "utf8");
+      return sp;
+    }
     if (role === "writer") {
       const analysisRaw = await read(dir, "analysis.json"), analysis = modelCopy(analysisRaw, "analysis"); /* refused first, in plain words, when unreadable */
       const forced = await readOpt(dir, "writer-focus.json"); // the pipeline writes the focus the selection will be judged against (the Writer may change it on a retry)

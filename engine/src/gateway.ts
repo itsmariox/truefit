@@ -8,6 +8,7 @@ import path from "node:path";
 import { oneLine, redact } from "./checks.ts";
 import { fetchJobAd } from "./fetchlink.ts";
 import * as P from "./pipeline.ts";
+import { jobScores, scoreLine } from "./job-view.ts";
 import type { Extra, JobState, Pipeline } from "./pipeline.ts";
 import { radarFromJobs, radarMessage } from "./radar.ts";
 import type { Button, Telegram } from "./telegram.ts";
@@ -61,14 +62,16 @@ export function jobButtons(j: JobState, hasAnalysis: boolean): Button[][] {
 
 // "Gaps" for one job: plain code over its saved analysis. No AI, no quota.
 export function gapsMessage(j: JobState, a: any): string {
-  const L = [`⚠️ Gaps: ${title(j)} (${String(a.verdict ?? "").replace("_", " ")}, ${a.fit_percent ?? "?"}%)`];
+  const v = jobScores(a, null), L = [`⚠️ Gaps: ${title(j)}`, scoreLine(v)];
   const gaps = (a.gaps ?? []) as any[];
   if (gaps.length) L.push("", ...gaps.slice(0, 8).map((g) => `• ${oneLine(g.gap, 60)}: ${oneLine(g.handle, 220)}`));
-  const rules = ((a.constraint_checks ?? []) as any[]).filter((c) => c.status !== "ok");
-  if (rules.length) L.push("", "Hard rules:", ...rules.map((c) => `${c.status === "fail" ? "🚫" : "❔"} ${oneLine(c.rule, 30).replace("_", " ")}: ${oneLine(c.note, 200)}`));
+  const issues: string[] = [];
+  if (v.take.status === "blocked" || v.take.status === "unclear") issues.push(`${v.take.status === "blocked" ? "🚫" : "❔"} Can you take it: ${oneLine(v.take.reason, 220)}`);
+  if (v.match.state === "known") for (const i of v.match.items) if (i.result !== "met") issues.push(`${i.result === "not_met" ? "🚫" : "❔"} ${i.key === "workMode" ? "work mode" : i.key}: ${oneLine(i.reason, 200)}`);
+  if (issues.length) L.push("", "Worth checking:", ...issues);
   const unv = ((a.unverified_needed ?? []) as string[]).map((x) => oneLine(x, 40)).filter(Boolean);
   if (unv.length) L.push("", `Asked for, but not in your profile: ${unv.join(", ")}. If you have them, add them to your profile.`);
-  if (!gaps.length && !rules.length && !unv.length) L.push("", "No gaps were flagged for this job.");
+  if (!gaps.length && !issues.length && !unv.length) L.push("", "No gaps were flagged for this job.");
   return L.join("\n");
 }
 
@@ -174,7 +177,7 @@ export function createBot(d: Deps) {
   }
   async function jobCard(j: JobState) {
     const a = hasFile(j, "analysis.json") ? await readFile(path.join(j.dir, "analysis.json"), "utf8").then(JSON.parse).catch(() => null) : null;
-    const head = `${ICON[j.status] ?? "•"} ${title(j)}\n${a ? `${String(a.verdict ?? "").replace("_", " ")}, ${a.fit_percent ?? "?"}% · ` : ""}${j.status.replace("_", " ")} · ${j.created.slice(0, 10)}${j.url ? `\n${j.url}` : ""}`;
+    const head = `${ICON[j.status] ?? "•"} ${title(j)}\n${a ? `${scoreLine(jobScores(a, null))}\n` : ""}${j.status.replace("_", " ")} · ${j.created.slice(0, 10)}${j.url ? `\n${j.url}` : ""}`;
     await send(head, jobButtons(j, !!a));
   }
 

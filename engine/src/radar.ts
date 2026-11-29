@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { oneLine } from "./checks.ts";
 import type { JobState } from "./pipeline.ts";
+import { jobScores } from "./job-view.ts";
 
 export type RadarInput = { state: JobState; analysis: any };
 const key = (s: string) => oneLine(s, 60).toLowerCase().replace(/[^a-z0-9+#./ ]/g, "").replace(/\s+/g, " ").trim();
@@ -13,11 +14,11 @@ export function radar(items: RadarInput[], now = new Date(), days = 30) {
   const recent = items.filter((i) => Date.parse(i.state.created) >= since && i.analysis);
   const gaps = new Map<string, { label: string; n: number }>();
   const unverified = new Map<string, number>();
-  const verdicts: Record<string, number> = { apply: 0, long_shot: 0, skip: 0 };
-  let fitSum = 0, built = 0, skipped = 0;
+  let fitSum = 0, fitN = 0, built = 0, skipped = 0, blocked = 0, unclear = 0;
   for (const { state, analysis: a } of recent) {
-    verdicts[a.verdict] = (verdicts[a.verdict] ?? 0) + 1;
-    fitSum += Number(a.fit_percent) || 0;
+    const v = jobScores(a, null); // v0.0.1 and new analyses are read the same way
+    if (v.fit.state === "known") { fitSum += v.fit.percent; fitN++; }
+    if (v.take.status === "blocked") blocked++; else if (v.take.status === "unclear") unclear++;
     if (state.status === "built") built++;
     if (state.status === "skipped") skipped++;
     const seen = new Set<string>();
@@ -26,7 +27,7 @@ export function radar(items: RadarInput[], now = new Date(), days = 30) {
   }
   const n = recent.length;
   return {
-    n, days, avgFit: n ? Math.round(fitSum / n) : 0, verdicts, built, skipped,
+    n, days, avgFit: fitN ? Math.round(fitSum / fitN) : null, blocked, unclear, built, skipped,
     topGaps: [...gaps.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, 6),
     unverified: [...unverified.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, count]) => ({ label, count })),
   };
@@ -36,8 +37,8 @@ export function radarMessage(r: ReturnType<typeof radar>): string {
   if (!r.n) return `📡 Gap radar: no jobs analysed in the last ${r.days} days yet.`;
   const lines = [
     `📡 Gap radar, last ${r.days} days`,
-    `${r.n} job${r.n === 1 ? "" : "s"} analysed · average fit ${r.avgFit}% · ${r.built} CV${r.built === 1 ? "" : "s"} built · ${r.skipped} skipped`,
-    `Verdicts: ${r.verdicts.apply ?? 0} apply, ${r.verdicts.long_shot ?? 0} long shot, ${r.verdicts.skip ?? 0} skip`,
+    `${r.n} job${r.n === 1 ? "" : "s"} analysed · average skills fit ${r.avgFit === null ? "unknown" : r.avgFit + "%"} · ${r.built} CV${r.built === 1 ? "" : "s"} built · ${r.skipped} skipped`,
+    `Can you take it: ${r.n - r.blocked - r.unclear} yes, ${r.unclear} unclear, ${r.blocked} no`,
   ];
   const repeated = r.topGaps.filter((g) => g.n >= 2);
   if (repeated.length) lines.push("", "Gaps that keep coming up:", ...repeated.map((g) => `⚠️ ${g.label}: ${g.n} of ${r.n} jobs`));

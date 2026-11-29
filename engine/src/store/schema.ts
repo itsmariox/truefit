@@ -99,4 +99,13 @@ export const MIGRATIONS: Migration[] = [
       if (row) { try { const p = upgradeProfileDoc(JSON.parse(row.doc), row.updated_at).profile; recordFacts(db, { name: p.locked.identity.name, email: p.locked.contact.email, phone: p.locked.contact.phone, linkedin: p.locked.contact.linkedin, github: p.locked.contact.github, website: p.locked.contact.website, links: p.locked.contact.links }, new Date(row.updated_at)); } catch { /* an unreadable profile adds nothing */ } }
     },
   },
+  {
+    // v0.0.2 (jobs): the verdict label is gone. The index now keeps whether a job has been analysed (whatever its fit or any old label) and its "Can you take it" result. The old `verdict` column stays as raw data and is no
+    // longer read. The values are filled in properly from the job folders by the start-up rebuild; the guess here (an old verdict means analysed) only covers the moment before that.
+    version: 8, name: "jobs: analysed and can-take columns",
+    up(db) {
+      db.exec("ALTER TABLE jobs ADD COLUMN analysed INTEGER; ALTER TABLE jobs ADD COLUMN can_take TEXT;");
+      db.run("UPDATE jobs SET analysed = CASE WHEN verdict IS NOT NULL OR fit IS NOT NULL THEN 1 ELSE 0 END");
+    },
+  },
 ];

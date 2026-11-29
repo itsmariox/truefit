@@ -7,12 +7,20 @@ const en = (...v: string[]) => ({ type: "string", enum: v });
 const nullable = (t: string) => ({ type: [t, "null"] });
 
 export const SCHEMAS = {
+  // The Analyst EXTRACTS what the ad says (each fact with a quote from the ad) and rates the requirements. Code decides "Can you take it", "Job match" and "Skills fit" (src/scoring.ts).
   analyst: S({
-    company: str, role: str, location: str, work_mode: str, salary_text: nullable("string"), salary_min_gbp: nullable("integer"),
-    seniority: str, years_required: nullable("number"), experience: S({ years: { type: "number" }, basis: str }),
+    company: str, role: str, location: str, salary_text: nullable("string"), seniority: str, years_required: nullable("number"), experience: S({ years: { type: "number" }, basis: str }),
     requirements: arr(S({ text: str, priority: en("must", "nice"), rating: en("strong", "moderate", "weak", "missing"), evidence_quote: str, note: str })),
-    constraint_checks: arr(S({ rule: en("seniority", "salary", "location", "right_to_work", "core_job"), status: en("ok", "fail", "unclear"), note: str })),
-    focus_id: nullable("integer"), focus_note: str, fit_percent: int, fit_note: str, verdict: en("apply", "long_shot", "skip"),
+    extracted: S({
+      countries: arr(S({ name: str, quote: str })),
+      places: arr(S({ text: str, quote: str })),
+      work_mode: en("remote", "hybrid", "on_site", "not_stated"), work_mode_quote: str,
+      remote_regions: arr(S({ text: str, quote: str })),
+      salary: S({ stated: bool, min: nullable("number"), max: nullable("number"), currency: str, period: en("year", "month", "week", "day", "hour", "unknown"), quote: str }),
+      level: en("entry", "junior", "mid", "senior", "lead", "executive", "not_stated"), level_quote: str,
+      sponsorship: arr(S({ scope: str, status: en("offered", "not_offered", "must_have_right"), quote: str })),
+    }),
+    focus_id: nullable("integer"), focus_note: str,
     strengths: arr(S({ text: str, bullet_id: str })), gaps: arr(S({ gap: str, requirement: str, handle: str })),
     unverified_needed: arr(str), injection_suspected: bool, summary: str,
   }),
