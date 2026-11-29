@@ -14,7 +14,7 @@ const ONBOARDING_RAW = {
     title: "Only what's true leaves your profile.",
     points: [
       { head: "Only your own words count.", text: "The AI only ever sees what came from your CV or from you. Anything it guessed waits for your look on your Mac." },
-      { head: "Your profile and jobs stay on this Mac.", text: "No account, no tracking. Your profile and jobs are stored on this Mac. Truefit sends the AI service you chose only what it needs for each task, and checks GitHub for the latest version when it starts and once a day (the check contains no profile or job data; GitHub sees your IP address and the app version)." },
+      { head: "Your profile and jobs are stored on this Mac.", text: "No Truefit account, no tracking. Your profile and jobs are stored on this Mac. Truefit sends the AI service you chose only what it needs for each task, and checks GitHub for the latest version when it starts and once a day (the check contains no profile or job data; GitHub sees your IP address and the app version)." },
       { head: "Every CV is checked twice.", text: "Each line is traced back to a fact from your own words before you see it." },
     ],
   },
@@ -44,7 +44,7 @@ const ONBOARDING_RAW = {
   import: {
     title: "Import your CV.", body: "Upload your CV and our agents get to work. They read it and build your profile, then you go straight to the app. Anything missing or unclear is flagged in your profile for you to fix.",
     choose: "Choose your CV…", formats: "PDF, Word (.docx) or text file.",
-    privacy: "To do this, the text of your CV is sent to the AI service you chose, once. Before your first import, Truefit hides your name and contact details it can recognise. A personal website it can't recognise may still be sent, so remove any you don't want shared.",
+    privacy: "To do this, the text of your CV is sent to the AI service you chose, once. Before sending your CV text, Truefit hides names and contact details it can recognise. Unrecognised details, including a personal website, may still be sent.",
     tooShort: "There isn't enough text in that file to read. Try another file.", failed: "That didn't work. Try again in a moment.",
     stages: ["Reading your CV…", "Finding your jobs and skills…", "Checking each line against your own words…", "Flagging anything that needs your look…"],
   },

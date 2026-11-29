@@ -683,7 +683,7 @@ describe("usage, delete jobs only, restore from a copy", () => {
 describe("CV import", () => {
   const openImport = async (scenario = "noprofile") => { render(<App bridge={createMockBridge(scenario)} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile"); fireEvent.click(await screen.findByTestId("import-open")); await screen.findByTestId("import-cv"); };
   it("explains what is sent before anything is: the first-import caveat is shown, and the button stays off until there is text", async () => {
-    await openImport(); expect(screen.getByTestId("import-cv").textContent).toContain("Before your first import, Truefit hides your name and contact details it can recognise. A personal website it can't recognise may still be sent");
+    await openImport(); expect(screen.getByTestId("import-cv").textContent).toContain("Before sending your CV text, Truefit hides names and contact details it can recognise. Unrecognised details, including a personal website, may still be sent");
     const go = screen.getByRole("button", { name: "Find my jobs and skills" }) as HTMLButtonElement; expect(go.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Paste the text of your CV"), { target: { value: "Marketing Coordinator at Northfield Retail since March 2021, weekly emails." } }); expect(go.disabled).toBe(false);
   });
