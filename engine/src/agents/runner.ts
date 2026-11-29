@@ -59,6 +59,9 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
   // The text that goes into a prompt is masked HERE, at the moment it is read and BEFORE any cut to a length (maxAdChars, the ad sample...): a private value cut in half at the cut would no longer match.
   // The provider masks the whole call again (the same masker, idempotent).
   const sets = [ownFactsOf(d.profile), ...(d.alsoMask ?? [])], M = (t: string) => compileMaskerCached(sets).mask(t, { context: true });
+  // The notes the CODE wrote about its own checks (code_notes) quote requirement text and may be cut mid-name; they are never sent to a model, whoever wrote the file and whenever (the saved files stay as they are).
+  const NOTES_SUMMARY = "Code checks changed parts of this analysis (for example, evidence quotes not found in the profile were downgraded to weak).";
+  const modelCopy = (raw: string): string => { try { const o = JSON.parse(raw); if (o && typeof o === "object" && !Array.isArray(o) && "code_notes" in o) { o.code_notes = Array.isArray(o.code_notes) && o.code_notes.length ? [NOTES_SUMMARY] : []; return JSON.stringify(o, null, 2); } } catch { /* not JSON: sent as it is (masked) */ } return raw; };
   async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> {
     const skillsDir = d.skillsDir;
     // Every prompt builder gets the masker: each value is masked WHOLE and only then cut (maskThenCap), whatever field it fills. The files are read as they are (originals stay for local checks).
@@ -69,7 +72,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
       const analysisRaw = await read(dir, "analysis.json"), analysis = analysisRaw;
       const forced = await readOpt(dir, "writer-focus.json"); // the pipeline writes the focus the selection will be judged against (the Writer may change it on a retry)
       const focus = forced ? validFocus(JSON.parse(forced).focus) : validFocus(JSON.parse(analysisRaw).focus_id);
-      return writerPrompt({ skillsDir, ctx, profile: d.profile, adText: capAd(await ad()), analysisJson: analysis, focus, problemsJson: await readOpt(dir, "writer-problems.json"), now: d.now?.(), mode: d.writerMode, mask });
+      return writerPrompt({ skillsDir, ctx, profile: d.profile, adText: capAd(await ad()), analysisJson: modelCopy(analysis), focus, problemsJson: await readOpt(dir, "writer-problems.json"), now: d.now?.(), mode: d.writerMode, mask });
     }
     if (role === "checker" && mode === "text") return checkerTextPrompt({ skillsDir, ctx, text: await read(dir, "check-text.txt"), hideNames: [d.profile.identity.name], mask });
     if (role === "checker") {
@@ -80,7 +83,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
     }
     if (role === "coach") {
       const m = mode as CoachMode;
-      return coachPrompt({ skillsDir, mode: m, ctx, tone: d.tone, teamJson: await read(dir, "team.json"), adText: NEEDS_AD.includes(m) ? capAd(await ad()) : undefined, problemsJson: WITH_PROBLEMS.includes(m) ? await readOpt(dir, "extra-problems.json") : null, mask });
+      return coachPrompt({ skillsDir, mode: m, ctx, tone: d.tone, teamJson: modelCopy(await read(dir, "team.json")), adText: NEEDS_AD.includes(m) ? capAd(await ad()) : undefined, problemsJson: WITH_PROBLEMS.includes(m) ? await readOpt(dir, "extra-problems.json") : null, mask });
     }
     throw new Error(`unknown role "${role}"`);
   }

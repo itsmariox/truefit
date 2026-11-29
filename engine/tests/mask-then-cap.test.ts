@@ -42,18 +42,12 @@ const claim = filler(100) + " " + LONG, ch = { claims: [{ claim, supported: fals
 const v = verifyChecker(ch, "profile text", "", ["b1"], mask), v0 = verifyChecker(ch, "profile text", "", ["b1"]);
 ok("verifyChecker: claims, problems, rule breaks and reword problems are masked whole BEFORE they are shortened (they go back into the next prompt)", v.problems.length >= 3 && clean(v.problems.join("\n")) && !clean(v0.problems.join("\n")));
 { // round 10: notes composed from a requirement that ENDS in the saved name are masked whole before the 60-character cut, and notes already stored cut ("Rhea E") are rebuilt on read
-  const { checkAnalysis, writeTeam, remaskNotes } = await import("../src/pipeline.ts"), { mkdtempSync, writeFileSync, readFileSync: rf } = await import("node:fs"), os = await import("node:os");
+  const { checkAnalysis } = await import("../src/pipeline.ts");
   const NAME = "Rhea Exampleperson", nm = compileMasker([{ name: NAME }]), mk = (t: string) => nm.mask(t, { context: true });
   const reqText = "Fluent in the retail analytics tooling used by " + NAME.padStart(0), reqLong = ("x".repeat(60 - 6 - 1) + " " + NAME), frag = oneLine(reqLong, 60);
   ok("setup: the 60-character cut lands inside the name", frag.endsWith("Rhea E") && reqText.length > 0);
   const a = { requirements: [{ text: reqLong, priority: "must", rating: "strong", evidence_quote: "not in the profile at all", note: "" }], constraint_checks: [], fit_percent: 50 };
   const fresh = checkAnalysis(JSON.parse(JSON.stringify(a)), ctx0, priya.rules, "", mk).notes.join("\n");
   ok("checkAnalysis: the note is built from the masked whole requirement, so no name fragment is left", !/Rhea|Exampleperson/.test(fresh) && fresh.includes("[name]") && /evidence quote is not in the profile/.test(fresh));
-  const old = checkAnalysis(JSON.parse(JSON.stringify(a)), ctx0, priya.rules, "").notes; // what an earlier version stored: cut before masking
-  ok("control: the old note holds the fragment", /Rhea E/.test(old.join("")));
-  const dir2 = mkdtempSync(path.join(os.tmpdir(), "cvapp-notes-")); writeFileSync(path.join(dir2, "analysis.json"), JSON.stringify({ ...a, code_notes: old, company: "Acme", role: "Exec" }));
-  await writeTeam(dir2, {}, mk); const team = rf(path.join(dir2, "team.json"), "utf8");
-  ok("resumed job: team.json (the Coach's input) rebuilt from the saved Analyst step holds no part of the name, and keeps the note", !/Rhea|Exampleperson/.test(team) && /evidence quote is not in the profile/.test(team));
-  const orphan = remaskNotes(['"Rhea E": something'], [], mk)[0]; ok("a note whose requirement cannot be found loses its quoted part", !/Rhea/.test(orphan) && /something/.test(orphan));
 }
 console.log(failures === 0 ? "\nall mask-then-cap tests passed" : `\n${failures} FAILED`); process.exit(failures === 0 ? 0 : 1);

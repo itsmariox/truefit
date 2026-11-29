@@ -250,6 +250,17 @@ for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_faile
   for (const [role, mode, prep] of setups) { const d = job(); prep(d); const q = mkQuery({}); await runner(q, { alsoMask: own9 })(d, role, mode);
     ok(`round 9 runner: the ${role}${mode ? ":" + mode : ""} prompt holds no part of a saved link that straddles the 60,000 cap in its retry / summary / input field`, q.seen.length === 1 && !leaks(q.seen[0].prompt) && q.seen[0].prompt.includes("[link]")); }
 }
+{ // round 11: the notes the code wrote about its own checks (code_notes) are never sent to a model; files saved by an earlier version, with a note cut mid-name, are covered too
+  const notes = ['"Fluent in the retail analytics tooling used by Rhea E": the evidence quote is not in the profile, so it was downgraded to weak', '"Needs \\"quoted\\" tooling used by Rhea Ex": the evidence quote is not in the profile, so it was downgraded to weak'];
+  const A = JSON.parse(ANALYSIS), TM = JSON.parse(TEAM);
+  for (const [role, mode] of [["writer", undefined], ["coach", "cover-note"], ["coach", "interview-prep"], ["coach", "verdict"]] as const) {
+    const d = job(); writeFileSync(path.join(d, "analysis.json"), JSON.stringify({ ...A, code_notes: notes })); writeFileSync(path.join(d, "team.json"), JSON.stringify({ ...TM, code_notes: notes }));
+    const q = mkQuery({}); await runner(q)(d, role, mode); const sent = q.seen[0].prompt;
+    ok(`round 11: the ${role}${mode ? ":" + mode : ""} prompt holds no fragment of a saved code note (cut name, or a requirement with its own quotes), and still holds the analysis`, q.seen.length === 1 && !/Rhea|Exampleperson/.test(sent) && sent.includes(role === "writer" ? String(A.company) : "TEAMSENTINEL") && /Code checks changed parts/.test(sent));
+  }
+  const d0 = job(); writeFileSync(path.join(d0, "analysis.json"), JSON.stringify({ ...A, code_notes: [] })); const q0 = mkQuery({}); await runner(q0)(d0, "writer");
+  ok("round 11: an analysis with no code notes is sent as it is (no summary added)", !/Code checks changed parts/.test(q0.seen[0].prompt) && q0.seen[0].prompt.includes(String(A.company)));
+}
 ok("runner: the engine has no module-level job or profile folder any more (nothing read from the environment when the module loads)", !/process\.env\.(JOB_DIR|PERSONA_DIR|VAULT_DIR|SKILLS_DIR|BOT_CONFIG)/.test(readFileSync(path.join(root, "src", "agents", "runner.ts"), "utf8") + readFileSync(path.join(root, "src", "agents", "prompts.ts"), "utf8")));
 rmSync(tmpRoot, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall agents tests passed" : `\n${failures} agents test(s) FAILED`);
