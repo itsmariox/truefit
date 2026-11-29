@@ -18,8 +18,8 @@ import { checkLoginStatus, type StatusRunner } from "./status.ts";
 import { minimalEnv } from "../agents/options.ts";
 import type { Mode } from "./state.ts";
 import { withOwnFactsMasking } from "../agents/provider.ts";
-import { readHistory } from "../store/identity-history.ts";
-import { compileMaskerCached, type OwnFacts } from "../persona.ts";
+import { isIncomplete, readHistory } from "../store/identity-history.ts";
+import { compileMaskerCached, ownFactsOf, type OwnFacts } from "../persona.ts";
 import { checkJobAd, CLAUDE_GATE_MODEL, OPENAI_GATE_MODEL, type AdGateResult } from "./adgate.ts";
 import { createClaudeProvider } from "../agents/claude-provider.ts";
 import { createRecoveryWatcher, type Timers, type WatchEvent, type WatchHandle, type WatchKind } from "./watch.ts";
@@ -32,6 +32,7 @@ export type RuntimeDeps = {
   base: Omit<RunnerDeps, "profile" | "query" | "mode" | "beforeCall" | "onUsage">;   // tone, config, skillsDir, tmpRoot, env, writerMode ... from the shell
 };
 
+export const PRIVACY_STOPPED_MESSAGE = "Truefit couldn't load its privacy list; nothing was sent. Restart the app.";
 export function createAccessRuntime(d: RuntimeDeps) {
   const now = () => d.now?.() ?? new Date();
   const planStore = createPlanStore(d.secrets);
@@ -48,13 +49,18 @@ export function createAccessRuntime(d: RuntimeDeps) {
   // Nothing connected is a PAUSE with the sign-in message, never a hard failure: the job keeps its finished steps and Resume works once the user has connected.
   // The privacy list (every hard fact ever saved). A FAILED read is not an empty list, and a list rebuilt from the profile and the snapshots is not complete either (a deleted phone number cannot be inferred):
   // the read is retried (a transient error), and if it still fails NOTHING is sent to any model.
-  const PRIVACY_STOPPED = "Truefit couldn't load its privacy list; nothing was sent. Restart the app.";
-  const history = async (): Promise<OwnFacts[] | null> => { for (let i = 0; i < 3; i++) { try { return readHistory(d.db); } catch { await new Promise((r) => setTimeout(r, 25 * (i + 1))); } } return null; };
+  const PRIVACY_STOPPED = PRIVACY_STOPPED_MESSAGE;
+  const history = async (): Promise<OwnFacts[] | null> => { if (isIncomplete(d.db)) return null; /* a recognised hard fact could not be recorded: the list is KNOWN incomplete, nothing is sent until it is protected */ for (let i = 0; i < 3; i++) { try { return readHistory(d.db); } catch { await new Promise((r) => setTimeout(r, 25 * (i + 1))); } } return null; };
   const notReady = (log: string) => ({ code: EXIT.auth as number, log: `call not started: ${log}` });
 
   return {
     access, planAuth, planStore, openaiProvider,
     authBase: d.openai?.authBase,
+    // The masker for one profile and the privacy list: every value masked WHOLE, before any cut. Null when the list cannot be trusted (then nothing may be sent).
+    async maskFor(profile: Profile, own: OwnFacts[] = []): Promise<((t: string) => string) | null> {
+      const hist = await history(); if (!hist) return null;
+      const sets = [ownFactsOf(profile), ...own, ...hist]; return (t: string) => compileMaskerCached(sets).mask(t, { context: true });
+    },
     runnerFor(profile: Profile): AgentRunner {
       return async (dir, role, mode) => {
         const chosen = (settings()["claude.mode"] as Mode | null) ?? null, openai = access.provider() === "openai", who = openai ? "OpenAI" : "Claude";

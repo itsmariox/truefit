@@ -237,6 +237,19 @@ for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_faile
 { const q1 = mkQuery({}), q2 = mkQuery({}), other = clone(priya); other.roles[0].company = "OtherCo Ltd"; const d1 = job(), d2 = job();
   await Promise.all([runner(q1)(d1, "analyst"), runner(q2, { profile: other })(d2, "analyst")]);
   ok("runner: no state is shared between runners: two jobs in parallel with two different profiles each saw only their own", q1.seen[0].prompt.includes("Northfield Retail") && !q1.seen[0].prompt.includes("OtherCo") && q2.seen[0].prompt.includes("OtherCo Ltd") && !q2.seen[0].prompt.includes("Northfield Retail")); }
+{ // round 9: the runner masks every file it reads WHOLE before any prompt cap (a saved link straddling the 60,000 block cap, in the retry and summary fields too)
+  const LONGL = "https://straddle.example.org/" + "q".repeat(900), cut = (at: number) => "lorem ipsum dolor sit amet ".repeat(Math.ceil(at / 27)).slice(0, at) + " " + LONGL + " tail", own9 = [{ website: LONGL }];
+  const leaks = (t: string) => /straddle\.example|qqqqqqqq/.test(t), straddling = cut(59_600);
+  const setups: [string, string | undefined, (d: string) => void][] = [
+    ["writer", undefined, (d) => writeFileSync(path.join(d, "writer-problems.json"), straddling)],
+    ["checker", undefined, (d) => writeFileSync(path.join(d, "selection.json"), JSON.stringify({ summary: straddling, rewrites: [] }))],
+    ["coach", "cover-note", (d) => writeFileSync(path.join(d, "extra-problems.json"), straddling)],
+    ["coach", "interview-prep", (d) => writeFileSync(path.join(d, "team.json"), straddling)],
+    ["importer", undefined, (d) => writeFileSync(path.join(d, "cv-source.txt"), straddling)],
+  ];
+  for (const [role, mode, prep] of setups) { const d = job(); prep(d); const q = mkQuery({}); await runner(q, { alsoMask: own9 })(d, role, mode);
+    ok(`round 9 runner: the ${role}${mode ? ":" + mode : ""} prompt holds no part of a saved link that straddles the 60,000 cap in its retry / summary / input field`, q.seen.length === 1 && !leaks(q.seen[0].prompt) && q.seen[0].prompt.includes("[link]")); }
+}
 ok("runner: the engine has no module-level job or profile folder any more (nothing read from the environment when the module loads)", !/process\.env\.(JOB_DIR|PERSONA_DIR|VAULT_DIR|SKILLS_DIR|BOT_CONFIG)/.test(readFileSync(path.join(root, "src", "agents", "runner.ts"), "utf8") + readFileSync(path.join(root, "src", "agents", "prompts.ts"), "utf8")));
 rmSync(tmpRoot, { recursive: true, force: true });
 console.log(failures === 0 ? "\nall agents tests passed" : `\n${failures} agents test(s) FAILED`);

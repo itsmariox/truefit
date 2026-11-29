@@ -232,5 +232,15 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   await r.rt.checkAd(ad, { email: "alex.cut@example.org" }); const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("masking before the cut: an email straddling the 3,000-character ad sample boundary leaves no fragment in the ad check", r.calls.length >= 1 && ad.indexOf("alex.cut@example.org") < 3000 && ad.indexOf("alex.cut@example.org") + 20 > 3000 && !/alex\.cut|@example\.org/.test(sent) && sent.includes("[email]")); r.cleanup();
 }
+{ // round 9: a list that is readable but KNOWN INCOMPLETE stops every send (the same privacy-list message) until the value is protected
+  const IH = await import("../src/store/identity-history.ts"), { writeFileSync: wf, mkdirSync: mk } = await import("node:fs");
+  const r = await rig({ mode: "subscription" }), jd = path.join(r.root, "jobs2", "2026-01-01-x"); mk(jd, { recursive: true });
+  wf(path.join(jd, "profile-snapshot.json"), JSON.stringify({ identity: { name: "Old Name", website: "https://x.example.org/" + "b".repeat(100_100) } }));
+  const before = IH.isIncomplete(r.db); await IH.seedFromJobs(r.db, path.join(r.root, "jobs2"), new Date(T0)); const after = IH.isIncomplete(r.db);
+  r.calls.length = 0; const gate = await r.rt.checkAd("We are hiring a marketing lead. " + "More text. ".repeat(30), {}), j = await r.pl.createJob("An ad about marketing. ".repeat(10), "text"); let blocked = ""; try { await r.pl.analyse(j); } catch (e: any) { blocked = String(e?.message ?? e); }
+  const mask = await r.rt.maskFor(priya);
+  ok("round 9 fail closed: a job snapshot with a value over the cap flags the list incomplete, and the ad check, the Analyst and the masker make no call / give nothing", !before && after && r.calls.length === 0 && gate.verdict === "unsure" && /privacy list/.test(gate.why ?? "") && mask === null);
+  IH.clearIncomplete(r.db); const fine = await r.rt.maskFor(priya); ok("round 9 fail closed: once nothing is outstanding the sends work again", !IH.isIncomplete(r.db) && typeof fine === "function"); void blocked; r.cleanup();
+}
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

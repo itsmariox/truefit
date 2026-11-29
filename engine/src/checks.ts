@@ -41,8 +41,11 @@ export function sanitise(text: string, maxChars: number): { text: string; trunca
   return { text: cleaned.slice(0, maxChars), truncated: cleaned.length > maxChars, removedTags };
 }
 
+// THE rule for any text that can reach a model or a message built from model text: the person's own details are masked in the WHOLE value FIRST, and only then is it cut, sampled or shortened.
+// A private value cut in half at a limit would no longer be recognised. Keep the original for local-only uses (checks, review, display).
+export const maskThenCap = (text: unknown, max: number, mask?: (t: string) => string): string => { const s = String(text ?? ""); return (mask ? mask(s) : s).slice(0, max); };
 // One line of plain text: no control characters, no zero-width tricks, capped.
-export const oneLine = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u001f\u007f​-‏‪-‮⁠﻿]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+export const oneLine = (s: unknown, max: number, mask?: (t: string) => string) => (mask ? mask(String(s ?? "")) : String(s ?? "")).replace(/[\u0000-\u001f\u007f​-‏‪-‮⁠﻿]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 // A token never reaches a log or a message.
 export function redact(text: unknown, max = 400): string {

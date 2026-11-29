@@ -37,6 +37,7 @@ export type PipelineConfig = { accent: Accent; resumeProfile: "snapshot" | "curr
 export type PipelineDeps = {
   jobsDir: string;                                  // REQUIRED: never guessed, so a run can never write jobs into the wrong place
   profile: Profile;                                 // the user's current profile; each job keeps its own snapshot (see config.resumeProfile)
+  maskFor?: (profile: Profile) => Promise<(t: string) => string>; // the masker of everything the person has saved (the privacy list); throws when it cannot be loaded, and nothing is sent
   runnerFor: (profile: Profile) => AgentRunner;     // a runner bound to ONE profile (the job's)
   renderer: PdfRenderer; fonts: FontUrls; config: PipelineConfig; now?: () => Date;
   onStep?: (e: { jobId: string; scope: string; name: string; phase: "start" | "done" }) => void; // a step of a run begins or ends (the app shows which agent is working); never called for a kept step; an error in it never breaks a job
@@ -163,20 +164,20 @@ export function guaranteedText(profile: Profile, ctx: ProfilePersona, rewordedId
   const roles = profile.roles.filter((r) => r.status === "verified").flatMap((r) => [r.title, r.company, r.location, `${r.title}, ${r.company}`]);
   return [...ctx.archetypes.map((a) => a.headline), ...ctx.bullets.filter((b) => !reworded.has(b.id)).map((b) => b.text), ...ctx.skills.allowed, ...roles, ...profile.education.filter((e) => e.status === "verified").map((e) => e.text), ...Object.values(extraLines(profile.extras)).flat(), ...profile.rules.location.cvLocationLines].join("\n");
 }
-export function verifyChecker(ch: any, profileText: string, guaranteed = "", rewriteIds: string[] = []): { pass: boolean; problems: string[] } {
-  const problems: string[] = [];
+export function verifyChecker(ch: any, profileText: string, guaranteed = "", rewriteIds: string[] = [], mask?: (t: string) => string): { pass: boolean; problems: string[] } {
+  const problems: string[] = [], L = (s: unknown, max: number) => oneLine(s, max, mask); // the whole value is masked BEFORE it is shortened: these problems go back into the next prompt
   // Light-rewording mode: the Checker must give a verdict for EVERY reworded bullet that is printed; a missing verdict is a failure, never a pass.
   for (const id of rewriteIds) {
     const v = (ch?.rewrite_checks ?? []).find((x: any) => x?.id === id);
     if (!v) problems.push(`reworded bullet ${id}: the Checker did not review it`);
-    else if (!v.supported) problems.push(`reworded bullet ${id}: ${oneLine(v.problem, 260) || "it says more than the original"}`);
+    else if (!v.supported) problems.push(`reworded bullet ${id}: ${L(v.problem, 260) || "it says more than the original"}`);
   }
   for (const c of ch?.claims ?? []) {
     if (!c.supported && guaranteed && isGuaranteed(String(c.claim ?? ""), guaranteed)) continue;
-    if (!c.supported) problems.push(`${oneLine(c.claim, 160)}: ${oneLine(c.problem, 260) || "not supported by the profile"}`);
-    else if (!quoteExists(profileText, String(c.evidence_quote ?? ""))) problems.push(`${oneLine(c.claim, 120)}: the Checker's evidence quote is not in the profile`);
+    if (!c.supported) problems.push(`${L(c.claim, 160)}: ${L(c.problem, 260) || "not supported by the profile"}`);
+    else if (!quoteExists(profileText, String(c.evidence_quote ?? ""))) problems.push(`${L(c.claim, 120)}: the Checker's evidence quote is not in the profile`);
   }
-  for (const r of ch?.rule_breaks ?? []) problems.push(`rule: ${oneLine(r, 200)}`);
+  for (const r of ch?.rule_breaks ?? []) problems.push(`rule: ${L(r, 200)}`);
   if (!Array.isArray(ch?.claims) || ch.claims.length < 2) problems.push("the Checker returned too few claims to have checked the summary");
   // Code decides: the Checker's own "fail" counts only through the problems that survive the filter above.
   return { pass: problems.length === 0, problems: problems.slice(0, 12) };
@@ -264,7 +265,7 @@ export function createPipeline(d: PipelineDeps) {
       profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
     } else if (!(await stat(snap).catch(() => null))) await writeFile(snap, JSON.stringify(profile, null, 2), "utf8");
     // Redaction does not depend on the profile the job is scored with: the runner masks every hard fact ever saved (the identity history, see access/runtime.ts).
-    return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile) };
+    return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile), mask: d.maskFor ? await d.maskFor(profile) : undefined };
   }
 
   // A job started by an older version can hold a fact that is now on hold (its snapshot has a redaction placeholder in a fact). Such a job is READ-ONLY for model work: everything already made stays
@@ -307,7 +308,7 @@ export function createPipeline(d: PipelineDeps) {
     return guard(() => cur, "build", async () => {
       // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it: new snapshot, build starts over.
       if (o.refreshProfile) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
-      const { profile, ctx, run } = await context(cur);
+      const { profile, ctx, run, mask } = await context(cur);
       const dir = () => cur.dir;
       const P = stepper(dir, "build", (name, phase) => d.onStep?.({ jobId: cur.id, scope: "build", name, phase }));
       if (o.restart) await P.clear();
@@ -352,7 +353,7 @@ export function createPipeline(d: PipelineDeps) {
         await agent(run, dir(), "checker");
         const printed = await readJson(path.join(dir(), "selection.json")).catch(() => ({} as CvSelection));
         const rewordedIds = ((printed.rewrites ?? []) as { id: string }[]).map((r) => r.id);
-        return verifyChecker(await readJson(path.join(dir(), "checker.json")), ctx.text, guaranteedText(profile, ctx, rewordedIds), rewordedIds);
+        return verifyChecker(await readJson(path.join(dir(), "checker.json")), ctx.text, guaranteedText(profile, ctx, rewordedIds), rewordedIds, mask);
       });
 
       const c1 = await choose("w1", []);
@@ -413,7 +414,7 @@ export function createPipeline(d: PipelineDeps) {
   // ---- extras, on request only ----
   async function extra0(job: JobState, kind: Extra): Promise<string> {
     if (!EXTRAS.includes(kind)) throw new Error(`unknown extra "${kind}"`);
-    const { ctx, run } = await context(job);
+    const { ctx, run, mask } = await context(job);
     const dir = job.dir, P = stepper(() => dir, `extra:${kind}`, (name, phase) => d.onStep?.({ jobId: job.id, scope: `extra:${kind}`, name, phase })), problemsFile = path.join(dir, "extra-problems.json");
     if (!(await P.has("write:1"))) await rm(problemsFile, { force: true });
     const write = (tag: string) => P.step(`write:${tag}`, async () => { await agent(run, dir, "coach", kind); return coachMessage(dir, kind); });
@@ -426,7 +427,7 @@ export function createPipeline(d: PipelineDeps) {
         if (scan.length) return { problems: scan };
         await writeFile(path.join(dir, "check-text.txt"), text, "utf8");
         await agent(run, dir, "checker", "text");
-        return { problems: verifyChecker(await readJson(path.join(dir, "checker-text.json")), ctx.text).problems };
+        return { problems: verifyChecker(await readJson(path.join(dir, "checker-text.json")), ctx.text, "", [], mask).problems };
       });
       let v = await verify("1", msg);
       if (v.problems.length) {

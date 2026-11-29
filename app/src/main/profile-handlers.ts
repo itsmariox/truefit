@@ -27,7 +27,7 @@ export function createProfileHandlers(d: { host: Host; chooseCvFile?: () => Prom
     "profile:card": ({ key, action }) => { const c = core(), r = c.profile.cardAction(key, action); return r.ok ? { ok: true, profile: r.profile as never, updatedAt: r.updatedAt, overview: c.profile.overview() } : r; },
     "profile:importFile": async () => {
       const f = await d.chooseCvFile?.(); if (!f) return { status: "cancelled" };
-      const r = await readCvSource(f); return r.ok ? { status: "picked", text: r.text.slice(0, 200_000), kind: r.kind } : { status: "refused", reason: r.reason };
+      const r = await readCvSource(f); return r.ok ? (r.text.length > 200_000 ? { status: "refused", reason: "too_big" } : { status: "picked", text: r.text, kind: r.kind }) : { status: "refused", reason: r.reason };
     },
     "profile:import": async ({ text }) => {
       const c = core(), r = await c.profile.importCv(text);

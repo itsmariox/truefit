@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { createAccessRuntime } from "../../../../engine/src/access/runtime.ts";
+import { createAccessRuntime, PRIVACY_STOPPED_MESSAGE } from "../../../../engine/src/access/runtime.ts";
 import { localAdCheck } from "../../../../engine/src/access/adgate.ts";
 import { testConnection, type TestResult } from "../../../../engine/src/access/connect.ts";
 import { createSignIn, type SignInEvent, type SignInHandle, type SignInResult } from "../../../../engine/src/access/signin.ts";
@@ -30,7 +30,7 @@ import type { FontUrls } from "../../../../engine/src/cv/html.ts";
 import { describePause as catalogue, type PauseKind } from "../../../../engine/src/access/messages.ts";
 import type { Db } from "../../../../engine/src/store/db.ts";
 import { BACKUPS_DIR, JOBS_DIR, openStore, recoverFromBackup, startFresh } from "../../../../engine/src/store/open.ts";
-import { recordStoredProfile, seedFromJobs } from "../../../../engine/src/store/identity-history.ts";
+import { clearIncomplete, markIncomplete, recordStoredProfile, seedFromJobs } from "../../../../engine/src/store/identity-history.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2, saveProfile, saveProfileV2 } from "../../../../engine/src/store/profile-store.ts";
 import { migrateV1ToV2 } from "../../../../engine/src/profile-v2.ts";
 import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
@@ -105,7 +105,10 @@ async function createCore(d: CoreDeps, db: Db) {
   const listeners = new Set<(e: CoreEvent) => void>(); const emit = (e: CoreEvent) => { for (const l of [...listeners]) { try { l(e); } catch { /* a screen's handler never breaks the core */ } } };
   let profile: Profile | null = (() => { const p = loadProfile(db); return p.status === "ok" ? p.profile : null; })();
   // The identity history (every hard fact ever saved) is seeded here from the current profile and every existing job snapshot (read only): protection must not depend on what was saved after this version.
-  try { recordStoredProfile(db, now()); await seedFromJobs(db, jobsDir, now()); } catch { log("the identity history could not be seeded"); }
+  // A value that cannot be recorded leaves the list KNOWN incomplete: nothing is sent to any model until it is protected (the runtime checks it before every send).
+  clearIncomplete(db);
+  try { recordStoredProfile(db, now()); } catch { markIncomplete(db, "profile"); log("the identity history could not record the saved profile"); }
+  try { await seedFromJobs(db, jobsDir, now()); } catch { markIncomplete(db, "jobs"); log("the identity history could not be seeded from the jobs"); }
   let shuttingDown = false, watcher: WatchHandle | null = null, signIn: SignInHandle | null = null;
 
   // ---- upgrade clean-up (v0.0.2): the API-key way to connect, the notices and the spend limit are gone ----
@@ -124,7 +127,7 @@ async function createCore(d: CoreDeps, db: Db) {
   const signInController = d.claudeBinary ? createSignIn({ binary: d.claudeBinary, env: minimalEnv(d.base.env ?? process.env, { configDir: d.base.configDir }), confirm: statusCheck, onSignedIn: () => runtime.access.signedIn() }) : null;
 
   // ---- pipeline (rebuilt when the profile changes) ----
-  const makePipeline = (p: Profile) => createPipeline({ jobsDir, profile: p, runnerFor: runtime.runnerFor, renderer: d.renderer, fonts: d.fonts, config: d.pipelineConfig, now, onStep: (e) => emit({ type: "step", ...e }), onJobChange: (j) => { try { upsertJob(db, j); } catch (e) { log(`index update failed (${(e as Error).name})`); } emit({ type: "job", job: j }); } });
+  const makePipeline = (p: Profile) => createPipeline({ jobsDir, profile: p, runnerFor: runtime.runnerFor, maskFor: async (pr) => { const m = await runtime.maskFor(pr); if (!m) throw new Error(PRIVACY_STOPPED_MESSAGE); return m; }, renderer: d.renderer, fonts: d.fonts, config: d.pipelineConfig, now, onStep: (e) => emit({ type: "step", ...e }), onJobChange: (j) => { try { upsertJob(db, j); } catch (e) { log(`index update failed (${(e as Error).name})`); } emit({ type: "job", job: j }); } });
   let pipeline = profile ? makePipeline(profile) : null;
   // After any save the active profile is exactly what was STORED (the engine may have held a fact back for review), never the copy that was submitted.
   const installStored = () => { const r = loadProfile(db); if (r.status === "ok") { profile = r.profile; pipeline = makePipeline(profile); } };
@@ -249,8 +252,10 @@ async function createCore(d: CoreDeps, db: Db) {
       // CV import (phase 5b): the text (contact details removed by code) goes to Claude once; the answer is merged into a COPY of the profile as DRAFT items and handed back WITHOUT saving: the
       // screen shows it as unsaved changes for the user to review. Nothing here ever marks anything verified.
       async importCv(raw: string): Promise<{ ok: true; profile: Profile; added: { roles: number; bullets: number; skills: number; education: number }; notFromCv: number; dropped: number; upgraded: number; proposedName: string | null; updatedAt: string } | { ok: false; reason: "too_short" | "claude"; kind?: "auth" | "rate_limit" | "unavailable" | "account" | "setup" | "isolation" | "other" }> {
-        const text = maskForImport(raw); if (text.length < 80) return { ok: false, reason: "too_short" };
         const base: Profile = profile ? JSON.parse(JSON.stringify(profile)) : emptyProfile();
+        // The WHOLE text is masked with the privacy list FIRST; only then does the import cut it to its limit. Nothing is sent when the list cannot be trusted.
+        const whole = await runtime.maskFor(base); if (!whole) return { ok: false, reason: "claude", kind: "other" };
+        const text = maskForImport(whole(String(raw))); if (text.length < 80) return { ok: false, reason: "too_short" };
         const dir = await mkdtemp(path.join(d.tmpDir ?? os.tmpdir(), "cvapp-import-"));
         try {
           await writeFile(path.join(dir, "cv-source.txt"), text, { mode: 0o600 });

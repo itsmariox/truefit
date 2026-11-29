@@ -91,13 +91,19 @@ export function validateHistory(rows: unknown, now: Date): { ok: true; rows: His
   }
   return { ok: true, rows: out };
 }
+// KNOWN INCOMPLETE: a recognised hard fact (a profile or a job snapshot) that could not be recorded (over the cap, or a write failure). While any is outstanding nothing is sent to any model.
+// Held per open database; start-up (and each re-check) rebuilds it, so it is true again after a restart until the value is gone or fits.
+const incomplete = new WeakMap<Db, Set<string>>();
+export const markIncomplete = (db: Db, why: string): void => { let s = incomplete.get(db); if (!s) incomplete.set(db, (s = new Set())); s.add(why); };
+export const clearIncomplete = (db: Db): void => { incomplete.delete(db); };
+export const isIncomplete = (db: Db): boolean => (incomplete.get(db)?.size ?? 0) > 0;
 // Start-up: every existing job snapshot (and the current profile) is read, nothing is written to a job folder.
 export async function seedFromJobs(db: Db, jobsDir: string, now: Date): Promise<number> {
   let n = 0;
   for (const f of await readdir(jobsDir).catch(() => [] as string[])) {
     try {
       const snap = JSON.parse(await readFile(path.join(jobsDir, f, "profile-snapshot.json"), "utf8")) as { identity?: OwnFacts }; // the old and the new snapshot shapes both keep their details under `identity`
-      if (snap?.identity) { recordFacts(db, snap.identity, now); n++; }
+      if (snap?.identity) { try { recordFacts(db, snap.identity, now); n++; } catch { markIncomplete(db, `job ${f}`); } } // recognised facts that cannot be recorded: the list is known incomplete (sends are blocked)
     } catch { /* a job without a readable snapshot has nothing to add */ }
   }
   return n;
