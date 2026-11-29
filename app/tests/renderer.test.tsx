@@ -10,7 +10,7 @@ import { ACCENTS } from "../../engine/src/cv/html.ts";
 import { STARTUP_COPY } from "../src/renderer/startup-messages.ts";
 import { BUILD } from "../src/renderer/jobs-messages.ts";
 import { PROFILE } from "../src/renderer/profile-messages.ts";
-import { CARD, DUPLICATE, JOB_NEW, NEW_JOB, REFUSED } from "../src/renderer/jobs-messages.ts";
+import { CARD, DUPLICATE, JOB_NEW, NEW_JOB, REFUSED, SCORES } from "../src/renderer/jobs-messages.ts";
 vi.mock("../src/renderer/mic.ts", () => ({ micSupported: () => true, startMic: async () => { const m = (globalThis as any).__mic ?? {}; if (m.deny) { const e = new Error("denied"); e.name = "NotAllowedError"; throw e; } m.started = (m.started ?? 0) + 1; return { stop: async () => m.audio ?? "AAAA", snapshot: () => m.audio ?? "AAAA" }; } }));
 import type { CvAppBridge, Result } from "../src/shared/contract.ts";
 
@@ -147,12 +147,13 @@ describe("the Connect screen", () => {
 const sideJob = async (name: RegExp) => within(await screen.findByRole("complementary", { name: "Jobs" })).findByRole("button", { name }); // the New job page lists recent jobs again, so look in the sidebar
 describe("New job and the Job screen", () => {
   const paste = async (value: string) => { fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send })); };
-  it("pasting an ad makes a job, opens it while it is being read, and then shows the verdict card with Build CV, Skip and Analyse again", async () => {
+  it("pasting an ad makes a job, opens it while it is being read, and then shows the three scores with Build CV, Skip and Analyse again in the action bar", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     await paste("A marketing role at Acme, weekly emails and reporting.");
     await screen.findByTestId("working");
-    const card = await screen.findByTestId("verdict", undefined, { timeout: 5000 });
-    expect(card.getAttribute("data-verdict")).toBe("apply");
+    const card = await screen.findByTestId("scores", undefined, { timeout: 5000 });
+    expect(screen.getByTestId("take-value").textContent).toBe(SCORES.take.ok); expect(screen.getByTestId("score-fit").textContent).toContain("78");
+    expect(screen.queryByTestId("dock")).toBeNull(); expect(screen.queryByLabelText("Job ad or link")).toBeNull(); // no input for another ad on a job page
     expect((screen.getByRole("button", { name: CARD.build }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByRole("button", { name: CARD.skip })).toBeTruthy(); expect(screen.getByRole("button", { name: CARD.again })).toBeTruthy();
   });
@@ -170,7 +171,7 @@ describe("New job and the Job screen", () => {
     render(<App bridge={createMockBridge("jobs")} />);
     await paste("hi"); expect(await screen.findByText(REFUSED.too_short.title)).toBeTruthy();
     expect(screen.queryByTestId("working")).toBeNull(); expect(document.body.textContent).not.toMatch(/Error|undefined/);
-    fireEvent.click(screen.getByRole("button", { name: NEW_JOB.tryAnyway })); await screen.findByTestId("working"); await screen.findByTestId("verdict", undefined, { timeout: 5000 });
+    fireEvent.click(screen.getByRole("button", { name: NEW_JOB.tryAnyway })); await screen.findByTestId("working"); await screen.findByTestId("scores", undefined, { timeout: 5000 });
   });
   it("a recipe is refused as not a job ad, the text stays in the box, and the notice offers Try anyway", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
@@ -182,21 +183,25 @@ describe("New job and the Job screen", () => {
     await paste("Marketing executive at Acme"); // equals a sample job's text
     await screen.findByText(DUPLICATE.title);
     expect(screen.getByRole("button", { name: DUPLICATE.open })).toBeTruthy(); fireEvent.click(screen.getByRole("button", { name: DUPLICATE.open }));
-    await screen.findByTestId("verdict");
+    await screen.findByTestId("scores");
   });
-  it("a job that breaks one of the user's own rules says so, recommends skipping, and still leaves the decision to the user", async () => {
+  it("a job you can't take shows three scores, none of them a verdict: skills fit, Can you take it (No, with the ad's own words) and Job match as counts", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.click(await sideJob(/Brightwell/));
-    await screen.findByTestId("verdict");
-    expect(screen.getByText(CARD.breaks.title)).toBeTruthy(); expect(screen.getByText(CARD.breaks.body)).toBeTruthy();
-    expect(screen.getByTestId("rules").textContent).toContain("Doesn't match");
-    expect(screen.getByRole("button", { name: CARD.again })).toBeTruthy();
+    await screen.findByTestId("scores");
+    expect(screen.getByTestId("score-fit").textContent).toContain("31");
+    expect(screen.getByTestId("take-value").textContent).toBe(SCORES.take.blocked);
+    expect(screen.getByTestId("take-quotes").textContent).toContain("unable to offer visa sponsorship");
+    expect(screen.getByTestId("match-value").textContent).toBe("1 met · 2 not met");
+    expect(screen.getByTestId("match-items").textContent).toContain("Pay");
+    expect(document.body.textContent).not.toMatch(/Apply\b|Long shot/);
+    expect(screen.getByTestId("action-bar").textContent).toContain(CARD.skip);
   });
-  it("the sidebar groups jobs ('Needs you' first), and every verdict dot has a text name", async () => {
+  it("the sidebar groups jobs ('Needs you' first), and the one marker on a job has a text name (and nothing is shown for a job you can take)", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     await screen.findAllByTestId("job-row");
     expect(screen.getByRole("region", { name: CARD.listNeeds })).toBeTruthy(); expect(screen.getByRole("region", { name: CARD.listRecent })).toBeTruthy();
-    const names = screen.getAllByRole("img").map((i) => i.getAttribute("aria-label")); expect(names).toEqual(expect.arrayContaining(["Apply", "Long shot", "Skip", "Needs you"]));
+    const names = screen.getAllByRole("img").map((i) => i.getAttribute("aria-label")); expect(names).toEqual(expect.arrayContaining(["Needs you", "Unclear", "Can't take it"])); expect(names).not.toContain("Apply");
   });
   it("a paused job shows the approved pause message with Resume, and the page never starts it by itself", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
@@ -215,7 +220,7 @@ describe("no notifications", () => {
   it("a finished analysis shows no banner or toast anywhere: there are no in-app notifications any more", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value: "A marketing role at Acme, brand new text." } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send }));
-    await screen.findByTestId("verdict", undefined, { timeout: 5000 });
+    await screen.findByTestId("scores", undefined, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: "History" })); await new Promise((r) => setTimeout(r, 300));
     expect(screen.queryByTestId("toast")).toBeNull(); expect(screen.queryByTestId("toasts")).toBeNull();
   });
@@ -473,7 +478,7 @@ describe("My profile", () => {
 });
 
 describe("Build CV and extras", () => {
-  const open = async (name: RegExp) => { fireEvent.click(await sideJob(name)); await screen.findByTestId("verdict"); };
+  const open = async (name: RegExp) => { fireEvent.click(await sideJob(name)); await screen.findByTestId("scores"); };
   it("Build CV shows the working state and then 'Your CV is ready' with Open, Show in Finder and Build again", async () => {
     render(<App bridge={createMockBridge("jobs")} />); await open(/Acme/);
     fireEvent.click(screen.getByTestId("build")); await screen.findByText(BUILD.working);
@@ -484,7 +489,7 @@ describe("Build CV and extras", () => {
   it("a missing fact is asked in plain words, with 'build again', 'build without it' and a way to My profile", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value: "A marketing role with a question about budgets, new ad." } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send }));
-    await screen.findByTestId("verdict", undefined, { timeout: 5000 }); fireEvent.click(screen.getByTestId("build"));
+    await screen.findByTestId("scores", undefined, { timeout: 5000 }); fireEvent.click(screen.getByTestId("build"));
     const ask = await screen.findByTestId("needs-fact", undefined, { timeout: 5000 }); expect(ask.textContent).toContain("paid search budget"); expect(screen.queryByText("Resume")).toBeNull(); // one set of actions only: the fact card has its own buttons, no second "Resume" banner
     for (const n of [BUILD.fact.added, BUILD.fact.without, BUILD.fact.profile]) expect(screen.getByRole("button", { name: n })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: BUILD.fact.without })); await screen.findByTestId("built", undefined, { timeout: 5000 });
@@ -492,7 +497,7 @@ describe("Build CV and extras", () => {
   it("a CV that does not fit one page offers a shorter version or a longer one, and the user chooses", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.change(await screen.findByLabelText("Job ad or link"), { target: { value: "A marketing role, layout test, new ad text." } }); fireEvent.click(screen.getByRole("button", { name: NEW_JOB.send }));
-    await screen.findByTestId("verdict", undefined, { timeout: 5000 }); fireEvent.click(screen.getByTestId("build"));
+    await screen.findByTestId("scores", undefined, { timeout: 5000 }); fireEvent.click(screen.getByTestId("build"));
     const ask = await screen.findByTestId("needs-layout", undefined, { timeout: 5000 }); expect(ask.textContent).toContain("2 pages"); expect(ask.textContent).toMatch(/^The CV doesn't fit on one page[A-Z]/); expect(screen.queryByText("Resume")).toBeNull(); // the reason starts with a capital letter
     fireEvent.click(screen.getByRole("button", { name: BUILD.layout.shorter })); await screen.findByTestId("built", undefined, { timeout: 5000 });
   }, 15000);
@@ -546,12 +551,12 @@ describe("History and Settings", () => {
     fireEvent.click(screen.getByTestId("history-more")); await waitFor(() => expect(screen.getAllByTestId("history-row").length).toBe(450));
     expect(screen.queryByTestId("history-more")).toBeNull();
   });
-  it("History lists the jobs with verdict and fit, searches by company, filters by verdict and opens a job", async () => {
+  it("History lists the jobs with skills fit and one can-you-take-it marker, searches by company, filters by can-you-take-it and opens a job", async () => {
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.click(await screen.findByRole("button", { name: "History" })); await screen.findByTestId("history");
     await waitFor(() => expect(screen.getAllByTestId("history-row").length).toBe(4)); expect(screen.getByTestId("history-summary").textContent).toMatch(/4 jobs, 3 analysed/);
     fireEvent.change(screen.getByLabelText("Search jobs"), { target: { value: "lark" } }); await waitFor(() => expect(screen.getAllByTestId("history-row").length).toBe(1));
-    fireEvent.change(screen.getByLabelText("Search jobs"), { target: { value: "" } }); choose("Any verdict", "Skip");
+    fireEvent.change(screen.getByLabelText("Search jobs"), { target: { value: "" } }); choose("Can you take it", "Can you take it: No");
     await waitFor(() => expect(screen.getAllByTestId("history-row").length).toBe(1));
     fireEvent.click(screen.getByTestId("history-row")); await screen.findByTestId("job-detail");
   });
@@ -726,13 +731,13 @@ describe("My profile page", () => {
 describe("first-run guide", () => {
   it("a new user sees the guide before anything else: the promise, a sample verdict, no way to skip the whole guide, and nothing of the app reachable", async () => {
     render(<App bridge={createMockBridge("onboarding")} />);
-    const ob = await screen.findByTestId("onboarding"); expect(ob.textContent).toContain("Know if a job is worth it before you apply."); expect(screen.getByRole("img", { name: "Fit 78%" })).toBeTruthy();
+    const ob = await screen.findByTestId("onboarding"); expect(ob.textContent).toContain("Know how a job fits before you apply."); expect(screen.getByRole("img", { name: "Skills fit 78%" })).toBeTruthy();
     expect(screen.queryByTestId("onboarding-skip")).toBeNull(); expect(screen.queryByText("Skip setup")).toBeNull(); expect(ob.querySelector(".topbar-title")).toBeNull(); expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
   });
   it("the steps run welcome, how it stays honest, connect Claude, start your profile; Back works; Connect needs a connection (there is no way to skip it)", async () => {
     render(<App bridge={createMockBridge("onboarding")} />);
     fireEvent.click(await screen.findByTestId("ob-next")); expect((await screen.findByTestId("onboarding")).textContent).toContain("Only what's true leaves your profile.");
-    fireEvent.click(screen.getByRole("button", { name: "Back" })); expect(screen.getByTestId("onboarding").textContent).toContain("Know if a job is worth it");
+    fireEvent.click(screen.getByRole("button", { name: "Back" })); expect(screen.getByTestId("onboarding").textContent).toContain("Know how a job fits");
     fireEvent.click(screen.getByTestId("ob-next")); fireEvent.click(screen.getByTestId("ob-next"));
     await screen.findByTestId("connect"); expect((screen.getByTestId("ob-next") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Do this later" })).toBeNull(); expect(screen.queryByText("Skip setup")).toBeNull(); // no way past Connect without connecting
@@ -856,7 +861,7 @@ describe("ChatGPT on the Connect screen", () => {
     (bridge as { invoke: unknown }).invoke = async (c: string, r?: { url?: string }) => { if (c === "app:openLink" && r?.url) opened.push(r.url); return (inner as never as (c: string, r?: unknown) => Promise<unknown>)(c, r); };
     render(<App bridge={bridge} />);
     fireEvent.click(await within(await screen.findByRole("complementary", { name: "Jobs" })).findByRole("button", { name: /Bramble/ }));
-    const card = (await screen.findByText("Usage limit reached")).closest("section")!;
+    await screen.findByText("Usage limit reached"); const card = screen.getByTestId("action-bar");
     const names = within(card).getAllByRole("button").map((b) => b.textContent); expect(names.slice(0, 2)).toEqual(["Manage usage", "Resume"]);
     fireEvent.click(within(card).getByRole("button", { name: "Manage usage" })); await waitFor(() => expect(opened).toEqual(["https://chatgpt.com/settings/usage"]));
   });

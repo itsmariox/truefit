@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { startApp } from "../src/main/core/app-core.ts";
 import { createHost } from "../src/main/core/host.ts";
-import { createJobsHandlers, eventChangesLists, toVerdict } from "../src/main/jobs-handlers.ts";
+import { createJobsHandlers, eventChangesLists, toAnalysis } from "../src/main/jobs-handlers.ts";
+import { jobScores } from "../../engine/src/job-view.ts";
 import type { UiJobRow } from "../src/shared/contract.ts";
 import { rig, priya } from "./core-rig.ts";
 let failures = 0;
@@ -40,7 +41,7 @@ try {
   for (const j of [wasDown, forcedJ]) if (j.outcome === "created") await h["jobs:skip"]({ id: j.job.id });
   const a = await h["jobs:analyse"]({ id: c1.job.id }); await settle(() => core);
   const d1 = await h["jobs:get"]({ id: c1.job.id });
-  ok("4. analysing runs through the queue; the job now shows its title, an 'apply' verdict with fit, the checked rules and Claude's plain message", a.queued && d1?.status === "analysed" && d1.title === "Acme Retail, Marketing Executive" && d1.verdict?.verdict === "apply" && d1.verdict.fit === 70 && Array.isArray(d1.verdict.rules) && typeof d1.coach === "string" && d1.coach.includes("70%") && d1.pause === null && d1.queue === null);
+  ok("4. analysing runs through the queue; the job now shows its title, the THREE scores (skills fit from the requirements, Can you take it, Job match) and Claude's plain message, and no verdict label", a.queued && d1?.status === "analysed" && d1.title === "Acme Retail, Marketing Executive" && d1.analysis?.fit.state === "known" && d1.analysis.fit.percent === 100 && d1.analysis.take.status === "unclear" && d1.analysis.match.state === "known" && !JSON.stringify(d1).match(/long_shot|"verdict"/) && typeof d1.coach === "string" && d1.pause === null && d1.queue === null);
   ok("5. the page was told about the change (a 'jobs:changed' push with the job's new title)", pushes.length > 0 && pushes.some((r) => r.some((x) => x.id === c1.job.id && x.title.startsWith("Acme Retail"))));
   const dup = await h["jobs:create"]({ text: AD("Acme Retail").toUpperCase(), force: undefined });
   ok("6. the same ad again is a 'duplicate' pointing at the existing job (open it, or Analyse again)", dup.outcome === "duplicate" && dup.existing.id === c1.job.id);
@@ -67,7 +68,7 @@ try {
   await h["jobs:skip"]({ id: c4.job.id });
   ok("14. Skip marks the job as skipped", (await h["jobs:get"]({ id: c4.job.id }))?.status === "skipped");
   ok("15. an unknown job id is refused (no crash, no path built from it)", await thrown(() => h["jobs:analyse"]({ id: "../../etc" })) && await thrown(() => h["jobs:skip"]({ id: "nope" })) && (await h["jobs:get"]({ id: "nope" })) === null);
-  ok("16. the verdict card is built defensively: garbage or missing analysis gives no card, long text is cut, odd rule statuses are dropped", toVerdict(null) === null && toVerdict({ verdict: "maybe", fit_percent: 50 }) === null && (toVerdict({ verdict: "skip", fit_percent: 250, fit_note: "x".repeat(5000), constraint_checks: [{ rule: "salary", status: "fail", note: "n" }, { rule: "a", status: "weird", note: "" }, null], strengths: [{ text: "s" }, {}], gaps: [{ gap: "g", handle: "h" }, {}] })?.fit === 100) && toVerdict({ verdict: "skip", fit_percent: 20, fit_note: "x".repeat(5000), constraint_checks: [{ rule: "salary", status: "fail", note: "n" }, { rule: "a", status: "weird", note: "" }, null] })!.rules.length === 1 && toVerdict({ verdict: "skip", fit_percent: 20, fit_note: "x".repeat(5000) })!.fitNote.length === 600);
+  ok("16. the analysis card is built defensively: garbage or missing analysis gives no card, long text is cut, an unreadable score is 'unavailable'", toAnalysis(null, jobScores(null, null)) === null && toAnalysis({ company: "x" }, jobScores({ company: "x" }, null)) === null && toAnalysis({ requirements: [], summary: "x".repeat(5000), fit_percent: 20 }, jobScores({ requirements: [], summary: "x".repeat(5000), fit_percent: 20 }, null))!.summary.length === 900 && toAnalysis({ requirements: [], fit_percent: 20 }, jobScores({ requirements: [], fit_percent: 20 }, null))!.take.status === "unavailable");
   { // review 2026-11-18: a failure note that quotes a file path must not carry it to the page; step events must not trigger list rescans
     const jd = path.join(root, "data", "jobs"); for (const f of readdirSync(jd)) { const sj = path.join(jd, f, "status.json"); try { const st = JSON.parse(readFileSync(sj, "utf8")); if (st.id === c1.job.id) { st.note = "could not read /Users/someone/Library/Application Support/Truefit/data/jobs/ab12/analysis.json (disk)"; writeFileSync(sj, JSON.stringify(st)); } } catch { /* not a job folder */ } }
     const dn: any = await h["jobs:get"]({ id: c1.job.id });
@@ -81,7 +82,7 @@ try {
     for (const k of ["cover-note", "interview-prep", "recruiter-message", "company-brief"]) writeFileSync(path.join(jd, `coach-${k}.json`), JSON.stringify({ message: `old ${k}` }));
     for (const f of ["cv.pdf", "cv-v1.pdf", "cv-v2.pdf"]) writeFileSync(path.join(jd, f), "%PDF-old");
     const calls0 = R.script.calls + R.script.gateCalls, det = await core.jobs.detail(c1.job.id), page = await h["jobs:get"]({ id: c1.job.id });
-    ok("17b. an old job with a held fact: the job detail still shows all 4 extras, the verdict, the CV and both versions, and opening it made no call", Object.keys(det!.extras).length === 4 && det!.pdf === true && det!.versions === 2 && det!.analysis?.verdict === "apply" && page!.extras.length === 4 && page!.build.pdf === true && R.script.calls + R.script.gateCalls === calls0 && readdirSync(jd).includes("profile-snapshot.json"));
+    ok("17b. an old job with a held fact: the job detail still shows all 4 extras, the saved fit, the CV and both versions, and opening it made no call", Object.keys(det!.extras).length === 4 && det!.pdf === true && det!.versions === 2 && (det!.scores.fit.state === "known" && det!.scores.legacy) && page!.extras.length === 4 && page!.build.pdf === true && R.script.calls + R.script.gateCalls === calls0 && readdirSync(jd).includes("profile-snapshot.json"));
   }
   { // the same held job through the desktop handlers and through the Telegram pipeline (which runs through the queue): refused before any call, nothing written
     const jd = (await core.jobs.get(c1.job.id))!.dir, snap = (d: string) => readdirSync(d).sort().map((f) => `${f}:${readFileSync(path.join(d, f)).toString("base64")}`).join("|"), before = snap(jd), calls0 = R.script.calls + R.script.gateCalls;

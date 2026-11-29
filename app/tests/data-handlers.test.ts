@@ -17,15 +17,15 @@ try {
   let importFile: string | null = null, changed = 0;
   let textDest: string | null = null, suggestedSeen = "", formatSeen = "", pdfHtml = "";
   let h = createDataHandlers({ host, version: "9.9.9", chooseExportFile: async () => dest, chooseTextFile: async (suggested, format) => { suggestedSeen = suggested; formatSeen = format; return textDest; }, renderPdf: async (html) => { pdfHtml = html; return Buffer.from("%PDF-1.4 fake pdf body"); }, chooseImportFile: async () => importFile, jobsChanged: () => { changed++; }, setLoginItem: (on) => login.push(on), setAppearance: (v) => looks.push(v), afterDelete: () => { quits++; } });
-  const hs = (o: Partial<{ text: string; verdict: "apply" | "long_shot" | "skip"; sort: "newest" | "oldest" | "fit" | "company"; offset: string }>) => h["history:search"]({ text: "", verdict: undefined, sort: undefined, offset: undefined, ...o });
+  const hs = (o: Partial<{ text: string; take: "ok" | "unclear" | "blocked"; sort: "newest" | "oldest" | "fit" | "company"; offset: string }>) => h["history:search"]({ text: "", take: undefined, sort: undefined, offset: undefined, ...o });
   const jobs = createJobsHandlers({ host, push: () => undefined, fetchAd: async () => { throw new Error("no"); } });
   for (const [n, t] of [["Acme", "marketing at Acme"], ["Larkfield", "marketing at Larkfield"]] as const) { R.script.company = n; const c = await jobs["jobs:create"]({ text: `A role description for ${t}. `.repeat(8), force: undefined }); if (c.outcome !== "created") throw new Error("c"); await jobs["jobs:analyse"]({ id: c.job.id }); await settle(core); }
-  const all = await hs({ text: "", verdict: undefined, sort: undefined });
-  ok("1. History lists every analysed job with its title, verdict and fit; the page gets rows, never folders", all.total === 2 && all.rows.every((r) => r.verdict === "apply" && r.fit === 70 && r.id.length > 3) && !JSON.stringify(all).includes(root));
-  ok("2. search finds by company (start of a word) and the filters and sort work", (await hs({ text: "lark", verdict: undefined, sort: undefined })).total === 1 && (await hs({ text: "", verdict: "skip", sort: undefined })).total === 0 && (await hs({ text: "", verdict: "apply", sort: "company" })).rows[0].title.startsWith("Acme"));
-  ok("3. a search typed with odd characters is made safe (no error, no match)", (await hs({ text: '"; DROP TABLE jobs; --', sort: undefined, verdict: undefined })).total === 0 && (await hs({ text: "", verdict: undefined, sort: undefined })).total === 2);
+  const all = await hs({ text: "", take: undefined, sort: undefined });
+  ok("1. History lists every analysed job with its title, skills fit and can-you-take-it marker; the page gets rows, never folders", all.total === 2 && all.rows.every((r) => r.analysed && r.take === "unclear" && r.fit === 100 && r.id.length > 3) && !JSON.stringify(all).includes(root));
+  ok("2. search finds by company (start of a word) and the filters and sort work", (await hs({ text: "lark", take: undefined, sort: undefined })).total === 1 && (await hs({ text: "", take: "blocked", sort: undefined })).total === 0 && (await hs({ text: "", take: "unclear", sort: "company" })).rows[0].title.startsWith("Acme"));
+  ok("3. a search typed with odd characters is made safe (no error, no match)", (await hs({ text: '"; DROP TABLE jobs; --', sort: undefined, take: undefined })).total === 0 && (await hs({ text: "", take: undefined, sort: undefined })).total === 2);
   const sm = await h["history:summary"](undefined);
-  ok("4. the summary counts jobs, analysed jobs, the verdict split and the average fit", sm.jobs === 2 && sm.analysed === 2 && sm.apply === 2 && sm.avgFit === 70 && sm.built === 0);
+  ok("4. the summary counts jobs, analysed jobs, the can-you-take-it split and the average fit", sm.jobs === 2 && sm.analysed === 2 && sm.unclear === 2 && sm.blocked === 0 && sm.avgFit === 100 && sm.built === 0);
   const st = await h["settings:get"](undefined);
   ok("5. settings come with their allowed options and the app version", st.tone === "friendly" && st.tones.includes("concise") && st.accents.includes("oxford") && st.version === "9.9.9");
   const set = await h["settings:set"]({ patch: { tone: "concise", startAtLogin: true } });
@@ -66,13 +66,13 @@ try {
   // keep a copy, delete the jobs only, then restore from the copy
   dest = path.join(root, "keep.zip"); await h["data:export"](undefined); dest = null;
   const wrongJ = await h["data:deleteJobs"]({ phrase: "delete everything" }), jobsDirNow = path.join(root, "data", "jobs");
-  ok("9c. 'Delete jobs and CVs' needs its own phrase (the 'delete everything' phrase does not work for it)", !wrongJ.deleted && (await h["history:search"]({ text: "", verdict: undefined, sort: undefined, offset: undefined })).total === 2);
+  ok("9c. 'Delete jobs and CVs' needs its own phrase (the 'delete everything' phrase does not work for it)", !wrongJ.deleted && (await h["history:search"]({ text: "", take: undefined, sort: undefined, offset: undefined })).total === 2);
   const dj = await h["data:deleteJobs"]({ phrase: "Delete Jobs" });
-  ok("9d. it removes both jobs and their files, keeps the profile and settings, and tells the page to refresh", dj.deleted && dj.jobs === 2 && (await h["history:search"]({ text: "", verdict: undefined, sort: undefined, offset: undefined })).total === 0 && core.profile.get() !== null && core.settings.get().settings.tone === "concise" && changed === 1);
+  ok("9d. it removes both jobs and their files, keeps the profile and settings, and tells the page to refresh", dj.deleted && dj.jobs === 2 && (await h["history:search"]({ text: "", take: undefined, sort: undefined, offset: undefined })).total === 0 && core.profile.get() !== null && core.settings.get().settings.tone === "concise" && changed === 1);
   const none = await h["data:importPick"](undefined); importFile = path.join(root, "notazip.zip"); (await import("node:fs")).writeFileSync(importFile, "not a zip at all"); const badPick = await h["data:importPick"](undefined);
   ok("9e. cancelling the open dialog picks nothing; a file that is not an export is refused as invalid", none.status === "cancelled" && badPick.status === "invalid" && !(await h["data:importConfirm"]({ phrase: "replace everything" })).imported);
   importFile = path.join(root, "keep.zip"); const pick = await h["data:importPick"](undefined);
-  ok("9f. a real export is read and described (two jobs, with a profile) without changing anything", pick.status === "picked" && pick.jobs === 2 && pick.hasProfile && (await h["history:search"]({ text: "", verdict: undefined, sort: undefined, offset: undefined })).total === 0);
+  ok("9f. a real export is read and described (two jobs, with a profile) without changing anything", pick.status === "picked" && pick.jobs === 2 && pick.hasProfile && (await h["history:search"]({ text: "", take: undefined, sort: undefined, offset: undefined })).total === 0);
   { // review 2026-11-18: choosing another copy (even a cancelled or invalid one) forgets the earlier pick, so a typed phrase can't restore an old copy
     const keep = importFile; importFile = null; const cancelled = await h["data:importPick"](undefined); const refused = await h["data:importConfirm"]({ phrase: "Replace Everything" });
     ok("9f2. after a cancelled pick the earlier copy is forgotten: the typed phrase restores nothing", cancelled.status === "cancelled" && !refused.imported);
@@ -92,7 +92,7 @@ try {
   // the app reopens on the restored data (a new core on the same folder), as it would after the quit
   const hostB = createHost({ start: () => startApp(R.deps()), onReady: () => undefined }); await hostB.start();
   h = createDataHandlers({ host: hostB, version: "9.9.9", chooseExportFile: async () => dest, setLoginItem: (on) => login.push(on), afterDelete: () => { quits++; } });
-  ok("9i. after reopening, the restored jobs are in History again", (await h["history:search"]({ text: "", verdict: undefined, sort: undefined, offset: undefined })).total === 2);
+  ok("9i. after reopening, the restored jobs are in History again", (await h["history:search"]({ text: "", take: undefined, sort: undefined, offset: undefined })).total === 2);
   const tgDirBefore = existsSync(path.join(root, "data", "telegram")), secDirBefore = existsSync(path.join(root, "data", "secrets"));
   (await import("node:fs")).writeFileSync(path.join(root, "data", "notices.json"), JSON.stringify([{ id: "n1", kind: "analysed", jobId: "x", title: "Job analysed", body: "Company CANARYNOTICE, Role", at: "2026-01-01T00:00:00.000Z" }])); // the saved banners hold company and role names
   const qBase = quits; const no = await h["data:delete"]({ phrase: "delete" }), still = existsSync(path.join(root, "data", "app.db"));

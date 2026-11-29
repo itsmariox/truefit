@@ -65,8 +65,8 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
   const profile: Act[] = onOpenProfile ? [{ id: "profile", label: CARD.openProfile, onClick: onOpenProfile }] : [];
   const extrasActs: Act[] = EXTRA_KINDS.map(([k, label]) => ({ id: `extra-${k}`, label, testid: `extra-${k}`, on: job.extras.some((e) => e.kind === k), onClick: () => { if (job.extras.some((e) => e.kind === k)) setPickedExtra(k); else void extra(k); } })); // a saved one is opened, never written again
   let acts: Act[] = [], barNote = "";
-  if (job.queue?.state === "queued") { acts = [skip]; barNote = WAITING.queued(job.queue.position, job.queue.blocked); }
-  else if (active) barNote = job.build.state === "building" ? BUILD.working : WAITING.running;
+  if (job.queue?.state === "queued") { acts = [skip]; barNote = CARD.barQueued; }
+  else if (active) barNote = CARD.barBusy;
   else if (job.status === "paused") {
     const given = (job.pause?.actions ?? []).filter((a) => a.id === "open_account" || a.id === "resume");
     acts = [...given.filter((a) => a.id === "open_account").map((a): Act => ({ id: "manage", label: a.label, testid: "manage-usage", onClick: () => void bridge.invoke("app:openLink", { url: service() === "openai" ? "https://chatgpt.com/settings/usage" : "https://claude.ai/" }) })),
@@ -81,7 +81,7 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
     else acts = [{ id: "again", label: CARD.tryAgain, kind: "primary", testid: "try-again", onClick: () => void (v ? build() : run("jobs:analyse")) }, skip];
   }
   else if (job.status === "skipped") acts = [{ id: "again", label: CARD.again, kind: "primary", onClick: () => void run("jobs:analyse") }];
-  else if (job.status === "built") acts = [{ id: "open", label: BUILD.built.open, kind: "primary", testid: "open-cv", onClick: () => void bridge.invoke("jobs:openPdf", { id }) }, { id: "reveal", label: BUILD.built.reveal, onClick: () => void bridge.invoke("jobs:reveal", { id }) }, { id: "again", label: CARD.buildAgain, testid: "build", onClick: () => void build() }, ...extrasActs];
+  else if (job.status === "built") acts = [{ id: "open", label: BUILD.built.open, kind: "primary", testid: "open-cv", onClick: () => void bridge.invoke("jobs:openPdf", { id }) }, { id: "reveal", label: BUILD.built.reveal, onClick: () => void bridge.invoke("jobs:reveal", { id }) }, { id: "again", label: CARD.buildAgain, testid: "build-again", onClick: () => void build() }, ...extrasActs];
   else if (job.status === "analysed") acts = [{ id: "build", label: CARD.build, kind: "primary", testid: "build", onClick: () => void build() }, ...extrasActs, skip, { id: "reanalyse", label: CARD.again, onClick: () => void run("jobs:analyse") }];
 
   return (

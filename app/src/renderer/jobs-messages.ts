@@ -47,7 +47,7 @@ const SCORES_RAW = {
 // The one marker on a job in a list (nothing is shown when you can take it).
 const TAKE_MARK_RAW = { blocked: "Can't take it", unclear: "Unclear" } as const;
 const CARD_RAW = {
-  actions: "Actions for this job", why: "Summary", strengths: "What fits you", gaps: "Where you're thin", handle: "How to handle it", note: "Claude's note",
+  actions: "Actions for this job", barBusy: "Working. The actions for this job come back when it is done.", barQueued: "In the line. You can skip it while it waits.", why: "Summary", strengths: "What fits you", gaps: "Where you're thin", handle: "How to handle it", note: "Claude's note",
   build: "Build CV", buildAgain: "Build again", skip: "Skip this job", again: "Analyse again", resume: "Resume", tryAgain: "Try again", openProfile: "Open My profile", manage: "Manage usage",
   listNeeds: "Needs you", listRecent: "Recent", listEmpty: "Your jobs will appear here.",
 };

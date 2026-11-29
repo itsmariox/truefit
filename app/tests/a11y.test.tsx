@@ -31,7 +31,7 @@ describe("accessibility (axe)", () => {
   });
   it("New job, a job's verdict, History, Settings", async () => {
     render(<App bridge={createMockBridge("jobs")} />); await screen.findByTestId("new-job-form"); expect(await violations()).toEqual([]);
-    fireEvent.click(await within(await screen.findByRole("complementary", { name: "Jobs" })).findByRole("button", { name: /Brightwell/ })); await screen.findByTestId("verdict"); expect(await violations()).toEqual([]);
+    fireEvent.click(await within(await screen.findByRole("complementary", { name: "Jobs" })).findByRole("button", { name: /Brightwell/ })); await screen.findByTestId("scores"); expect(await violations()).toEqual([]);
     await go("History"); await screen.findByTestId("history"); await waitFor(() => expect(screen.getAllByTestId("history-row").length).toBeGreaterThan(0)); expect(await violations()).toEqual([]);
     await go("Settings"); await screen.findByTestId("settings"); await screen.findByLabelText("Bot token"); expect(await violations()).toEqual([]);
   });
