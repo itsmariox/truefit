@@ -37,9 +37,10 @@ try {
   check("importing the CV finishes the guide and lands on Home and the status line says connected", /Claude is connected/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
   await page.click('button[aria-label="New job"]');
   await page.fill("#ad-input", "A marketing role at a fictional shop, weekly emails and reporting in Google Analytics. ".repeat(6)); await page.click('button[aria-label="Analyse this job"]');
-  await page.waitForSelector('[data-testid="verdict"]', { timeout: 60000 });
-  const card = await page.textContent('[data-testid="verdict"]');
-  check("an ad pasted in the packaged window is analysed (by the fake) through the real engine, queue and pipeline: the verdict card shows Apply and fit 71%", /Apply/.test(card ?? "") && /Fit 71%/.test(card ?? ""), card ?? "");
+  await page.waitForSelector('[data-testid="scores"]', { timeout: 60000 });
+  const card = await page.textContent('[data-testid="scores"]');
+  check("an ad pasted in the packaged window is analysed (by the fake) through the real engine, queue and pipeline: the page shows the three scores (Skills fit 100%, Can you take it, Job match) and no verdict label", /Skills fit/.test(card ?? "") && /100/.test(await page.textContent('[data-testid="score-fit"]') ?? "") && /Can you take it/.test(card ?? "") && /Job match/.test(card ?? "") && !/Apply|Long shot/.test(card ?? ""), card ?? "");
+  await shot(page, "job-01-three-scores-analysed");
   await page.click('[data-testid="build"]'); await page.waitForSelector('[data-testid="built"]', { timeout: 120000 });
   const jobsDir = path.join(data, "data", "jobs"), folder = readdirSync(jobsDir)[0], pdfFile = path.join(jobsDir, folder, "cv.pdf"), pdf = existsSync(pdfFile) ? readFileSync(pdfFile) : Buffer.alloc(0);
   check("Build CV in the packaged window: the REAL Electron renderer (hidden window, printToPDF) makes a valid PDF that passes the engine's fit and ATS checks, and the page says 'Your CV is ready'", pdf.subarray(0, 5).toString() === "%PDF-" && pdf.length > 5000 && /Your CV is ready/.test(await page.textContent('[data-testid="built"]') ?? ""), String(pdf.length));
@@ -49,7 +50,7 @@ try {
   const overflows = () => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || [...document.querySelectorAll(".main *")].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && getComputedStyle(e).position !== "fixed"; }));
   for (const [w, h] of [[1180, 760], [820, 560]] as const) {
     await app.evaluate(({ BrowserWindow }, a) => { BrowserWindow.getAllWindows()[0].setSize(a.w, a.h); }, { w, h }); await page.waitForTimeout(400);
-    check(`the job page (built CV, verdict, extras) at ${w} wide: nothing runs past the right edge and there is no sideways scroll`, !(await overflows()));
+    check(`the job page (built CV, scores, extras) at ${w} wide: nothing runs past the right edge and there is no sideways scroll`, !(await overflows()));
   }
   await page.click('[data-testid="extra"] >> text="Edit"'); await page.fill('[data-testid="extra"] textarea', "Dear team, <b>my own words</b> & more.\n\nSecond paragraph.");
   check("with an extra in edit mode the page still fits at 820 wide", !(await overflows()));

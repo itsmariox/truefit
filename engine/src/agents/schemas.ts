@@ -1,7 +1,7 @@
 // The shapes the models must answer in (the SDK forces the answer into these). Phase 1 step 7a: the generic versions. The old schemas in agent.ts stay
 // until the cutover. See skills/README.md for the list of what changed (focus types instead of archetypes, the Writer returns a CvSelection).
 const S = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
-const str = { type: "string" }, int = { type: "integer" }, bool = { type: "boolean" };
+const str = { type: "string" }, bool = { type: "boolean" };
 const arr = (items: unknown) => ({ type: "array", items });
 const en = (...v: string[]) => ({ type: "string", enum: v });
 const nullable = (t: string) => ({ type: [t, "null"] });

@@ -19,7 +19,7 @@ import type { PdfRenderer } from "./cv/render.ts";
 import { scanText, validateCvSelection } from "./cv/selection.ts";
 import type { CvSelection, WriterMode } from "./cv/selection.ts";
 import { extraLines, holdPlaceholders, profileToPersona } from "./profile.ts";
-import { SCORES_VERSION, normaliseExtraction, personRules, scoreJob } from "./scoring.ts";
+import { normaliseExtraction, personRules, scoreJob } from "./scoring.ts";
 import { jobScores, readSummary, type JobSummary } from "./job-view.ts";
 import { describePause } from "./access/messages.ts";
 import type { Profile, ProfilePersona, Rules } from "./profile.ts";

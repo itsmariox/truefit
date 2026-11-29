@@ -21,7 +21,7 @@ const mainOut: string[] = []; app.process().stdout?.on("data", (d) => mainOut.pu
 try {
   const page = await app.firstWindow();
   await page.waitForSelector('[data-testid="onboarding"]', { timeout: 30000 });
-  check("a first launch shows the first-run guide (the promise, a sample verdict ring) and not the app", /Know if a job is worth it before you apply/.test(await page.textContent('[data-testid="onboarding"]') ?? "") && (await page.locator('[data-testid="fit-ring"]').count()) === 1 && (await page.locator('nav[aria-label="Pages"]').count()) === 0);
+  check("a first launch shows the first-run guide (the promise, a sample skills-fit ring) and not the app", /Know how a job fits before you apply/.test(await page.textContent('[data-testid="onboarding"]') ?? "") && (await page.locator('[data-testid="fit-ring"]').count()) === 1 && (await page.locator('nav[aria-label="Pages"]').count()) === 0);
   await finishGuideForTest(page); await page.waitForSelector('[data-testid="connect"]', { timeout: 30000 });
   check("the app starts and the window shows the Connect screen with the approved first message (nothing chosen yet), from the REAL main process", (await page.title()) === "Truefit" && /Connect Claude/.test(await page.textContent('[data-testid="banner"]') ?? "") && /Claude is not connected/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
   // Pressing Connect would open the real sign-in in a real browser, so the test chooses the plan through the development hook and lets the REAL Claude program answer the free login check.

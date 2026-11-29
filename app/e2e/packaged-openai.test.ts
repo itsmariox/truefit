@@ -52,8 +52,8 @@ try {
   check("after a reload the guide stays complete (it is not shown again)", (await page.locator('[data-testid="onboarding"]').count()) === 0 && /Using ChatGPT plan/.test(await page.textContent('[data-testid="status-line"]') ?? ""));
   await page.click('button[aria-label="New job"]');
   await page.fill("#ad-input", "A marketing role at a fictional shop, weekly emails and reporting in Google Analytics. ".repeat(6)); await page.click('button[aria-label="Analyse this job"]');
-  await page.waitForSelector('[data-testid="verdict"]', { timeout: 60000 });
-  check("an ad is analysed through OpenAI with the plan token (the pretend service saw 'Bearer ACCESS-NEW') and the verdict card appears", world.bearers.includes("Bearer ACCESS-NEW") && /Apply|Long shot|Skip/.test(await page.textContent('[data-testid="verdict"]') ?? ""));
+  await page.waitForSelector('[data-testid="scores"]', { timeout: 60000 });
+  check("an ad is analysed through OpenAI with the plan token (the pretend service saw 'Bearer ACCESS-NEW') and the three-score page appears", world.bearers.includes("Bearer ACCESS-NEW") && /Skills fit/.test(await page.textContent('[data-testid="scores"]') ?? ""));
   await page.click('button[aria-label="Settings"]'); await page.waitForSelector('[data-testid="connection-card"]', { timeout: 15000 });
   check("Settings > AI (ChatGPT tab) shows ONE card: 'Using ChatGPT plan' with Test connection, Usage, Disconnect and Use a different account", (await page.locator('[data-testid="connection-card"]').count()) === 1 && /Using ChatGPT plan/.test(await page.textContent('[data-testid="connection-card"]') ?? "") && (await page.locator('[data-testid="connection-card"] button').count()) === 4);
   await shot(page, "07-settings-ai-chatgpt-tab");
