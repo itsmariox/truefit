@@ -189,9 +189,9 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
   r2.calls.length = 0; await r2.rt.checkAd(ad, { name: "X Y", email: "x@example.org" });
   ok("fail closed: a transient read error is retried and the call then goes out", r2.calls.length >= 1); (r2.db as { all: unknown }).all = ra; r2.calls.length = 0;
   const { saveProfile: save2 } = await import("../src/store/profile-store.ts"); r2.db.run("INSERT OR IGNORE INTO identity_history(kind, value, first_seen) VALUES ('phone', '447700900123', 't')"); r2.db.exec("DROP TABLE identity_history");
-  const gate2 = await r2.rt.checkAd(ad, { name: "X Y", email: "x@example.org" }); let saved = true; try { save2(r2.db, priya, new Date(T0 + 5000)); } catch { saved = false; }
+  const gate2 = await r2.rt.checkAd(ad, { name: "X Y", email: "x@example.org" }); const sres = save2(r2.db, priya, new Date(T0 + 5000)), saved = sres.ok;
   const j2 = await r2.pl.createJob(ad, "text"); let err2: unknown = null; try { await r2.pl.analyse(j2); } catch (e) { err2 = e; }
-  ok("fail closed: with the table gone (a deleted number cannot be inferred), nothing is sent and the table is NOT re-created from the profile (a save fails instead)", r2.calls.length === 0 && gate2.verdict === "unsure" && /privacy list/.test(String((gate2 as { why?: string }).why)) && err2 !== null && !saved && r2.db.all("SELECT name FROM sqlite_master WHERE name = 'identity_history'").length === 0); r2.cleanup();
+  ok("fail closed: with the table gone (a deleted number cannot be inferred), nothing is sent and the table is NOT re-created from the profile (a save fails instead)", r2.calls.length === 0 && gate2.verdict === "unsure" && /privacy list/.test(String((gate2 as { why?: string }).why)) && err2 !== null && !saved && /privacy list can't be read/.test(JSON.stringify(sres)) && r2.db.all("SELECT name FROM sqlite_master WHERE name = 'identity_history'").length === 0); r2.cleanup();
 }
 { // round 6 through the REAL ad check: saved URLs with ?query / #fragment, "Will Young Jr." in prose, an email followed by "-other", sign-offs after body text
   const r = await rig({ mode: "subscription" }), own = { name: "Will Young", email: "will@example.test", linkedin: "linkedin.com/in/will-young-x", github: "github.com/willy", website: "https://willy.example.dev/" };
@@ -200,6 +200,15 @@ const settle = async (ft: FakeTimers) => { for (let i = 0; i < 25; i++) await ne
     "Mail will@example.test-other is someone else, but will@example.test, is the recruiter. Please call tomorrow. Thanks, Will. More text follows here.", "Thanks! Will 2026 intake applications are now open. Best, Will", "More text about marketing. ".repeat(20)].join("\n");
   await r.rt.checkAd(ad, own); const sent = r.calls.map((c) => c.prompt).join("\n");
   ok("round 6 (ad check): query/fragment links, 'Will Young Jr.' / 'Will Young, Sr.', the email, and sign-offs after body text are masked; 'will@example.test-other' stays whole and 'Thanks! Will 2026 intake' stays", r.calls.length >= 1 && !/tab=repositories|trk=public|#about|work\?x=1|willy|will-young-x/.test(sent) && !/Will Young/.test(sent) && sent.includes("will@example.test-other") && !sent.includes("[email]-other") && sent.includes("Thanks! Will 2026 intake") && /Thanks, \[name\]\./.test(sent) && /Best, \[name\]/.test(sent) && /\[name\]\. will call/.test(sent) && /\[name\]\./.test(sent)); r.cleanup();
+}
+{ // round 7: a saved URL WITH its own ?query / #fragment is masked in every form, from the current details and from the history (after it was removed from the profile)
+  const r = await rig({ mode: "subscription" }), { saveProfile } = await import("../src/store/profile-store.ts"), P = JSON.parse(JSON.stringify(priya));
+  P.identity.github = "https://github.com/willow?tab=repositories"; P.identity.linkedin = "https://linkedin.com/in/willow#about"; P.identity.website = "https://willow.example.dev/work/?ref=cv#top";
+  const first = saveProfile(r.db, P, new Date(T0)); saveProfile(r.db, priya, new Date(T0 + 1000)); // the links are removed again: only the history remembers them
+  const ad = "We are hiring a marketing lead. Profiles: https://github.com/willow?tab=repositories | https://linkedin.com/in/willow#about | https://willow.example.dev/work/?ref=cv#top | github.com/willow | www.linkedin.com/in/willow/ | https://github.com/willow-other. ".repeat(6);
+  r.calls.length = 0; await r.rt.checkAd(ad, {}); const j = await r.pl.createJob(ad, "text"); try { await r.pl.analyse(j); } catch { /* only the payloads matter */ }
+  const sent = r.calls.map((c) => c.prompt).join("\n");
+  ok("round 7: saved URLs WITH their own query/fragment (GitHub, LinkedIn, website) and their bare forms are masked in the ad check and the Analyst payload, from the history; another handle (willow-other) stays", first.ok && r.calls.length >= 2 && !/github\.com\/willow(?!-other)|linkedin\.com\/in\/willow|willow\.example\.dev|tab=repositories|#about|ref=cv/.test(sent) && sent.includes("github.com/willow-other")); r.cleanup();
 }
 console.log(failures === 0 ? "\nall runtime tests passed" : `\n${failures} runtime test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

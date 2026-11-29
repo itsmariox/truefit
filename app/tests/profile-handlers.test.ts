@@ -32,6 +32,14 @@ try {
   { const held = clone(); held.roles.slice(1).forEach((r: any) => r.bullets.forEach((b: any) => { b.status = "draft"; })); held.roles[0].bullets.forEach((b: any, i: number) => { if (i > 2) b.status = "draft"; }); held.roles[0].bullets[0].text = "See my portfolio at [link] for samples"; held.roles[0].bullets[0].status = "verified";
     const sv: any = await h["profile:save"]({ profile: held, baseUpdatedAt: undefined }), gt: any = await h["profile:get"](undefined);
     ok("5a. a save whose bullet still holds placeholder text: the save response (gate and profile) is the STORED state and equals profile:get, and says why it is short", sv.ok && JSON.stringify(sv.gate) === JSON.stringify(gt.gate) && !sv.gate.ok && sv.gate.missing.some((m: string) => /on hold because it contains placeholder text/.test(m)) && sv.profile.roles[0].bullets[0].status === "draft" && gt.profile.roles[0].bullets[0].status === "draft" && sv.updatedAt === gt.updatedAt); }
+  { // round 7: through the REAL handler: an over-long link is refused with a clear message; an unwritable privacy list gives the specific message (not "something went wrong")
+    const long = clone(); long.identity.website = "https://example.org/" + "a".repeat(2000);
+    const tl: any = await h["profile:save"]({ profile: long, baseUpdatedAt: undefined });
+    ok("5b. a profile with a link over the limit is refused by the real handler with 'This link is too long to save'", !tl.ok && /This link is too long to save/.test(tl.errors.join(" ")));
+    const db: any = host.core()!.db, run = db.run.bind(db); db.run = (sql: string, ...p: unknown[]) => { if (/INSERT OR IGNORE INTO identity_history/.test(sql)) throw new Error("disk full"); return run(sql, ...p); };
+    const pf: any = await h["profile:save"]({ profile: clone(), baseUpdatedAt: undefined }); db.run = run;
+    ok("5c. when the privacy list cannot be written the real handler says so plainly (profile safe, nothing sent, restart / restore a backup in Settings > Your data)", !pf.ok && pf.errors[0] === "Truefit couldn't save because its privacy list can't be read. Your saved profile is safe and nothing was sent. Restart the app; if this keeps happening, restore a backup in Settings > Your data.");
+  }
   const thin = clone(); thin.roles.forEach((r: any) => r.bullets.forEach((b: any, i: number) => { if (i > 0) b.status = "draft"; })); thin.rules.workAuthorisedCountries = [];
   const t = await h["profile:save"]({ profile: thin, baseUpdatedAt: undefined });
   ok("5. saving a profile that is not ready is allowed (work in progress) and the gate lists what is still needed: 3 verified bullets and a country you can work in", t.ok && !t.gate.ok && t.gate.missing.join("|") === "one role with at least 3 verified bullets|a country you can work in without sponsorship, or \"I need sponsorship in every country\"" && !t.warnings.some((w) => /not ready to build/.test(w)));

@@ -7,7 +7,7 @@ import type { Db } from "./db.ts";
 import { meetsStartGate, validateProfile, type Profile } from "../profile.ts";
 import { PROFILE_V2_VERSION, applyV1Edit, enforcePlaceholderRule, migrateV1ToV2, toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
-import { recordFactsStrict } from "./identity-history.ts";
+import { PRIVACY_SAVE_MESSAGE, PrivacyListError, hardFactSizeProblems, recordFactsStrict } from "./identity-history.ts";
 import { unsupportedInProfile } from "../cv/html.ts";
 
 export const PROFILE_FORMAT_LATEST = PROFILE_V2_VERSION;
@@ -42,16 +42,17 @@ export function saveProfileV2(db: Db, profile: Profile2, now: Date, o: { covers?
   if (stored && stored.profile_format > PROFILE_FORMAT_LATEST) return { ok: false, errors: ["the saved profile was written by a newer version of the app and is not overwritten: update the app"] };
   const errors = validateProfile2(profile, { requireDates: false });
   if (errors.length) return { ok: false, errors };
+  { const c0 = profile.locked.contact, big = hardFactSizeProblems({ name: profile.locked.identity.name, email: c0.email, phone: c0.phone, linkedin: c0.linkedin, github: c0.github, website: c0.website, links: c0.links }); if (big.length) return { ok: false, errors: big }; } // a hard fact the privacy list cannot hold is refused, never saved unprotected
   enforcePlaceholderRule(profile); // never store a trusted fact that holds a redaction placeholder (after the shape is known to be sound)
   const v1 = toV1View(profile), warnings: string[] = [];
   const gate = meetsStartGate(v1);
   if (!gate.ok) warnings.push(...gate.missing.map((m) => `not ready to build CVs yet: ${m}`));
   if (o.covers) for (const u of unsupportedInProfile(v1, o.covers)) warnings.push(`${u.where}: these characters cannot be printed in the CV font: ${u.chars.join(" ")}`);
   const doc = JSON.stringify(profile), c = profile.locked.contact;
-  db.transaction(() => {
+  try { db.transaction(() => {
     recordFactsStrict(db, { name: profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, now); // every value ever saved is kept, for masking
     db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET doc = excluded.doc, profile_format = excluded.profile_format, updated_at = excluded.updated_at", doc, PROFILE_FORMAT_LATEST, now.toISOString());
-  });
+  }); } catch (e) { if (e instanceof PrivacyListError) return { ok: false, errors: [PRIVACY_SAVE_MESSAGE] }; throw e; } // the privacy list cannot be written: nothing was saved (the transaction rolled back)
   return { ok: true, warnings };
 }
 

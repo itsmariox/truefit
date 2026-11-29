@@ -12,7 +12,13 @@ export const KINDS = ["name", "email", "phone", "linkedin", "github", "website"]
 export type HistoryRow = { kind: string; value: string; first_seen: string };
 export const MAX_VALUE = 2000, MAX_ROWS = 200_000; // the limits an archive is checked against (and the ones the messages quote)
 const MIN: Record<string, number> = { name: 2, email: 5, phone: 7, linkedin: 4, github: 4, website: 4 };
-const keep = (kind: string, raw: unknown): string => { if (typeof raw !== "string" || raw.length > 4 * MAX_VALUE) return ""; const v = normaliseFact(kind, raw); return v.length >= (MIN[kind] ?? 99) && v.length <= MAX_VALUE && (kind !== "email" || v.includes("@")) ? v : ""; };
+// The ONE rule for every path (a profile save, an import, a restore, the seeding): the value is normalised (trimmed, case-folded...) FIRST, then measured. Too short to mean anything: ignored. Over the limit: refused (see tooLong).
+const keep = (kind: string, raw: unknown): string => { if (typeof raw !== "string" || raw.length > MAX_RAW) return ""; const v = normaliseFact(kind, raw); return v.length >= (MIN[kind] ?? 99) && v.length <= MAX_VALUE && (kind !== "email" || v.includes("@")) ? v : ""; };
+export const MAX_RAW = 1_000_000;
+export const tooLong = (kind: string, raw: unknown): boolean => typeof raw === "string" && (raw.length > MAX_RAW || normaliseFact(kind, raw).length > MAX_VALUE);
+export class PrivacyListError extends Error { constructor(message: string) { super(message); this.name = "PrivacyListError"; } }
+export const PRIVACY_SAVE_MESSAGE = "Truefit couldn't save because its privacy list can't be read. Your saved profile is safe and nothing was sent. Restart the app; if this keeps happening, restore a backup in Settings > Your data.";
+export const TOO_LONG_MESSAGE = (what: string) => `This ${what} is too long to save (the limit is ${MAX_VALUE.toLocaleString("en-GB")} characters). Shorten it under Hard facts.`;
 
 // Writes without opening a transaction of its own: call it inside the caller's transaction so a failure rolls everything back together. Throws on a database error.
 export function writeRows(db: Db, rows: { kind: string; value: string; first_seen: string }[]): void {
@@ -25,8 +31,15 @@ const rowsOf = (facts: OwnFacts & { links?: string[] }, now: Date): HistoryRow[]
   for (const l of facts.links ?? []) { const v = keep("website", l); if (v) out.push({ kind: "website", value: v, first_seen: at }); }
   return out;
 };
+// The size check every SAVE of the profile makes (see profile-store.ts): a hard fact that cannot be kept in the privacy list is refused, never saved unprotected.
+export function hardFactSizeProblems(f: OwnFacts & { links?: string[] }): string[] {
+  const out: string[] = [], what: Record<string, string> = { name: "name", email: "email address", phone: "phone number", linkedin: "link", github: "link", website: "link" };
+  for (const k of KINDS) if (tooLong(k, (f as Record<string, unknown>)[k])) out.push(TOO_LONG_MESSAGE(what[k]));
+  for (const l of f.links ?? []) if (tooLong("website", l)) out.push(TOO_LONG_MESSAGE("link"));
+  return [...new Set(out)];
+}
 // Records the values of one set of hard facts. STRICT inside the caller's transaction (a write failure throws and rolls the save back).
-export function recordFactsStrict(db: Db, facts: OwnFacts & { links?: string[] }, now: Date): void { writeRows(db, rowsOf(facts, now)); }
+export function recordFactsStrict(db: Db, facts: OwnFacts & { links?: string[] }, now: Date): void { try { writeRows(db, rowsOf(facts, now)); } catch (e) { throw new PrivacyListError((e as Error).message); } }
 // The same, for callers that are not in a transaction.
 export function recordFacts(db: Db, facts: OwnFacts & { links?: string[] }, now: Date): void { const rows = rowsOf(facts, now); if (!rows.length) return; try { db.transaction(() => writeRows(db, rows)); } catch { writeRows(db, rows); } }
 
@@ -47,9 +60,9 @@ export function validateHistory(rows: unknown, now: Date): { ok: true; rows: His
   if (rows.length > MAX_ROWS) return { ok: false, reason: "the privacy list is too long" };
   const seen = new Set<string>(), out: HistoryRow[] = [];
   for (const r of rows as Record<string, unknown>[]) {
-    if (!r || typeof r !== "object" || typeof r.kind !== "string" || !(KINDS as readonly string[]).includes(r.kind) || typeof r.value !== "string" || r.value.length > 10 * MAX_VALUE) return { ok: false, reason: `the privacy list has a value over ${MAX_VALUE} characters` };
+    if (!r || typeof r !== "object" || typeof r.kind !== "string" || !(KINDS as readonly string[]).includes(r.kind) || typeof r.value !== "string") return { ok: false, reason: "the privacy list has an entry that is not valid" };
     if (r.first_seen !== undefined && (typeof r.first_seen !== "string" || r.first_seen.length > 40)) return { ok: false, reason: "the privacy list has an entry that is not valid" };
-    if (normaliseFact(r.kind, r.value).length > MAX_VALUE) return { ok: false, reason: `the privacy list has a value over ${MAX_VALUE} characters` }; // over the advertised limit: the whole file is refused, never silently cut
+    if (tooLong(r.kind, r.value)) return { ok: false, reason: `the privacy list has a value over ${MAX_VALUE} characters` }; // measured AFTER normalising (trimming), and refused, never silently cut
     const v = keep(r.kind, r.value); if (!v) continue; // too short to mean anything: ignored, not an error
     const key = `${r.kind}\n${v}`; if (seen.has(key)) continue; seen.add(key); out.push({ kind: r.kind, value: v, first_seen: typeof r.first_seen === "string" ? r.first_seen : now.toISOString() });
   }

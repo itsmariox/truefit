@@ -46,7 +46,7 @@ export const normaliseFact = (kind: string, v: string): string => {
   if (kind === "name") return t.replace(/\s+/g, " ").toLocaleLowerCase();
   if (kind === "email") return t.toLowerCase();
   if (kind === "phone") return digitsOf(t);
-  return t.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[/\s]+$/, "").toLowerCase(); // linkedin, github, website
+  return t.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/[?#].*$/s, "").replace(/[/\s]+$/, "").toLowerCase(); // linkedin, github, website: host + path only (no scheme, www, ?query, #fragment or trailing slash), on BOTH sides of a comparison
 };
 const letters = (w: string) => w.toLowerCase().replace(/[^\p{L}]/gu, "");
 type Span = { a: number; b: number; r: string };

@@ -114,5 +114,24 @@ const row = (db: ReturnType<typeof openDb>) => db.get<{ doc: string; profile_for
   o2.db.close();
 }
 function meetsStartGateOf(r: import("../src/profile.ts").Rules) { return r.workAuthorisedCountries.length > 0 || r.sponsorshipEverywhere; }
+{ // round 7: one size rule on every path; a hard fact that cannot be kept in the privacy list is refused, never saved unprotected
+  const IH = await import("../src/store/identity-history.ts"), db = fresh(); const P = JSON.parse(JSON.stringify(priya));
+  P.identity.website = "https://example.org/" + "a".repeat(2000);
+  const refused = S.saveProfile(db, P, T0);
+  ok("limit: a profile save with a 2,016-character website is REFUSED with a clear message (not saved, nothing added to the privacy list)", !refused.ok && /This link is too long to save/.test(JSON.stringify(refused)) && !db.get("SELECT 1 AS x FROM profile") && IH.loadHistory(db).length === 0);
+  const P2 = JSON.parse(JSON.stringify(priya)); P2.identity.website = " ".repeat(8100) + "https://short.example.dev/";
+  const okSave = S.saveProfile(db, P2, T0);
+  ok("limit: the value is trimmed BEFORE it is measured: 8,100 spaces + a short address saves, and the short address is in the privacy list", okSave.ok && IH.loadHistory(db).some((f) => f.website === "short.example.dev"));
+  const pad = IH.validateHistory([{ kind: "website", value: " ".repeat(8100) + "short.example.dev", first_seen: "t" }], T0), big = IH.validateHistory([{ kind: "website", value: "a.example/" + "b".repeat(2000), first_seen: "t" }], T0);
+  ok("limit: an archive row with an 8,100-space prefix and a short address validates to ONE row (not zero); one over 2,000 normalised characters is rejected", pad.ok && pad.rows.length === 1 && pad.rows[0].value === "short.example.dev" && !big.ok);
+  // an existing profile that already holds an over-limit value (made by an older version) still loads; the next save is refused explicitly until it is shortened
+  const old = fresh(); const longP = JSON.parse(JSON.stringify(priya)); longP.identity.website = "https://example.org/" + "a".repeat(2100); const v2 = V.migrateV1ToV2(longP, T0.toISOString()); old.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", JSON.stringify(v2), T0.toISOString());
+  const ld = S.loadProfile(old), again = ld.status === "ok" ? S.saveProfile(old, ld.profile, T1) : null;
+  ok("limit: an over-limit value made by an older version still LOADS (nothing breaks); saving it again is refused with the same message until it is shortened", ld.status === "ok" && !!again && !again.ok && /too long to save/.test(JSON.stringify(again)));
+  // the privacy list cannot be written: a specific message, nothing saved
+  const pdb = fresh(), run = pdb.run.bind(pdb); (pdb as { run: unknown }).run = (sql: string, ...p: never[]) => { if (/INSERT OR IGNORE INTO identity_history/.test(sql)) throw new Error("disk full"); return (run as (s: string, ...a: unknown[]) => unknown)(sql, ...p); };
+  const fail = S.saveProfile(pdb, priya, T0);
+  ok("privacy list: when a save cannot write it, the message says so plainly (profile safe, nothing sent, restart / restore a backup) instead of a generic failure, and nothing is saved", !fail.ok && (fail as { errors: string[] }).errors[0] === IH.PRIVACY_SAVE_MESSAGE && /Settings > Your data/.test(IH.PRIVACY_SAVE_MESSAGE) && !pdb.get("SELECT 1 AS x FROM profile"));
+}
 rmSync(tmp, { recursive: true, force: true }); void assert;
 console.log(failures === 0 ? "\nall profile-store-v2 tests passed" : `\n${failures} profile-store-v2 test(s) FAILED`); process.exit(failures === 0 ? 0 : 1);

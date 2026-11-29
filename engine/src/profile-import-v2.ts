@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { PHONE } from "./persona.ts";
 import { cleanText } from "./profile.ts";
+import { tooLong } from "./store/identity-history.ts";
 import { IMPORT_LIMITS, PLACEHOLDER, maskForImport, proposeName } from "./profile-import.ts";
 import type { Bullet2, Meta, Profile2, Role2, Skill2, Education2, Source } from "./profile-v2.ts";
 import type { YearMonth } from "./profile.ts";
@@ -28,7 +29,7 @@ export function extractContacts(raw: string): { email?: string; phone?: string; 
   const l = raw.match(LINKEDIN); if (l) out.linkedin = /^https?:/i.test(l[0]) ? l[0] : `https://${l[0].replace(/^www\./i, "www.")}`;
   const strong = raw.match(PHONE); const loose = [...raw.matchAll(PHONE_LOOSE)].map((m) => m[0]).find((m) => m.replace(/\D/g, "").length >= 9 && (/^[+0(]/.test(m.trim()) || /\d\.\d/.test(m)));
   const ph = (strong && strong[0]) || loose; if (ph) out.phone = ph.trim();
-  out.links = [...new Set([...raw.matchAll(PROFILE_LINKS)].map((m) => (/^https?:/i.test(m[0]) ? m[0] : `https://${m[0]}`)))].slice(0, 5);
+  out.links = [...new Set([...raw.matchAll(PROFILE_LINKS)].map((m) => (/^https?:/i.test(m[0]) ? m[0] : `https://${m[0]}`)))].filter((l) => !tooLong("website", l)).slice(0, 5); // an address too long to keep in the privacy list is not saved as a link (the CV text is masked by pattern anyway)
   return out;
 }
 export { proposeName } from "./profile-import.ts";
