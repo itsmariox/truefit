@@ -39,7 +39,7 @@ try {
   await page.fill("#ad-input", "A marketing role at a fictional shop, weekly emails and reporting in Google Analytics. ".repeat(6)); await page.click('button[aria-label="Analyse this job"]');
   await page.waitForSelector('[data-testid="scores"]', { timeout: 60000 });
   const card = await page.textContent('[data-testid="scores"]');
-  check("an ad pasted in the packaged window is analysed (by the fake) through the real engine, queue and pipeline: the page shows the three scores (Skills fit 100%, Can you take it, Job match) and no verdict label", /Skills fit/.test(card ?? "") && /100/.test(await page.textContent('[data-testid="score-fit"]') ?? "") && /Can you take it/.test(card ?? "") && /Job match/.test(card ?? "") && !/Apply|Long shot/.test(card ?? ""), card ?? "");
+  check("an ad pasted in the packaged window is analysed (by the fake) through the real engine, queue and pipeline: the page shows the three scores (a Skills fit percentage computed by code after the evidence checks, Can you take it, Job match) and no verdict label", /Skills fit/.test(card ?? "") && /\d+\s*%/.test(await page.textContent('[data-testid="score-fit"]') ?? "") && /Can you take it/.test(card ?? "") && /Job match/.test(card ?? "") && !/Apply|Long shot/.test(card ?? ""), card ?? "");
   await shot(page, "job-01-three-scores-analysed");
   await page.click('[data-testid="build"]'); await page.waitForSelector('[data-testid="built"]', { timeout: 120000 });
   const jobsDir = path.join(data, "data", "jobs"), folder = readdirSync(jobsDir)[0], pdfFile = path.join(jobsDir, folder, "cv.pdf"), pdf = existsSync(pdfFile) ? readFileSync(pdfFile) : Buffer.alloc(0);
