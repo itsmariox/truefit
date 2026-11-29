@@ -42,7 +42,7 @@ export type SignInProgress = { running: boolean; message: UiMessage; link: strin
 export type ActionResult = { view: AccessView; message: UiMessage | null };
 // ---- history, settings, data (7) ----
 export type UiHistory = { rows: UiJobRow[]; total: number };
-export type UiSummary = { jobs: number; analysed: number; built: number; avgFit: number | null; apply: number; long_shot: number; skip: number };
+export type UiSummary = { jobs: number; analysed: number; built: number; avgFit: number | null; blocked: number; unclear: number };
 export type ImportPick = { status: "picked"; jobs: number; createdAt: string; hasProfile: boolean } | { status: "cancelled" } | { status: "invalid" };
 export type UiSettings = { onboardingDone: boolean; usage: string[]; tone: string; accent: string; appearance: string; startAtLogin: boolean; tones: string[]; accents: string[]; version: string };
 export type SettingsSaveResult = { ok: true; settings: UiSettings } | { ok: false; errors: string[] };
@@ -60,12 +60,21 @@ export type VoiceResponse = { status: "ok"; text: string } | { status: "refused"
 export type ImportFileResult = { status: "picked"; text: string; kind: "pdf" | "docx" | "text" } | { status: "cancelled" } | { status: "refused"; reason: "too_big" | "unsupported" | "unreadable" | "empty" };
 export type ProfileSaveResult = { ok: true; warnings: string[]; gate: ProfileGate; updatedAt: string; profile?: Record<string, unknown> } | { ok: false; errors: string[] };
 // ---- jobs (4f) ----
-export type UiJobRow = { id: string; title: string; status: string; verdict: "apply" | "long_shot" | "skip" | null; fit: number | null; needsYou: boolean; updated: string };
-export type UiRule = { rule: string; status: "ok" | "fail" | "unclear"; note: string };
-export type UiVerdict = { verdict: "apply" | "long_shot" | "skip"; fit: number; fitNote: string; summary: string; location: string; workMode: string; salary: string | null; seniority: string; rules: UiRule[]; strengths: string[]; gaps: { gap: string; handle: string }[] };
-export type UiBuild = { state: "none" | "building" | "needs_fact" | "needs_layout" | "built" | "failed"; question: string | null; layoutWhy: string | null; pdf: boolean; versions: number };
+// The three scores of a job (v0.0.2). "unavailable" = a job analysed by an earlier version whose saved data is not enough to say. There is no verdict label any more.
+export type UiTake = "ok" | "unclear" | "blocked" | "unavailable";
+export type UiJobRow = { id: string; title: string; status: string; analysed: boolean; fit: number | null; take: UiTake | null; needsYou: boolean; created: string; updated: string };
+export type UiMatchItem = { key: string; result: "met" | "not_met" | "unknown"; reason: string };
+export type UiAnalysis = {
+  fit: { state: "known" | "unknown" | "unavailable"; percent: number | null };
+  take: { status: UiTake; reason: string; quotes: string[] };
+  match: { state: "known" | "unavailable"; summary: string; met: number; notMet: number; unknown: number; items: UiMatchItem[]; reason: string };
+  summary: string; location: string; workMode: string; salary: string | null; seniority: string; legacy: boolean;
+  strengths: string[]; gaps: { gap: string; handle: string }[];
+};
+// failure: why the last build ended, kept apart: "checker" (the Checker refused the CV; `problems` are the unsupported claims), "selection"/"render" (the page could not be made), "provider" (the AI service or connection failed), "other".
+export type UiBuild = { state: "none" | "building" | "needs_fact" | "needs_layout" | "built" | "failed"; question: string | null; layoutWhy: string | null; pdf: boolean; versions: number; failure: { kind: "checker" | "selection" | "render" | "provider" | "other"; problems: string[] } | null };
 export type UiExtra = { kind: "cover-note" | "interview-prep" | "recruiter-message" | "company-brief"; text: string };
-export type UiJobDetail = { build: UiBuild; extras: UiExtra[]; id: string; title: string; status: string; source: "text" | "link"; url: string | null; note: string | null; verdict: UiVerdict | null; coach: string | null; pause: UiMessage | null; queue: { state: string; position: number | null; blocked: boolean } | null };
+export type UiJobDetail = { build: UiBuild; extras: UiExtra[]; id: string; title: string; status: string; source: "text" | "link"; url: string | null; note: string | null; analysis: UiAnalysis | null; coach: string | null; pause: UiMessage | null; queue: { state: string; position: number | null; blocked: boolean } | null };
 export type CreateJobOutcome =
   | { outcome: "created"; job: UiJobRow }
   | { outcome: "duplicate"; existing: UiJobRow; held?: boolean }
@@ -93,7 +102,7 @@ export const channels = {
   "access:chooseProvider": { request: object({ provider: oneOf("claude", "openai") }), description: "choose which AI service answers: Claude or ChatGPT (forgets the chosen way to connect)" },
   "access:signOut": { request: object({ forget: boolean }), description: "disconnect the chosen service from this app. ChatGPT: end the session at OpenAI and remove the saved sign-in from this Mac (forget also drops the registration, to use a different account). Claude: the app forgets the connection; the Claude login on this Mac is left alone" },
   // ---- history, settings, data (7) ----
-  "history:search": { request: object({ text: string(200), verdict: optional(oneOf("apply", "long_shot", "skip")), sort: optional(oneOf("newest", "oldest", "fit", "company")), offset: optional(string(7)) }), description: "search and filter the jobs; 200 rows a page, the next page starts at the given offset" },
+  "history:search": { request: object({ text: string(200), take: optional(oneOf("ok", "unclear", "blocked")), sort: optional(oneOf("newest", "oldest", "fit", "company")), offset: optional(string(7)) }), description: "search and filter the jobs; 200 rows a page, the next page starts at the given offset" },
   "history:summary": { request: none, description: "counts for the History page" },
   "settings:get": { request: none, description: "the settings the page may show and change" },
   "settings:set": { request: object({ patch: jsonObject(2000) }), description: "change settings (the engine checks the whole patch; one bad value refuses all)" },
@@ -123,7 +132,7 @@ export const channels = {
   "updates:open": { request: none, description: "open the download of the newer version found by the last check in the browser (the address never comes from the page)" },
   // ---- jobs (4f) ----
   "jobs:list": { request: none, description: "the jobs for the sidebar" },
-  "jobs:get": { request: object({ id: string(100, 1) }), description: "one job with its verdict" },
+  "jobs:get": { request: object({ id: string(100, 1) }), description: "one job with its three scores" },
   "jobs:create": { request: object({ text: string(40000), force: optional(boolean) }), description: "make a job from pasted ad text or one link (a small check that it is a job ad may run first; the analysis is a separate step)" },
   "jobs:analyse": { request: object({ id: string(100, 1) }), description: "queue the analysis of a job (also 'Analyse again')" },
   "jobs:resume": { request: object({ id: string(100, 1) }), description: "continue a paused or interrupted job (always the user's own press)" },
