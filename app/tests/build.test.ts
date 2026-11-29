@@ -14,7 +14,7 @@ let failures = 0; const ok = (n: string, c: boolean) => { if (!c) failures++; co
 const settle = async (c: { queue: { snapshot(): { entries: { state: string }[]; blocked: boolean } } }) => { for (let t = 0; t < 1500; t++) { const q = c.queue.snapshot(); if (!q.entries.some((e) => e.state === "running" || (e.state === "queued" && !q.blocked))) break; await new Promise((r) => setTimeout(r, 20)); } await new Promise((r) => setTimeout(r, 150)); };
 const root = mkdtempSync(path.join(os.tmpdir(), "cvapp-build-")); mkdirSync(path.join(root, "tmp"));
 try {
-  const R = rig(root), controls = { questions: [] as string[], failChecker: false };
+  const R = rig(root), controls = { questions: [] as string[], failChecker: false, seen: [] as { role: string; prompt: string }[] };
   const deps = { ...R.deps(), query: ((a: any) => fakeQuery(priya, controls)(a)) as never, renderer: new ChromeCliRenderer(), fonts: await loadFonts() };
   const host = createHost({ start: () => startApp(deps), onReady: () => undefined }); await host.start();
   const opened: string[] = [], revealed: string[] = [];
@@ -40,6 +40,36 @@ try {
   ok("7. a fact the profile lacks stops the build in 'needs_fact' with the question in plain words, and the queue is NOT blocked", q?.build.state === "needs_fact" && /paid search budget/.test(q.build.question ?? "") && !core.queue.snapshot().blocked);
   await h["jobs:build"]({ id: c2.job.id, layout: undefined, ignoreQuestions: true, refreshProfile: undefined }); await settle(core);
   ok("8. 'Build without it' then builds the CV", (await h["jobs:get"]({ id: c2.job.id }))?.build.state === "built");
+  // ---- v0.0.2: the job's own actions, with the fake provider ----
+  const count = (role: string) => controls.seen.filter((x) => x.role === role).length, B = { layout: undefined, ignoreQuestions: undefined, refreshProfile: undefined };
+  controls.questions = [];
+  const c3 = await h["jobs:create"]({ text: "A marketing role in Germany, hybrid. Salary £20,000 to £22,000 per year. We are unable to offer visa sponsorship. Mid level, weekly email campaigns and reporting. ".repeat(3), force: undefined }); if (c3.outcome !== "created") throw new Error("c3");
+  await h["jobs:analyse"]({ id: c3.job.id }); await settle(core);
+  const a3 = await h["jobs:get"]({ id: c3.job.id });
+  ok("10. the analysis shows the three scores worked out by code from the ad's own words: can't take it (Germany, no sponsorship, quoted), pay not met, skills fit from the ratings", a3?.analysis?.take.status === "blocked" && a3.analysis.take.quotes.some((q) => /unable to offer visa sponsorship/.test(q)) && a3.analysis.match.items.some((i) => i.key === "pay" && i.result === "not_met") && a3.analysis.fit.percent === 100 && !JSON.stringify(a3).includes("long_shot"));
+  const calls0 = controls.seen.length; await h["jobs:get"]({ id: c3.job.id }); await h["jobs:get"]({ id: c3.job.id }); await h["jobs:list"](undefined);
+  ok("11. opening a job and the list make no model call", controls.seen.length === calls0);
+  // a normal first Build, and a double press of Build: only ONE build runs
+  const w0 = count("writer"), both = await Promise.all([h["jobs:build"]({ id: c3.job.id, ...B }), h["jobs:build"]({ id: c3.job.id, ...B })]); await settle(core);
+  const d3 = await h["jobs:get"]({ id: c3.job.id });
+  ok("12. a double press of Build queues ONE build (the second is refused as already active) and the CV is built once", both.filter((x) => x.queued).length === 1 && both.some((x) => !x.queued && x.reason === "already_active") && count("writer") - w0 === 1 && d3?.build.state === "built" && d3.build.versions === 1);
+  // an extra: written on request, then OPENED (not written again)
+  await h["jobs:extra"]({ id: c3.job.id, kind: "cover-note" }); await settle(core);
+  const k0 = controls.seen.length; const again3 = await h["jobs:get"]({ id: c3.job.id });
+  ok("13. a written extra is shown from the saved file: reading the job calls no model, so opening it never writes it again", again3?.extras.length === 1 && controls.seen.length === k0);
+  // the Checker refuses the CV: a structured refusal, then a retry after adding a fact refreshes the snapshot AND re-analyses first
+  controls.failChecker = true; const bf = await h["jobs:build"]({ id: c3.job.id, ...B }); await settle(core);
+  const f3 = await h["jobs:get"]({ id: c3.job.id });
+  ok("14. when the Checker refuses the CV the job says so in a STRUCTURED way (kind 'checker', the unsupported claims listed), not as a provider or render failure", bf.queued && f3?.status === "failed" && f3.build.state === "failed" && f3.build.failure?.kind === "checker" && f3.build.failure.problems.length > 0);
+  const same = await h["jobs:build"]({ id: c3.job.id, layout: undefined, ignoreQuestions: undefined, refreshProfile: true });
+  ok("15. 'I've added it, build again' with NO saved change to the profile is refused with a plain note and starts nothing", same.queued === false && same.reason === "profile_not_saved" && /hasn't changed/.test(same.note ?? ""));
+  controls.failChecker = false; const snapBefore = readFileSync(path.join((await core.jobs.get(c3.job.id))!.dir, "profile-snapshot.json"), "utf8");
+  const edited = JSON.parse(JSON.stringify(priya)); edited.rules.availability = "Available with two weeks notice"; core.profile.save(edited);
+  const an0 = count("analyst"), co0 = controls.seen.filter((x) => x.role === "coach").length, wr0 = count("writer");
+  const rf = await h["jobs:build"]({ id: c3.job.id, layout: undefined, ignoreQuestions: undefined, refreshProfile: true }); await settle(core);
+  const r3 = await h["jobs:get"]({ id: c3.job.id }), j3 = (await core.jobs.get(c3.job.id))!, snapAfter = readFileSync(path.join(j3.dir, "profile-snapshot.json"), "utf8");
+  ok("16. after the profile edit was saved, the retry refreshes the job's profile snapshot, runs the analysis AGAIN before the Writer, and builds", rf.queued && snapAfter !== snapBefore && /two weeks notice/.test(snapAfter) && count("analyst") - an0 === 1 && count("writer") - wr0 >= 1 && controls.seen.filter((x) => x.role === "coach").length > co0 && r3?.status === "built" && r3.build.failure === null && r3.analysis?.fit.state === "known");
+  ok("17. the re-analysis finished before the build began: the saved analysis carries the three scores of the NEW snapshot, and the re-analysis marker is cleared", JSON.parse(readFileSync(path.join(j3.dir, "analysis.json"), "utf8")).scores.version === 2 && j3.reanalyse === undefined);
   await core.shutdown({ finalBackup: false });
   ok("9. nothing was left running or open", existsSync(path.join(root, "data")));
 } finally { rmSync(root, { recursive: true, force: true }); }
