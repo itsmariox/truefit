@@ -78,6 +78,10 @@ export function snapshotBlock(jobDir: string): SnapshotBlock | null {
   }
   try { const raw = upgradeView(JSON.parse(text) as Record<string, unknown>).profile; if (!raw || !Array.isArray(raw.roles) || !raw.rules || !raw.identity) return unreadable; return hashOf(holdPlaceholders(raw)) !== hashOf(raw) ? { reason: "held_snapshot", message: HELD_SNAPSHOT_MESSAGE } : null; } catch { return unreadable; }
 }
+// Is the job's saved profile different from `profile` (the one stored now)? An unreadable snapshot counts as different. Used to check that an edit was really saved before a job is refreshed with it.
+export function profileChangedSince(jobDir: string, profile: Profile): boolean {
+  try { return hashOf(upgradeView(JSON.parse(readFileSync(path.join(jobDir, "profile-snapshot.json"), "utf8")) as Record<string, unknown>).profile) !== hashOf(profile); } catch { return true; }
+}
 export const snapshotIsHeld = (jobDir: string): boolean => snapshotBlock(jobDir) !== null;
 // The note on a paused job is the TITLE of the matching message in the access catalogue (src/access/messages.ts): one set of words for the whole app.
 const PLAIN: Record<string, string> = Object.fromEntries((["auth", "rate_limit", "unavailable", "account", "timeout"] as const).map((k) => [k, describePause(k, { now: new Date(0) }).title + "."]));

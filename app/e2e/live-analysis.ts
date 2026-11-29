@@ -21,8 +21,8 @@ try {
   const c = await h["jobs:create"]({ text: ad, force: undefined }); if (c.outcome !== "created") throw new Error("not created: " + JSON.stringify(c));
   const t0 = Date.now(); await h["jobs:analyse"]({ id: c.job.id });
   let d = null as Awaited<ReturnType<typeof h["jobs:get"]>>; for (let i = 0; i < 600; i++) { d = await h["jobs:get"]({ id: c.job.id }); if (d && d.status !== "analysing" && core.queue.idle()) break; /* the job is saved as "analysed" BEFORE the Coach step: wait for the queue to finish */ await new Promise((r) => setTimeout(r, 1000)); }
-  console.log(`   took ${Math.round((Date.now() - t0) / 1000)} s; status ${d?.status}; verdict ${d?.verdict?.verdict} fit ${d?.verdict?.fit}; rules ${d?.verdict?.rules.map((r) => r.rule + ":" + r.status).join(" ")}`);
-  ok("the real Claude analysed the fictional ad: the job is 'analysed' with a verdict, a fit between 0 and 100, a title and a plain note from the Coach", d?.status === "analysed" && !!d.verdict && d.verdict.fit >= 0 && d.verdict.fit <= 100 && d.title.includes("Brightwell") && typeof d.coach === "string" && d.coach.length > 10);
+  console.log(`   took ${Math.round((Date.now() - t0) / 1000)} s; status ${d?.status}; skills fit ${d?.analysis?.fit.percent}; can take ${d?.analysis?.take.status}; match ${d?.analysis?.match.summary}`);
+  ok("the real Claude analysed the fictional ad: the job is 'analysed' with the three scores, a skills fit between 0 and 100, a title and a plain note from the Coach", d?.status === "analysed" && !!d.analysis && (d.analysis.fit.percent ?? 0) >= 0 && (d.analysis.fit.percent ?? 0) <= 100 && d.title.includes("Brightwell") && typeof d.coach === "string" && d.coach.length > 10);
   const rows = db(core); console.log("   ledger:", JSON.stringify(core.db.all("SELECT role, ok, mode, cost_usd, error_code FROM usage")));
   ok("the usage ledger recorded the calls (subscription mode, none failed)", rows.length >= 2 && rows.every((r) => r.ok === 1 && r.mode === "subscription"));
   ok("no folder path reached the page's view of the job", !JSON.stringify(d).includes(root));

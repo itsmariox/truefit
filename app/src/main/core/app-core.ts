@@ -23,7 +23,7 @@ import { type Timers, type WatchEvent, type WatchHandle } from "../../../../engi
 import type { AccessState } from "../../../../engine/src/access/state.ts";
 import { minimalEnv } from "../../../../engine/src/agents/options.ts";
 import { ownFactsOf, type QueryFn, type RunnerDeps } from "../../../../engine/src/agents/runner.ts";
-import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, HeldSnapshotError, snapshotBlock, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
+import { EXTRAS, type Extra, coachMessage, createPipeline, StepError, HeldSnapshotError, snapshotBlock, profileChangedSince, type JobState, type PipelineConfig } from "../../../../engine/src/pipeline.ts";
 import { emptyProfile, meetsStartGate, type Profile } from "../../../../engine/src/profile.ts";
 import type { PdfRenderer } from "../../../../engine/src/cv/render.ts";
 import type { FontUrls } from "../../../../engine/src/cv/html.ts";
@@ -37,6 +37,7 @@ import { mergeImportV2 } from "../../../../engine/src/profile-import-v2.ts";
 import { applyCardAction, reviewCards } from "../../../../engine/src/profile-review.ts";
 import { dropRemovedSettings, getSettings, setSettings, type Settings } from "../../../../engine/src/store/settings-store.ts";
 import { allJobs, searchJobs, upsertJob, type HistoryQuery } from "../../../../engine/src/store/jobs-index.ts";
+import { jobScores, readSnapshot, readSummary, type JobScores, type JobSummary } from "../../../../engine/src/job-view.ts";
 import { createBackup, scheduledBackup, type BackupInfo } from "../../../../engine/src/store/backup.ts";
 import { deleteEverything } from "../../../../engine/src/store/delete.ts";
 import type { SecretStore } from "../../../../engine/src/store/secrets.ts";
@@ -86,7 +87,7 @@ export async function startApp(d: CoreDeps): Promise<StartResult> {
 }
 
 export type CreateJobResult = { ok: true; job: JobState } | { ok: false; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "too_short" | "not_a_job"; missing?: string[] } | { ok: false; reason: "duplicate"; existing: JobState; held?: boolean };
-export type AnalyseResult = { ok: true; state: string } | { ok: false; reason: "no_profile" | "profile_incomplete" | "not_found" | "already_active" | "other_service" | "held_snapshot" | "snapshot_unreadable"; missing?: string[]; note?: string };
+export type AnalyseResult = { ok: true; state: string } | { ok: false; reason: "no_profile" | "profile_incomplete" | "not_found" | "already_active" | "other_service" | "held_snapshot" | "snapshot_unreadable" | "profile_not_saved"; missing?: string[]; note?: string };
 export type CoreEvent =
   | { type: "queue"; snapshot: QueueSnapshot }
   | { type: "job"; job: JobState }
@@ -127,7 +128,7 @@ async function createCore(d: CoreDeps, db: Db) {
   const signInController = d.claudeBinary ? createSignIn({ binary: d.claudeBinary, env: minimalEnv(d.base.env ?? process.env, { configDir: d.base.configDir }), confirm: statusCheck, onSignedIn: () => runtime.access.signedIn() }) : null;
 
   // ---- pipeline (rebuilt when the profile changes) ----
-  const makePipeline = (p: Profile) => createPipeline({ jobsDir, profile: p, runnerFor: runtime.runnerFor, maskFor: async (pr) => { const m = await runtime.maskFor(pr); if (!m) throw new Error(PRIVACY_STOPPED_MESSAGE); return m; }, renderer: d.renderer, fonts: d.fonts, config: d.pipelineConfig, now, onStep: (e) => emit({ type: "step", ...e }), onJobChange: (j) => { try { upsertJob(db, j); } catch (e) { log(`index update failed (${(e as Error).name})`); } emit({ type: "job", job: j }); } });
+  const makePipeline = (p: Profile) => createPipeline({ jobsDir, profile: p, runnerFor: runtime.runnerFor, maskFor: async (pr) => { const m = await runtime.maskFor(pr); if (!m) throw new Error(PRIVACY_STOPPED_MESSAGE); return m; }, renderer: d.renderer, fonts: d.fonts, config: d.pipelineConfig, now, onStep: (e) => emit({ type: "step", ...e }), onJobChange: (j, sm) => { try { upsertJob(db, j, sm); } catch (e) { log(`index update failed (${(e as Error).name})`); } emit({ type: "job", job: j }); } });
   let pipeline = profile ? makePipeline(profile) : null;
   // After any save the active profile is exactly what was STORED (the engine may have held a fact back for review), never the copy that was submitted.
   const installStored = () => { const r = loadProfile(db); if (r.status === "ok") { profile = r.profile; pipeline = makePipeline(profile); } };
@@ -316,7 +317,10 @@ async function createCore(d: CoreDeps, db: Db) {
       pauseKind: (job: JobState): PauseKind => { const k = queue.snapshot().entries.find((e) => e.id === job.id)?.kind; return (PAUSE_KINDS as string[]).includes(k ?? "") ? (k as PauseKind) : kindFromNote(job.note); },
       // Build the CV (or ask for a layout choice or a missing fact: the outcome is the job's status). Always a press by the user.
       build(job: JobState, opts: { layout?: "shorter" | "anyway"; ignoreQuestions?: boolean; refreshProfile?: boolean } = {}): AnalyseResult {
-        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o; stopWatcher();
+        const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o;
+        // "I've added it, build again": the profile edit must really be SAVED, and different from what this job was made with, or a whole analysis would be spent on nothing (a held or unreadable job was refused just above, before anything is read or written).
+        if (opts.refreshProfile) { const st = loadProfile(db); if (st.status !== "ok") return { ok: false, reason: "profile_not_saved", note: "Your profile could not be read, so nothing was started. Check My profile and try again." }; if (!profileChangedSince(job.dir, st.profile)) return { ok: false, reason: "profile_not_saved", note: "Your profile hasn't changed since this job started. Add the missing fact in My profile and save it first, then try again." }; }
+        stopWatcher();
         const r = queue.enqueue(taskFor(job.id, labelOf(job), { kind: "build", opts })); return r.accepted ? { ok: true, state: r.state } : { ok: false, reason: "already_active" };
       },
       extra(job: JobState, extra: Extra): AnalyseResult {
@@ -324,16 +328,19 @@ async function createCore(d: CoreDeps, db: Db) {
         const r = queue.enqueue(taskFor(job.id, labelOf(job), { kind: "extra", extra })); return r.accepted ? { ok: true, state: r.state } : { ok: false, reason: "already_active" };
       },
       states: async (): Promise<JobState[]> => (await pipeline?.listJobs()) ?? [],
+      // The jobs with what their files say about their scores (one shared read for new and old jobs): the sidebar and History rows.
+      rows: async (): Promise<{ job: JobState; sum: JobSummary }[]> => Promise.all((((await pipeline?.listJobs()) ?? []) as JobState[]).map(async (job) => ({ job, sum: await readSummary(job.dir) }))),
       get: (id: string) => fresh(id),
       // A job with what the screen needs: its analysis (if there is one) and the coach's plain message about it.
-      async detail(id: string): Promise<{ job: JobState; analysis: Record<string, any> | null; coach: string | null; question: string | null; pdf: boolean; versions: number; extras: Partial<Record<Extra, string>> } | null> {
+      async detail(id: string): Promise<{ job: JobState; analysis: Record<string, any> | null; scores: JobScores; coach: string | null; question: string | null; pdf: boolean; versions: number; extras: Partial<Record<Extra, string>> } | null> {
         const job = await fresh(id); if (!job) return null;
         const analysis = await readFile(path.join(job.dir, "analysis.json"), "utf8").then((t) => JSON.parse(t) as Record<string, any>).catch(() => null);
+        const scores = jobScores(analysis, analysis && !("scores" in analysis) ? await readSnapshot(job.dir) : null);
         const coach = job.status === "analysed" || job.status === "built" ? await coachMessage(job.dir, "verdict").catch(() => null) : null;
         const question = job.status === "needs_input" && job.needs === "fact" ? await coachMessage(job.dir, "question").catch(() => null) : null;
         const pdf = existsSync(path.join(job.dir, "cv.pdf")), versions = (await readdir(job.dir).catch(() => [] as string[])).filter((f) => /^cv-v\d+\.pdf$/.test(f)).length;
         const extras: Partial<Record<Extra, string>> = {}; for (const k of EXTRAS) if (existsSync(path.join(job.dir, `coach-${k}.json`))) extras[k] = await coachMessage(job.dir, k).catch(() => "");
-        return { job, analysis, coach, question, pdf, versions, extras };
+        return { job, analysis, scores, coach, question, pdf, versions, extras };
       },
       analyse(job: JobState): AnalyseResult {
         const g = gate(); if (!g.ok) return g; const o = serviceGuard(job) ?? heldGuard(job); if (o) return o;

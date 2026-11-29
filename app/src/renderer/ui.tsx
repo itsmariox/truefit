@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { UiJobRow, UiMessage } from "../shared/contract.ts";
-import { VERDICT_WORD } from "./jobs-messages.ts";
+import { TAKE_MARK } from "./jobs-messages.ts";
 import { useCountUp } from "./motion.ts";
 
 type IconName = "lock" | "close" | "bell" | "doc" | "power" | "send" | "chart" | "database" | "chat" | "search" | "chevron" | "compose" | "plus" | "clock" | "user" | "gear" | "check" | "warn" | "info" | "mic" | "arrow" | "shield" | "copy" | "minus" | "pencil" | "refresh" | "link" | "sun" | "contrast";
@@ -61,44 +61,45 @@ export function BrandMark({ size = 20 }: { size?: number }) {
   );
 }
 
-// The fit score, first: a ring that fills to the percentage. The number is real text (tabular figures), the ring is its picture; the arc length is an SVG attribute (no inline style).
-// `large` is the answer card's 128 px ring; the small one (92 px) is for anywhere else.
-export function FitRing({ fit, verdict, large, animate }: { fit: number; verdict: "apply" | "long_shot" | "skip"; large?: boolean; animate?: boolean | "quick" }) {
-  const size = large ? 128 : 92, sw = large ? 8 : 7, r = (size - sw) / 2, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, fit)), mid = size / 2, shown = useCountUp(v, !!animate, animate === "quick" ? 0.4 : large ? 0.8 : 0.7);
+// The skills fit: a ring that fills to the percentage. The number is real text (tabular figures), the ring is its picture; the arc length is an SVG attribute (no inline style).
+// `large` is the job page's ring; the small one (92 px) is for anywhere else. A fit that is unknown or unavailable shows an empty ring and a dash, never 0%.
+export function FitRing({ fit, large, animate, label = "Skills fit" }: { fit: number | null; large?: boolean; animate?: boolean | "quick"; label?: string }) {
+  const size = large ? 128 : 92, sw = large ? 8 : 7, r = (size - sw) / 2, c = 2 * Math.PI * r, v = Math.max(0, Math.min(100, fit ?? 0)), mid = size / 2, shown = useCountUp(v, !!animate && fit !== null, animate === "quick" ? 0.4 : large ? 0.8 : 0.7);
   return (
-    <div className={`fitring fitring-${verdict}${large ? " fitring-lg" : ""}`} data-testid="fit-ring">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`Fit ${v}%`}>
+    <div className={`fitring${large ? " fitring-lg" : ""}`} data-testid="fit-ring">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={fit === null ? `${label} unknown` : `${label} ${v}%`}>
         <circle cx={mid} cy={mid} r={r} fill="none" className="fitring-track" strokeWidth={sw} />
-        <circle cx={mid} cy={mid} r={r} fill="none" className="fitring-arc" strokeWidth={sw} strokeLinecap="round" strokeDasharray={`${(c * shown) / 100} ${c}`} transform={`rotate(-90 ${mid} ${mid})`} />
+        {fit !== null && <circle cx={mid} cy={mid} r={r} fill="none" className="fitring-arc" strokeWidth={sw} strokeLinecap="round" strokeDasharray={`${(c * shown) / 100} ${c}`} transform={`rotate(-90 ${mid} ${mid})`} />}
       </svg>
-      <span className="fitring-num" aria-hidden="true">{shown}<small>%</small></span>
+      <span className="fitring-num" aria-hidden="true">{fit === null ? "–" : <>{shown}<small>%</small></>}</span>
     </div>
   );
 }
 
-// The verdict as a small drawn mark: shape and fill carry the meaning as well as colour (apply = tick in a green disc, long shot = half-filled ring, skip = a line through a ring, needs you = a dashed ring with a pause,
-// working = a ring that turns). It is a named image, so a screen reader hears the same word the sighted user reads.
-export type MarkKind = "apply" | "long_shot" | "skip" | "wait" | "none";
-export function VerdictMark({ kind, label, size = 20 }: { kind: MarkKind; label: string; size?: number }) {
+// A small drawn mark for a job in a list. Shape carries the meaning as well as colour: blocked = a line through a ring, unclear = a half-filled ring, needs you = a dashed ring with a pause,
+// working = a ring that turns, ok = nothing. It is a named image, so a screen reader hears the same word the sighted user reads.
+export type MarkKind = "blocked" | "unclear" | "wait" | "none" | "ok";
+export function JobMark({ kind, label, size = 20 }: { kind: MarkKind; label: string; size?: number }) {
+  if (kind === "ok") return <span className="vmark vmark-ok" aria-hidden="true" />;
   return (
     <svg className={`vmark vmark-${kind}`} width={size} height={size} viewBox="0 0 24 24" role="img" aria-label={label} fill="none" strokeLinecap="round" strokeLinejoin="round">
-      {kind === "apply" && <><circle cx="12" cy="12" r="10" className="vm-fill" stroke="none" /><path d="m7.5 12.4 3 3 6-6.4" className="vm-on" strokeWidth="2" /></>}
-      {kind === "long_shot" && <><circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.6" /><path d="M12 2.75a9.25 9.25 0 0 1 0 18.5z" fill="currentColor" stroke="none" /></>}
-      {kind === "skip" && <><circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.6" /><path d="M8 12h8" stroke="currentColor" strokeWidth="1.6" /></>}
+      {kind === "unclear" && <><circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.6" /><path d="M12 2.75a9.25 9.25 0 0 1 0 18.5z" fill="currentColor" stroke="none" /></>}
+      {kind === "blocked" && <><circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.6" /><path d="M8 12h8" stroke="currentColor" strokeWidth="1.6" /></>}
       {kind === "wait" && <><circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.6" strokeDasharray="3 3.2" /><path d="M10 9v6M14 9v6" stroke="currentColor" strokeWidth="1.8" /></>}
       {kind === "none" && <><circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.6" className="vm-track" /><path d="M12 2.75a9.25 9.25 0 0 1 9.25 9.25" stroke="currentColor" strokeWidth="1.8" className="vm-spin" /></>}
     </svg>
   );
 }
 
-export const markOf = (j: { verdict: "apply" | "long_shot" | "skip" | null; needsYou: boolean }): { kind: MarkKind; label: string } =>
-  j.verdict ? { kind: j.verdict, label: VERDICT_WORD[j.verdict] } : j.needsYou ? { kind: "wait", label: "Needs you" } : { kind: "none", label: "Working" };
-// One job as a row: its verdict mark, its title with the verdict word under it, and its fit on the right. The mark is the named image; the word and the number are decoration for the eye (aria-hidden), so nothing is read twice.
+// ONE marker per job: a job that needs you or is still working says so; otherwise "Can you take it" (blocked or unclear; nothing when it is fine). There is no verdict.
+export const markOf = (j: { analysed: boolean; take: "ok" | "unclear" | "blocked" | "unavailable" | null; needsYou: boolean }): { kind: MarkKind; label: string } =>
+  j.needsYou ? { kind: "wait", label: "Needs you" } : !j.analysed ? { kind: "none", label: "Working" } : j.take === "blocked" ? { kind: "blocked", label: TAKE_MARK.blocked } : j.take === "unclear" ? { kind: "unclear", label: TAKE_MARK.unclear } : { kind: "ok", label: "" };
+// One job as a row: its marker, its title, and its skills fit on the right (a dash when it is unknown). The marker is the named image; the number is decoration for the eye (aria-hidden), so nothing is read twice.
 export function JobRowButton({ row, selected, onOpen, testId = "job-row", className }: { row: UiJobRow; selected?: boolean; onOpen: (id: string) => void; testId?: string; className?: string }) {
   const m = markOf(row);
   return (
     <button type="button" className={cx("job-row", selected && "selected", className)} onClick={() => onOpen(row.id)} aria-current={selected ? "true" : undefined} data-testid={testId}>
-      <VerdictMark kind={m.kind} label={m.label} /><span className="job-text"><span className="job-title">{row.title}</span></span><span className="job-side" aria-hidden="true">{row.fit !== null && <span className="job-fit">{row.fit}</span>}<span className="job-sub">{m.label}</span></span>
+      <JobMark kind={m.kind} label={m.label} /><span className="job-text"><span className="job-title">{row.title}</span></span><span className="job-side" aria-hidden="true">{row.analysed && <span className="job-fit">{row.fit ?? "–"}</span>}{m.label && <span className="job-sub">{m.label}</span>}</span>
     </button>
   );
 }

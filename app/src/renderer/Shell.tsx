@@ -24,7 +24,8 @@ export function Shell({ bridge, appName, startOn, onReplayGuide }: { bridge: CvA
   const [page, setPage] = useState<Page>(startOn?.page ?? "new");
   const [settingsSection, setSettingsSection] = useState<string>("ai"), [settingsQuery, setSettingsQuery] = useState("");
   const [view, setView] = useState<AccessView | null>(null);
-  const [jobs, setJobs] = useState<UiJobRow[]>([]), [selected, setSelected] = useState<string | null>(null);
+  const [jobs, setJobsRaw] = useState<UiJobRow[]>([]), setJobs = (rows: UiJobRow[]) => setJobsRaw([...rows].sort((a, b) => b.created.localeCompare(a.created))), // newest first, always
+    [selected, setSelected] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void bridge.invoke("jobs:list").then((r) => { if (live && r.ok) setJobs(r.data); });

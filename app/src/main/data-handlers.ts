@@ -15,6 +15,7 @@ import { usageLines } from "../../../engine/src/access/messages.ts";
 import { usageSummary } from "../../../engine/src/access/ledger.ts";
 import { BACKUPS_DIR } from "../../../engine/src/store/open.ts";
 import { historySummary, searchJobs } from "../../../engine/src/store/jobs-index.ts";
+import type { JobSummary } from "../../../engine/src/job-view.ts";
 
 export const DELETE_PHRASE = "delete everything";
 type Deps = { host: Host; now?: () => Date; version: string; chooseExportFile: () => Promise<string | null>; chooseTextFile?: (suggested: string, format: TextFormat) => Promise<string | null>; renderPdf?: (html: string) => Promise<Buffer>; chooseImportFile?: () => Promise<string | null>; jobsChanged?: () => void; setLoginItem: (on: boolean) => void; setAppearance?: (v: string) => void; afterDelete: () => void };
@@ -28,11 +29,12 @@ export function createDataHandlers(d: Deps): Pick<Handlers, "history:search" | "
   const revive = async (c: { db: { close: () => void } }) => { try { c.db.close(); } catch { /* already closed */ } await d.host.start(); };
   const view = (): UiSettings => { const c = core(), s = c.settings.get().settings; return { onboardingDone: s["onboarding.done"], usage: usageLines(usageSummary(c.db, now()) as never), tone: s.tone, accent: s.accent, appearance: s.appearance, startAtLogin: s.startAtLogin, tones: [...TONES], accents: Object.keys(ACCENTS), version: d.version }; };
   return {
-    "history:search": ({ text, verdict, sort, offset }) => {
-      const r = searchJobs(core().db, { text: text || undefined, verdict: verdict ? [verdict] : undefined, sort, limit: 200, offset: offset && /^\d{1,7}$/.test(offset) ? Number(offset) : 0 });
-      return { rows: r.rows.filter((x) => x.id).map((x) => toRow({ id: x.id!, dir: "", status: x.status, created: x.created, updated: x.updated, source: x.source === "link" ? "link" : "text", company: x.company ?? undefined, role: x.role ?? undefined, verdict: x.verdict ?? undefined, fit: x.fit ?? undefined } as never)), total: r.total };
+    "history:search": ({ text, take, sort, offset }) => {
+      const r = searchJobs(core().db, { text: text || undefined, canTake: take ? [take] : undefined, sort, limit: 200, offset: offset && /^\d{1,7}$/.test(offset) ? Number(offset) : 0 });
+      return { rows: r.rows.filter((x) => x.id).map((x) => toRow({ id: x.id!, dir: "", status: x.status, created: x.created, updated: x.updated, source: x.source === "link" ? "link" : "text", company: x.company ?? undefined, role: x.role ?? undefined } as never,
+        { analysed: x.analysed === 1, fit: x.fit, take: (x.can_take as JobSummary["take"]) ?? null })), total: r.total };
     },
-    "history:summary": (): UiSummary => { const s = historySummary(core().db); return { jobs: s.jobs, analysed: s.analysed, built: s.built, avgFit: s.averageFit === null ? null : Math.round(s.averageFit), apply: s.verdicts.apply ?? 0, long_shot: s.verdicts.long_shot ?? 0, skip: s.verdicts.skip ?? 0 }; },
+    "history:summary": (): UiSummary => { const s = historySummary(core().db); return { jobs: s.jobs, analysed: s.analysed, built: s.built, avgFit: s.averageFit === null ? null : Math.round(s.averageFit), blocked: s.canTake.blocked ?? 0, unclear: s.canTake.unclear ?? 0 }; },
     "settings:get": () => view(),
     "settings:set": ({ patch }) => {
       const p: Record<string, unknown> = {}, map: Record<string, string> = { tone: "tone", accent: "accent", appearance: "appearance", startAtLogin: "startAtLogin", onboardingDone: "onboarding.done", planNoticeDismissed: "openai.planNoticeDismissed" };

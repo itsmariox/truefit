@@ -1,11 +1,13 @@
 // The words on History and Settings (phase 7). STATUS: DRAFT, written without the owner's approval (see ISSUES.md, WORDING). Plain UK English.
 import { branded } from "./service.ts";
 const HISTORY_RAW = {
-  title: "History", intro: "Every job you've looked at. Search by company or role.", search: "Search jobs", all: "Any verdict", sort: "Order", empty: "No jobs match.", none: "No jobs yet. Paste a job ad on New job to start.",
-  sorts: { newest: "Newest first", oldest: "Oldest first", fit: "Best fit first", company: "Company A to Z" },
-  summary: (s: { jobs: number; analysed: number; built: number; avgFit: number | null }) => `${s.jobs} job${s.jobs === 1 ? "" : "s"}, ${s.analysed} analysed, ${s.built} CV${s.built === 1 ? "" : "s"} built${s.avgFit === null ? "" : `, average fit ${s.avgFit}%`}.`,
+  title: "History", intro: "Every job you've looked at. Search by company or role.", search: "Search jobs", all: "Can you take it: any", sort: "Order", empty: "No jobs match.", none: "No jobs yet. Paste a job ad on New job to start.",
+  sorts: { newest: "Newest first", oldest: "Oldest first", fit: "Best skills fit first", company: "Company A to Z" },
+  summary: (s: { jobs: number; analysed: number; built: number; avgFit: number | null }) => `${s.jobs} job${s.jobs === 1 ? "" : "s"}, ${s.analysed} analysed, ${s.built} CV${s.built === 1 ? "" : "s"} built${s.avgFit === null ? "" : `, average skills fit ${s.avgFit}%`}.`,
   more: (shown: number, total: number) => `Showing ${shown} of ${total}. Show more`,
-  verdicts: { apply: "Apply", long_shot: "Long shot", skip: "Skip" },
+  takes: { ok: "Yes", unclear: "Unclear", blocked: "No" },
+  takeLabel: "Can you take it",
+  fitWord: (fit: number | null) => (fit === null ? "Skills fit unknown" : `Skills fit ${fit}%`),
 };
 const SETTINGS_RAW = {
   title: "Settings", saved: "Saved.",
