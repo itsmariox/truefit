@@ -1,7 +1,7 @@
 // The in-process agent runner (phase 1 step 7a): same contract as the old Docker runner (jobDir, role, mode -> { code, log }), so the pipeline does not
 // change shape. Everything it needs arrives as a parameter (profile, config, skills folder, tone); it keeps no global state, so jobs stay safe to run in
 // parallel later. It reads the job's files, builds the prompt with the pure builders, makes ONE isolated Claude call and writes the answer file.
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { appendFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { maskThenCap, redact } from "../checks.ts";
 import { compileMaskerCached, ownFactsOf, type OwnFacts } from "../persona.ts";
@@ -49,8 +49,9 @@ export { ownFactsOf } from "../persona.ts";
 const need = <T>(v: T | undefined): T => { if (v === undefined) throw new Error("the runner needs a `query` or a `provider`"); return v; };
 
 export function createSdkRunner(d: RunnerDeps): AgentRunner {
+  let sentAd: string | null = null; // the job ad of the analyst call exactly as it was handed to the service (after the final masking and every cut)
   const ctx = d.ctx ?? profileToPersona(d.profile, d.now?.());
-  const provider: ModelProvider = withOwnFactsMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { configDir: d.configDir }), tmpRoot: d.tmpRoot }), [ownFactsOf(d.profile), ...(d.alsoMask ?? [])]); // every call: the person's own name and contact details never reach a model
+  const provider: ModelProvider = withOwnFactsMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { configDir: d.configDir }), tmpRoot: d.tmpRoot }), [ownFactsOf(d.profile), ...(d.alsoMask ?? [])], (c) => { if (c.role === "analyst") sentAd = /^<job_ad>\n([\s\S]*?)\n<\/job_ad>/.exec(c.prompt)?.[1] ?? ""; }); // every call: the person's own name and contact; the analyst's outbound ad is kept details never reach a model
   // The chosen way to connect: given by the shell. Checked BEFORE the program is started (below) and again at its first message.
   const chosenMode: Mode | undefined = d.mode;
   const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
@@ -73,13 +74,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
     // Every prompt builder gets the masker: each value is masked WHOLE and only then cut (maskThenCap), whatever field it fills. The files are read as they are (originals stay for local checks).
     const mask = M, ad = async () => await read(dir, "ad.md"), capAd = (t: string) => maskThenCap(t, d.config.maxAdChars, M);
     if (role === "importer") return importerPrompt({ skillsDir, cvText: await read(dir, "cv-source.txt"), mask });
-    if (role === "analyst") {
-      const sp = await analystPrompt({ skillsDir, ctx, adText: capAd(await ad()), mask });
-      // The ad exactly as the model is given it (masked, cut, tags neutralised): the pipeline checks every fact's quote against THIS text, so a quote the model could not have seen is never trusted.
-      const sent = /^<job_ad>\n([\s\S]*)\n<\/job_ad>/.exec(sp.prompt)?.[1] ?? "";
-      await writeFile(path.join(dir, "ad-as-sent.txt"), sent, "utf8");
-      return sp;
-    }
+    if (role === "analyst") { await rm(path.join(dir, "ad-as-sent.txt"), { force: true }); sentAd = null; return analystPrompt({ skillsDir, ctx, adText: capAd(await ad()), mask }); }
     if (role === "writer") {
       const analysisRaw = await read(dir, "analysis.json"), analysis = modelCopy(analysisRaw, "analysis"); /* refused first, in plain words, when unreadable */
       const forced = await readOpt(dir, "writer-focus.json"); // the pipeline writes the focus the selection will be judged against (the Writer may change it on a retry)
@@ -126,6 +121,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
         const f = out.failure;
         return { code: exitCodeFor(f.type, f.msg), log: redact(f.msg, 2000), error: { type: f.type, status: f.status ?? null, message: f.text, apiKeySource: f.apiKeySource, resetsAt: f.resetsAt } };
       }
+      if (role === "analyst" && sentAd !== null) await writeFile(path.join(dir, "ad-as-sent.txt"), sentAd, "utf8"); // the record of what the service was really given, written with the answer
       await writeFile(path.join(dir, OUT[role](mode)), JSON.stringify(out.answer, null, 2), "utf8");
       return { code: EXIT.ok, log: "" };
     } catch (e) {

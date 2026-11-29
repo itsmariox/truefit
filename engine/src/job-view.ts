@@ -43,8 +43,12 @@ export function jobScores(analysis: unknown, snapshot: Profile | null): JobScore
   let match: JobScores["match"] = { state: "unavailable", reason: UNAVAILABLE };
   const wanted = checks.filter((c) => RULE_KEY[c.rule] && RESULT[c.status]);
   if (snapshot && wanted.length) {
+    // The preferences the person had SET when the job was analysed, from the job's own snapshot. Each one that has a saved check shows that result; a set preference the saved checks did not cover is UNKNOWN (never guessed).
     const r = snapshot.rules, set: Record<string, boolean> = { seniority: (r?.seniority?.levels?.length ?? 0) > 0, salary: !!r?.salaryFloor, location: !!(r?.location?.current || r?.location?.targets?.length || r?.location?.workModes?.length) };
-    const items: MatchItem[] = wanted.filter((c) => set[c.rule]).map((c) => ({ key: RULE_KEY[c.rule], result: RESULT[c.status], reason: c.note || "From the checks made when the job was analysed." }));
+    const items: MatchItem[] = (["salary", "location", "seniority"] as const).filter((rule) => set[rule]).map((rule): MatchItem => {
+      const c = wanted.find((x) => x.rule === rule);
+      return c ? { key: RULE_KEY[rule], result: RESULT[c.status], reason: c.note || "From the checks made when the job was analysed." } : { key: RULE_KEY[rule], result: "unknown", reason: "The checks saved with this job did not cover this preference." };
+    });
     const m = { met: items.filter((i) => i.result === "met").length, notMet: items.filter((i) => i.result === "not_met").length, unknown: items.filter((i) => i.result === "unknown").length };
     match = { state: "known", items, ...m, summary: matchSummary(m) };
   }
@@ -58,9 +62,11 @@ export const readAnalysis = async (dir: string): Promise<Record<string, any> | n
 export const readJobScores = async (dir: string): Promise<JobScores> => { const a = await readAnalysis(dir); return jobScores(a, a && !("scores" in a) ? await readSnapshot(dir) : null); };
 
 // What the jobs index and the lists keep: counted as analysed whenever an analysis exists (whatever its fit or label), the fit when there is one, and the "Can you take it" marker.
-export type JobSummary = { analysed: boolean; fit: number | null; take: "ok" | "unclear" | "blocked" | "unavailable" | null };
+export type JobSummary = { analysed: boolean; fit: number | null; take: "ok" | "unclear" | "blocked" | "unavailable" | "pending" | null };
 export function summaryOf(s: JobScores): JobSummary { return { analysed: s.analysed, fit: s.fit.state === "known" ? s.fit.percent : null, take: s.analysed ? s.take.status : null }; }
-export const readSummary = async (dir: string): Promise<JobSummary> => { const a = await readAnalysis(dir); return summaryOf(jobScores(a, null)); }; // the index needs no snapshot: the take comes from the saved check
+// A job whose profile was refreshed is waiting for its analysis to be done again: until it finishes every projection (page, sidebar, index, History, CSV, Telegram) says "pending" and shows NO scores, never the old ones.
+export const PENDING: JobSummary = { analysed: true, fit: null, take: "pending" };
+export const readSummary = async (dir: string, job?: { reanalyse?: boolean }): Promise<JobSummary> => { if (job?.reanalyse) return PENDING; const a = await readAnalysis(dir); return summaryOf(jobScores(a, null)); }; // the index needs no snapshot: the take comes from the saved check
 
 // One plain line for a message (Telegram, the Coach's fallback): "Skills fit 62% · Can you take it: yes · Job match: 1 met · 1 unknown". Nothing is said about whether to apply.
 export const TAKE_WORD = { ok: "yes", unclear: "unclear", blocked: "no", unavailable: "unavailable" } as const;

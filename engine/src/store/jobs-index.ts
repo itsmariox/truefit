@@ -32,7 +32,7 @@ export async function rebuildIndex(db: Db, jobsDir: string): Promise<{ indexed: 
     try {
       const s = await loadState(path.join(jobsDir, n));
       if (!s || typeof s.id !== "string" || typeof s.status !== "string" || typeof s.created !== "string" || typeof s.updated !== "string" || (s.source !== "text" && s.source !== "link")) throw new Error("status file is incomplete");
-      jobs.push({ ...s, dir: path.join(jobsDir, n), sum: await readSummary(path.join(jobsDir, n)) });
+      jobs.push({ ...s, dir: path.join(jobsDir, n), sum: await readSummary(path.join(jobsDir, n), s) });
     } catch (e) { const err = e as NodeJS.ErrnoException; skipped.push({ folder: n, reason: err.code === "ENOENT" || err.code === "ENOTDIR" ? "no status file" : err instanceof SyntaxError ? "status file is not valid JSON" : err.message.replace(/\/\S+/g, "…") }); }
   }
   jobs.sort((a, b) => b.updated.localeCompare(a.updated) || folderOf(a).localeCompare(folderOf(b))); // when two folders claim one job id (a copied folder) the most recently updated one wins
@@ -89,7 +89,7 @@ export function recentFolders(db: Db, now: Date, days = 30): string[] {
 const cell = (v: unknown) => { let s = v === null || v === undefined ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export function historyCsv(rows: HistoryRow[]): string {
   const head = ["Company", "Role", "Date", "Skills fit %", "Can you take it", "State", "Link", "Folder"];
-  return [head, ...rows.map((r) => [r.company, r.role, r.created.slice(0, 10), r.fit ?? (r.analysed ? "unknown" : ""), r.can_take ?? "", r.status.replace("_", " "), r.url, r.folder])].map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
+  return [head, ...rows.map((r) => [r.company, r.role, r.created.slice(0, 10), r.can_take === "pending" ? "pending" : r.fit ?? (r.analysed ? "unknown" : ""), r.can_take ?? "", r.status.replace("_", " "), r.url, r.folder])].map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
 // Every job row, no paging (for the export's History table).

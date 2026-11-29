@@ -12,7 +12,7 @@ import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 
 import path from "node:path";
 import { EXIT, PAUSABLE } from "./agents/errors.ts";
 import type { AgentRunner } from "./agents/runner.ts";
-import { maskThenCap, normalise, oneLine, quoteExists, scanForInjection } from "./checks.ts";
+import { normalise, oneLine, quoteExists, scanForInjection } from "./checks.ts";
 import { makeCv } from "./cv/fit.ts";
 import type { Accent, FontUrls } from "./cv/html.ts";
 import type { PdfRenderer } from "./cv/render.ts";
@@ -40,7 +40,7 @@ export type JobState = {
 };
 // "checker" = the Checker refused the CV (a claim the profile does not support); "selection" = the CV's content broke the code's rules twice; "render" = the page could not be laid out; "provider" = the AI service or the
 // connection failed; "other" = anything else. `problems` are short plain lines (masked before they were kept).
-export type JobFailure = { kind: "checker" | "selection" | "render" | "provider" | "other"; problems: string[] };
+export type JobFailure = { kind: "checker" | "selection" | "render" | "provider" | "unreadable" | "other"; problems: string[] };
 export type PipelineConfig = { accent: Accent; resumeProfile: "snapshot" | "current"; writerMode?: WriterMode; maxAdChars?: number }; // writerMode must equal the runner's (default choose-and-order)
 export type PipelineDeps = {
   jobsDir: string;                                  // REQUIRED: never guessed, so a run can never write jobs into the wrong place
@@ -231,7 +231,7 @@ async function nextVersion(dir: string, base: string, ext: string): Promise<numb
 }
 
 export function createPipeline(d: PipelineDeps) {
-  const saveState = async (st: JobState, at = new Date()): Promise<JobState> => { const r = await saveStateFile(st, at); try { d.onJobChange?.(r, await readSummary(r.dir).catch(() => null)); } catch { /* the index is only a convenience */ } return r; };
+  const saveState = async (st: JobState, at = new Date()): Promise<JobState> => { const r = await saveStateFile(st, at); try { d.onJobChange?.(r, await readSummary(r.dir, r).catch(() => null)); } catch { /* the index is only a convenience */ } return r; };
   const now = () => d.now?.() ?? new Date();
 
   async function agent(run: AgentRunner, dir: string, role: string, mode?: string) {
@@ -249,7 +249,7 @@ export function createPipeline(d: PipelineDeps) {
       const latest = { ...(await loadState(cur.dir).catch(() => cur)), dir: cur.dir };
       if (e instanceof StepError && e.pausable) e.job = await saveState({ ...latest, status: "paused", resumeAt, note: PLAIN[e.kind] ?? e.message }, now());
       else if (e instanceof Error) {
-        const failure: JobFailure = { kind: e instanceof StepError ? "provider" : "other", problems: [] };
+        const failure: JobFailure = { kind: /Analyse the job again/.test(e.message) ? "unreadable" : e instanceof StepError ? "provider" : "other", problems: [] }; // a saved file that cannot be read is its own kind (the page says "analyse the job again"), never a service failure
         const failed = await saveState({ ...latest, status: "failed", resumeAt: undefined, needs: undefined, note: oneLine(e.message, 200), failure }, now()).catch(() => undefined);
         await rm(progressFile(cur.dir), { force: true }).catch(() => undefined);
         if (e instanceof StepError) e.job = failed;
@@ -306,8 +306,9 @@ export function createPipeline(d: PipelineDeps) {
     await P.step("analyst", async () => { await agent(run, cur.dir, "analyst"); return true; });
     const named = await P.step("check", async () => {
       const adText = await readFile(path.join(cur.dir, "ad.md"), "utf8");
-      // The facts' quotes are checked against the ad text exactly as it was SENT (masked, then cut): the runner saved it beside the ad. Without that file, the same steps are repeated here.
-      const sentAd = await readFile(path.join(cur.dir, "ad-as-sent.txt"), "utf8").catch(() => maskThenCap(adText, d.config.maxAdChars ?? Infinity, mask));
+      // The facts' quotes are checked against the ad text exactly as it was SENT to the service (after the final masking and every cut): the runner saved it beside the ad when the call was made. Without that
+      // record there is nothing trustworthy to check against (rebuilding the text here could differ from what the model saw), so every new fact is UNKNOWN (an empty text matches no quote).
+      const sentAd = await readFile(path.join(cur.dir, "ad-as-sent.txt"), "utf8").catch(() => "");
       const { analysis, notes } = checkAnalysis(await readJson(path.join(cur.dir, "analysis.json")), ctx, profile, adText, mask, sentAd);
       analysis.code_notes = notes;
       await writeFile(path.join(cur.dir, "analysis.json"), JSON.stringify(analysis, null, 2), "utf8");
@@ -334,7 +335,9 @@ export function createPipeline(d: PipelineDeps) {
     return guard(() => cur, "build", async () => {
       // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it. The job gets the new snapshot and its analysis is done AGAIN first, so the three scores
       // always belong to the profile the CV is built from (old ratings are never paired with a new snapshot). `reanalyse` stays set until that analysis has finished, so a pause and a Resume cannot skip it.
-      if (o.refreshProfile) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); cur = await saveState({ ...cur, reanalyse: true }, now()); }
+      // The INTENT is saved first (the marker), then the snapshot is replaced: if anything stops between the two writes the marker is still there, and the next run finishes the job (below).
+      if (o.refreshProfile) { cur = await saveState({ ...cur, reanalyse: true }, now()); await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
+      else if (cur.reanalyse && profileChangedSince(cur.dir, d.profile)) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); } // an interrupted refresh: its snapshot was not replaced yet (or the profile changed again since): make it the current profile and start the analysis over
       if (cur.reanalyse) {
         cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined, failure: undefined }, now());
         cur = (await analyseSteps(cur, false, (j) => { cur = j; })).job;

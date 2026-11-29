@@ -62,6 +62,7 @@ export function jobButtons(j: JobState, hasAnalysis: boolean): Button[][] {
 
 // "Gaps" for one job: plain code over its saved analysis. No AI, no quota.
 export function gapsMessage(j: JobState, a: any): string {
+  if (j.reanalyse) return `⚠️ Gaps: ${title(j)}\n\nThe scores are being worked out again with your updated profile. Ask again when it has finished.`;
   const v = jobScores(a, null), L = [`⚠️ Gaps: ${title(j)}`, scoreLine(v)];
   const gaps = (a.gaps ?? []) as any[];
   if (gaps.length) L.push("", ...gaps.slice(0, 8).map((g) => `• ${oneLine(g.gap, 60)}: ${oneLine(g.handle, 220)}`));
@@ -177,7 +178,7 @@ export function createBot(d: Deps) {
   }
   async function jobCard(j: JobState) {
     const a = hasFile(j, "analysis.json") ? await readFile(path.join(j.dir, "analysis.json"), "utf8").then(JSON.parse).catch(() => null) : null;
-    const head = `${ICON[j.status] ?? "•"} ${title(j)}\n${a ? `${scoreLine(jobScores(a, null))}\n` : ""}${j.status.replace("_", " ")} · ${j.created.slice(0, 10)}${j.url ? `\n${j.url}` : ""}`;
+    const head = `${ICON[j.status] ?? "•"} ${title(j)}\n${a ? `${j.reanalyse ? "Scores: being updated with your new profile" : scoreLine(jobScores(a, null))}\n` : ""}${j.status.replace("_", " ")} · ${j.created.slice(0, 10)}${j.url ? `\n${j.url}` : ""}`;
     await send(head, jobButtons(j, !!a));
   }
 

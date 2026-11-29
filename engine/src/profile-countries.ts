@@ -81,3 +81,9 @@ export function findCurrencies(query: string, limit = 8): { code: string; name: 
 const EURO = new Set(["AT", "BE", "HR", "CY", "EE", "FI", "FR", "DE", "GR", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PT", "SK", "SI", "ES"]);
 const OWN: Record<string, string> = { GB: "GBP", US: "USD", CA: "CAD", AU: "AUD", NZ: "NZD", CH: "CHF", JP: "JPY", IN: "INR", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", RO: "RON", BG: "BGN", BR: "BRL", MX: "MXN", ZA: "ZAR", SG: "SGD", HK: "HKD", AE: "AED", CN: "CNY", KR: "KRW", TR: "TRY", IL: "ILS", NG: "NGN", KE: "KES", EG: "EGP", PH: "PHP", ID: "IDR", MY: "MYR", TH: "THB", AR: "ARS", CL: "CLP", CO: "COP", PE: "PEN", IS: "ISK", UA: "UAH" };
 export const currencyForCountry = (code: string | null | undefined): string => (code && EURO.has(code) ? "EUR" : (code && OWN[code]) || "USD");
+
+// Does this text name the country `code` (any of its names, folded, as whole words)? Used to check that a quote really establishes the country it is given for.
+export function mentionsCountry(text: string, code: string): boolean {
+  const f = ` ${fold(text).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ")} `, keys = NAMES.find((n) => n.code === code)?.keys ?? [fold(code)];
+  return keys.some((k) => { const q = k.replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim(); return q.length >= 2 && f.includes(` ${q} `); });
+}

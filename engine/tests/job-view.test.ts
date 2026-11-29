@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const { jobScores, readJobScores, scoreLine } = await import("../src/job-view.ts");
+const { jobScores, readJobScores, scoreLine, readSummary, readAnalysis } = await import("../src/job-view.ts");
 const { openDb } = await import("../src/store/db.ts");
 const { migrate } = await import("../src/store/migrate.ts");
 const { MIGRATIONS } = await import("../src/store/schema.ts");
@@ -27,6 +27,7 @@ ok("old job: Can you take it comes from the saved right-to-work check (fail -> b
 ok("old job: Job match comes from the saved level, pay and place checks, only for preferences the job's snapshot had set", old.match.state === "known" && old.match.summary === "1 met · 1 not met · 1 unknown", JSON.stringify(old.match));
 const noFloor = JSON.parse(JSON.stringify(priya)); noFloor.rules.salaryFloor = null;
 ok("old job: a preference that was not set in the snapshot is left out", (jobScores(OLD, noFloor).match as any).summary === "1 met · 1 unknown");
+ok("old job: when the saved checks cover only SOME of the preferences that were set, the rest are UNKNOWN (and the saved fit stays)", (() => { const x = jobScores({ ...OLD, constraint_checks: [{ rule: "seniority", status: "ok", note: "mid is fine" }] }, priya); return x.match.state === "known" && x.match.summary === "1 met · 2 unknown" && x.fit.state === "known" && (x.fit as any).percent === 55; })());
 ok("old job: without a readable snapshot the match is unavailable (never guessed)", jobScores(OLD, null).match.state === "unavailable");
 ok("old job: without a saved right-to-work check, Can you take it is unavailable", jobScores({ ...OLD, constraint_checks: [] }, priya).take.status === "unavailable");
 ok("old job: a null/odd analysis is not analysed", !jobScores(null, null).analysed && !jobScores({ company: "x" }, null).analysed);
@@ -62,5 +63,7 @@ ok("readJobScores reads a folder (analysis + snapshot) the same way", (await rea
 const r = radar([{ state: { created: "2026-11-02T10:00:00Z", status: "built" } as never, analysis: OLD }, { state: { created: "2026-11-03T10:00:00Z", status: "analysed" } as never, analysis: NEW }, { state: { created: "2026-11-03T10:00:00Z", status: "analysed" } as never, analysis: { ...NEW, fit_percent: null, scores: { ...NEW.scores, fit: { percent: null, rated: 0 } } } }], new Date("2026-11-10T00:00:00Z"));
 ok("radar: old and new analyses together; average over jobs with a fit only; no verdict split", r.n === 3 && r.avgFit === 68 && r.blocked === 1 && !/apply|long shot/i.test(radarMessage(r)) && /Can you take it/.test(radarMessage(r)));
 ok("Telegram gaps: shows the three scores line and the reasons that need a look, for old and new", /Skills fit 55%/.test(gapsMessage({ role: "A", company: "B" } as never, OLD)) && /Can you take it: needs a visa/.test(gapsMessage({ role: "A", company: "B" } as never, OLD).replace("Can you take it: no", "")) || /needs a visa/.test(gapsMessage({ role: "A", company: "B" } as never, OLD)));
+ok("readAnalysis: a parseable analysis that is not an object (a JSON string, a number, an array) is no analysis, never a crash", await (async () => { const d = path.join(tmp, "strjob"); mkdirSync(d); for (const t of ['"just a string"', "42", "[1,2]", "null"]) { writeFileSync(path.join(d, "analysis.json"), t); if ((await readAnalysis(d)) !== null || (await readJobScores(d)).analysed) return false; } return true; })());
+ok("a job waiting for its scores to be worked out again is PENDING in the summary, whatever its old files say", (await readSummary(path.join(jobs, "new-analysed"), { reanalyse: true })).take === "pending" && (await readSummary(path.join(jobs, "new-analysed"), { reanalyse: true })).fit === null);
 console.log(failures === 0 ? "\nall job-view tests passed" : `\n${failures} job-view test(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

@@ -1,4 +1,4 @@
-const { canTake, jobMatch, skillsFit, scoreJob, normaliseExtraction, emptyExtracted, jobRegion, quoteInAd, matchSummary } = await import("../src/scoring.ts");
+const { placeItem, canTake, jobMatch, skillsFit, scoreJob, normaliseExtraction, emptyExtracted, jobRegion, quoteInAd, matchSummary } = await import("../src/scoring.ts");
 type PR = Parameters<typeof canTake>[0]; type EX = Parameters<typeof canTake>[1];
 // A table of cases for the three scores (pure functions: no model, no files). Each row says what it proves.
 let failures = 0;
@@ -89,7 +89,7 @@ ok("place on-site: a bare-country entry matches any city in it", one({ targets: 
 ok("place on-site: the ad names only a country and the person listed cities -> unknown", one({ current: "Leeds" }, { workMode: "onsite", countries: ["GB"] })[0].result === "unknown");
 ok("place on-site: nothing about place in the ad -> unknown", one({ current: "Leeds" }, { workMode: "onsite" })[0].result === "unknown");
 ok("place remote: the hiring region includes a country the person can work in -> met", one({ current: "Leeds", authorised: ["GB"] }, { workMode: "remote", remote: { restricted: true, countries: ["GB", "IE"], vague: false } })[0].result === "met");
-ok("place remote: hiring region without any of the person's countries -> not met", one({ current: "Leeds", authorised: ["GB"] }, { workMode: "remote", remote: { restricted: true, countries: ["US"], vague: false } })[0].result === "not_met");
+ok("place remote: hiring region the person cannot take (no sponsorship offered) -> not met; with nothing said about sponsorship -> unknown (it follows Can you take it)", one({ current: "Leeds", authorised: ["GB"] }, { workMode: "remote", remote: { restricted: true, countries: ["US"], vague: false }, sponsorship: [sp("not_offered", "no sponsorship")] })[0].result === "not_met" && one({ current: "Leeds", authorised: ["GB"] }, { workMode: "remote", remote: { restricted: true, countries: ["US"], vague: false } })[0].result === "unknown");
 ok("place remote: hiring country unclear -> unknown", one({ current: "Leeds", authorised: ["GB"] }, { workMode: "remote" })[0].result === "unknown");
 ok("place remote: EU/EEA person against an EU-wide ad -> met", one({ current: "Berlin", authorised: ["EU/EEA"] }, { workMode: "remote", remote: { restricted: true, countries: (jobRegion("EU") as { codes: string[] }).codes, vague: false } })[0].result === "met");
 // unset preferences, counts
@@ -138,13 +138,33 @@ ok("fit: zero rated requirements -> unknown (null), not 0%", skillsFit([]).perce
   ok("extract: the exact-quote rule keeps the verified sponsorship and drops the invented opposite", x.sponsorship.length === 1 && x.sponsorship[0].status === "not_offered");
   const bad = normaliseExtraction({ ...raw, salary: { ...raw.salary, quote: "£99,000 a year" }, level: "senior", level_quote: "Principal" }, text).extracted;
   ok("extract: pay with an unverified quote -> unknown (null); level with an unverified quote -> unknown", bad.salary === null && bad.level === null);
-  ok("extract: a bad currency code is kept as unknown currency", normaliseExtraction({ salary: { stated: true, min: 1, max: 2, currency: "pounds", period: "year", quote: "55,000" } }, "pay 55,000").extracted.salary?.currency === null);
+  ok("extract: a bad currency code is kept as unknown currency", normaliseExtraction({ salary: { stated: true, min: 55000, max: 55000, currency: "pounds", period: "year", quote: "55,000" } }, "pay 55,000").extracted.salary?.currency === null);
   ok("extract: a range back to front is unknown", normaliseExtraction({ salary: { stated: true, min: 9, max: 2, currency: "GBP", period: "year", quote: "55,000" } }, "pay 55,000").extracted.salary === null);
   ok("extract: a 'visa sponsorship is available' quote does NOT pass against 'is not available'", quoteInAd("Visa sponsorship is not available.", "visa sponsorship is available") === false && quoteInAd("Visa sponsorship is not available.", "VISA sponsorship is not available") === true);
-  ok("extract: an ellipsis quote needs each piece", quoteInAd("We offer visa support for the right person", "We offer visa … right person") === true && quoteInAd("We offer visa support", "We offer visa … somebody else") === false);
+  ok("extract: a quote is ONE verbatim contiguous span: no ellipsis stitching (\"We do ... visa sponsorship.\" does not pass for \"We do not offer visa sponsorship.\")", quoteInAd("We do not offer visa sponsorship.", "We do ... visa sponsorship.") === false && quoteInAd("We offer visa support for the right person", "We offer visa … right person") === false && quoteInAd("We do not   offer\nvisa sponsorship.", "we do not offer visa sponsorship") === true);
   ok("extract: short quotes work when exact", quoteInAd("Based in the UK, hybrid", "the UK") === true);
   ok("extract: nothing raw at all gives an empty, unknown extraction", normaliseExtraction(undefined, text).extracted.countries.length === 0 && normaliseExtraction(null, "").extracted.workMode === "unknown");
   ok("region: EU / EEA / vague", (jobRegion("EU") as { codes: string[] }).codes.length === 27 && "vague" in (jobRegion("EMEA") as object) && "vague" in (jobRegion("Europe-based") as object) && jobRegion("Narnia") === null && (jobRegion("Berlin, Germany") as { codes: string[] }).codes[0] === "DE" && (jobRegion("UK") as { codes: string[] }).codes[0] === "GB");
+}
+
+// ---------- v0.0.2 review fixes ----------
+{
+  const T = "Based in London, UK. This role is remote. We do not offer visa sponsorship. Hiring in Ireland. Salary 55,000 to 65,000. Senior engineer.";
+  const mk = (o: object) => normaliseExtraction({ countries: [], places: [], work_mode: "not_stated", work_mode_quote: "", remote_regions: [], salary: { stated: false }, level: "not_stated", level_quote: "", sponsorship: [], ...o }, T).extracted;
+  ok("support: a quote about the UK does NOT establish an extracted Ireland (country dropped)", mk({ countries: [{ name: "Ireland", quote: "Based in London, UK" }] }).countries.length === 0 && mk({ countries: [{ name: "Ireland", quote: "Hiring in Ireland" }] }).countries.join() === "IE");
+  ok("support: a work-mode quote must say that mode", mk({ work_mode: "hybrid", work_mode_quote: "This role is remote" }).workMode === "unknown" && mk({ work_mode: "remote", work_mode_quote: "This role is remote" }).workMode === "remote");
+  ok("support: a remote region must be named by its quote", mk({ remote_regions: [{ text: "Ireland", quote: "Based in London, UK" }] }).remote.restricted === false && mk({ remote_regions: [{ text: "Ireland", quote: "Hiring in Ireland" }] }).remote.countries.join() === "IE");
+  ok("support: pay amounts must appear in the quote; a level must be said by its quote", mk({ salary: { stated: true, min: 50000, max: 60000, currency: "GBP", period: "year", quote: "Salary 55,000 to 65,000" } }).salary === null && mk({ salary: { stated: true, min: 55000, max: 65000, currency: "GBP", period: "year", quote: "Salary 55,000 to 65,000" } }).salary?.max === 65000 && mk({ level: "lead", level_quote: "Senior engineer" }).level === null && mk({ level: "senior", level_quote: "Senior engineer" }).level === "senior");
+  ok("support: sponsorship polarity must match its quote (an 'offered' status on a refusal, or a refusal on an offer, is dropped)", mk({ sponsorship: [{ scope: "all", status: "offered", quote: "We do not offer visa sponsorship" }] }).sponsorship.length === 0 && mk({ sponsorship: [{ scope: "all", status: "not_offered", quote: "We do not offer visa sponsorship" }] }).sponsorship.length === 1 && mk({ sponsorship: [{ scope: "Germany", status: "not_offered", quote: "We do not offer visa sponsorship" }] }).sponsorship.length === 0);
+  // remote and place
+  const rem = (o: Partial<EX> = {}) => ad({ workMode: "remote", countries: ["IE"], ...o });
+  ok("remote: NO stated hiring restriction -> unclear, even when the ad names a country (the job's country is not assumed to be the hiring country)", canTake(person({ authorised: ["IE"] }), rem()).status === "unclear" && canTake(person({ authorised: ["GB"] }), rem()).status === "unclear");
+  ok("remote: stated hiring region + the person works there -> ok; a region the person cannot take with no sponsorship -> blocked", canTake(person({ authorised: ["IE"] }), rem({ remote: { restricted: true, countries: ["IE"], vague: false } })).status === "ok" && canTake(person({ authorised: ["GB"] }), rem({ remote: { restricted: true, countries: ["IE"], vague: false }, sponsorship: [sp("not_offered", "no sponsorship")] })).status === "blocked");
+  const live = person({ current: "Dublin, Ireland", livingCountry: "IE", authorised: [], sponsorshipEverywhere: true });
+  const irl = rem({ remote: { restricted: true, countries: ["IE"], vague: false }, sponsorship: [sp("not_offered", "no sponsorship")] });
+  ok("place never overrides eligibility: Ireland named, no sponsorship, the person needs it -> Can you take it blocked AND place not met, even though they live in Ireland", canTake(live, irl).status === "blocked" && placeItem(live, irl)?.result === "not_met");
+  ok("place remote with unclear eligibility -> unknown", placeItem(person({ current: "Leeds", authorised: ["GB"] }), rem())?.result === "unknown");
+  ok("place keeps the country: Cambridge, UK is not Cambridge, US when both are known; the same country matches; an unnamed country is unknown", placeItem(person({ current: "Cambridge, UK" }), ad({ workMode: "onsite", places: ["Cambridge"], countries: ["US"] }))?.result === "not_met" && placeItem(person({ current: "Cambridge, UK" }), ad({ workMode: "onsite", places: ["Cambridge"], countries: ["GB"] }))?.result === "met" && placeItem(person({ current: "Cambridge, UK" }), ad({ workMode: "onsite", places: ["Cambridge"] }))?.result === "unknown" && placeItem(person({ current: "Cambridge" }), ad({ workMode: "onsite", places: ["Cambridge"], countries: ["US"] }))?.result === "met");
 }
 
 console.log(failures === 0 ? "\nall scoring tests passed" : `\n${failures} scoring test(s) FAILED`);

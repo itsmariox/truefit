@@ -19,9 +19,10 @@ export type ProviderRun = { abort: AbortController; timedOut: () => boolean }; /
 // anything added later), whichever service answers. The prompt builders need not remember.
 // `facts` is one set, the UNION of several, or a function that returns them at the moment of the call (the identity history grows): the masker is compiled once per distinct list of values and reused.
 export type FactsSource = OwnFacts | OwnFacts[] | (() => OwnFacts | OwnFacts[]);
-export function withOwnFactsMasking(inner: ModelProvider, facts: FactsSource): ModelProvider {
+// `onSend` (optional) is told the call EXACTLY as it is handed to the service (after this final masking): the runner keeps the job ad from it, so what is checked later is what was really sent.
+export function withOwnFactsMasking(inner: ModelProvider, facts: FactsSource, onSend?: (call: ProviderCall) => void): ModelProvider {
   const masker = (): Masker => compileMaskerCached(typeof facts === "function" ? facts() : facts); // compiled once per distinct list of values, kept across calls (persona.ts)
-  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => { const m = masker(); return inner.run({ ...call, system: m.mask(call.system), prompt: m.mask(call.prompt, { context: true }) /* the static skill text never gets the single-name-part rules */ }, o, mode); } };
+  return { id: inner.id, preflight: (m) => inner.preflight(m), run: (call, o, mode) => { const m = masker(); const out = { ...call, system: m.mask(call.system), prompt: m.mask(call.prompt, { context: true }) /* the static skill text never gets the single-name-part rules */ }; try { onSend?.(out); } catch { /* a record of what was sent never stops a call */ } return inner.run(out, o, mode); } };
 }
 export interface ModelProvider {
   readonly id: string;                                       // "claude", later "openai"

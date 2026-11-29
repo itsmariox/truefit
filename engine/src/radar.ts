@@ -11,7 +11,7 @@ const key = (s: string) => oneLine(s, 60).toLowerCase().replace(/[^a-z0-9+#./ ]/
 
 export function radar(items: RadarInput[], now = new Date(), days = 30) {
   const since = now.getTime() - days * 86_400_000;
-  const recent = items.filter((i) => Date.parse(i.state.created) >= since && i.analysis);
+  const recent = items.filter((i) => Date.parse(i.state.created) >= since && i.analysis && !i.state.reanalyse); // a job waiting for its scores to be worked out again shows none
   const gaps = new Map<string, { label: string; n: number }>();
   const unverified = new Map<string, number>();
   let fitSum = 0, fitN = 0, built = 0, skipped = 0, blocked = 0, unclear = 0;
