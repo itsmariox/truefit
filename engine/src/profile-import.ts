@@ -66,7 +66,8 @@ const personalHosts = (raw: string, name: string | null): string[] => {
   for (const m of raw.matchAll(ADDRESS)) { const host = m[0].replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[/?#]/)[0].toLowerCase(); const label = host.split(".")[0], tokens = label.split(/[-_]/), hit = parts.filter((p) => tokens.includes(p)); if (hit.length >= 2 || (parts.length >= 2 && (label === parts.join("") || tokens.join("") === parts.join("")))) hosts.add(host); else if (parts.length === 1 && tokens.includes(parts[0])) hosts.add(host); /* a host that carries the name (jane-doe.dev, janedoe.com) anywhere; a SURNAME alone (young-studio.example.test) never overrides the experience context: such an address in the header block is still masked by the header rule */ }
   return [...hosts]; // personal evidence only: a host that carries the name. The work email's host is NOT personal (an employer's address in the experience stays)
 };
-export function maskForImport(raw: string, o: { header?: boolean } = {}): string { // header: false for one fact on its own (it is not the top of a CV)
+// `before`: the privacy-list masker. It runs on the WHOLE text after the name and personal-site hints were read from the ORIGINAL text, and before the cut to the limit.
+export function maskForImport(raw: string, o: { header?: boolean; before?: (t: string) => string } = {}): string { // header: false for one fact on its own (it is not the top of a CV)
   let seen = 0, header = o.header ?? true;
   const text = String(raw).replace(/\r/g, ""), first = o.header !== false, found = first ? findName(text) : null, name = found?.name ?? null, hosts = first ? personalHosts(text, name) : [];
   let nameMasked = false; // only the guessed name LINE in the header block is masked: an unconfirmed guess never drives masking of its words elsewhere
@@ -75,7 +76,7 @@ export function maskForImport(raw: string, o: { header?: boolean } = {}): string
     if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
     if (header && t.trim() && ++seen <= HEADER_LINES && !ROLE_LINE.test(t)) t = t.replace(ADDRESS, "[link]");
     return t;
-  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, IMPORT_LIMITS.chars);
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().replace(/^[\s\S]*$/, (all) => (o.before ? o.before(all) : all).slice(0, IMPORT_LIMITS.chars));
 }
 
 type Raw = { roles?: unknown; skills?: unknown; education?: unknown };

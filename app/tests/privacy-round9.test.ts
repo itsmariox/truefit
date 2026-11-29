@@ -36,12 +36,22 @@ try {
   ok("2c. the contract refuses pasted text over 200,000 characters", channels["profile:import"].request({ text: "x".repeat(200_001) }) === INVALID && channels["profile:import"].request({ text: "x".repeat(200_000) }) !== INVALID);
   await host.core()!.shutdown({ finalBackup: false });
 
+  // round 10, item 1: the saved NAME is in the privacy list; the personal site is derived from the ORIGINAL header, so it is still masked and the employer's address is kept
+  { const c4 = { seen: [] as { role: string; prompt: string }[] }, R4 = rig(mk("c"));
+    const host4 = createHost({ start: () => startApp({ ...R4.deps(), query: ((a: any) => fakeQuery(priya, c4 as never)(a)) as never }), onReady: () => undefined }); await host4.start(); host4.core()!.access.chooseMode("subscription");
+    const h4 = createProfileHandlers({ host: host4 }), me = JSON.parse(JSON.stringify(priya)); me.identity.name = "Rhea Exampleperson"; me.identity.website = "";
+    ok("round 10 setup: a profile with the name and no website is saved", (await h4["profile:save"]({ profile: me, baseUpdatedAt: undefined })).ok === true);
+    const CV4 = "Rhea Exampleperson\nMarketing Coordinator\n\nExperience\nMarketing Coordinator, Northfield Retail, Leeds, March 2021 - Present\n- Grew the newsletter list from 1,200 to 3,600 subscribers in 12 months.\n- Portfolio: https://rhea-exampleperson.dev/work\n- Case study at https://careers.northfield.example/story\nSkills: Google Analytics\n";
+    await h4["profile:import"]({ text: CV4 }); const sent4 = c4.seen.map((x) => x.prompt).join("\n");
+    ok("round 10 item 1: the personal URL (a host carrying the saved name, in the experience section) is masked, the employer URL is kept, and the name is gone", c4.seen.length === 1 && !/rhea-exampleperson|Rhea|Exampleperson/i.test(sent4) && /careers\.northfield\.example\/story/.test(sent4) && /Northfield Retail/.test(sent4));
+    await host4.core()!.shutdown({ finalBackup: false }); }
   // 3. a job snapshot holding a hard fact too long to record: the list is KNOWN incomplete at start-up and nothing is sent
   const R3 = rig(mk("b", (data) => { const jd = path.join(data, "jobs", "2026-01-01-acme"); mkdirSync(jd, { recursive: true }); writeFileSync(path.join(data, ".cvapp-data"), ""); writeFileSync(path.join(jd, "profile-snapshot.json"), JSON.stringify({ identity: { name: "Old Name", website: "https://x.example.org/" + "b".repeat(100_100) } })); }));
   const c3: { seen: { role: string; prompt: string }[] } = { seen: [] };
   const host3 = createHost({ start: () => startApp({ ...R3.deps(), query: ((a: any) => fakeQuery(priya, c3 as never)(a)) as never }), onReady: () => undefined }); await host3.start(); host3.core()!.access.chooseMode("subscription");
   const h3 = createProfileHandlers({ host: host3 }), cv = cvWith(2_000, 3_000);
   const imp = await h3["profile:import"]({ text: cv }); const made = await host3.core()!.jobs.create("We are hiring a marketing lead. " + "More details follow here. ".repeat(10), "text");
+  ok("round 10 item 3: the real profile handler shows the privacy-list message (not \"Something went wrong\") and no Resume wording", imp.status === "refused" && imp.message?.body === "Truefit couldn't load its privacy list; nothing was sent. Restart the app." && !/Something went wrong|Resume/.test(JSON.stringify(imp.message)));
   ok("3. a job snapshot with a value over the 100,000 cap: the importer and the ad check make ZERO calls (the model was never reached)", imp.status === "refused" && c3.seen.length === 0 && R3.script.calls === 0 && R3.script.gateCalls === 0 && made !== undefined);
   await host3.core()!.shutdown({ finalBackup: false });
 } finally { rmSync(root, { recursive: true, force: true }); }

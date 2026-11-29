@@ -5,6 +5,7 @@ import type { Host } from "./core/host.ts";
 import type { ProfileView } from "../shared/contract.ts";
 import { readCvSource } from "../../../engine/src/cv-source.ts";
 import { toUi } from "./handlers.ts";
+import { PRIVACY_STOPPED_MESSAGE } from "../../../engine/src/access/runtime.ts";
 import { meetsStartGate, type Profile } from "../../../engine/src/profile.ts";
 
 export function plainProblems(p: Profile, errors: string[]): string[] {
@@ -32,7 +33,7 @@ export function createProfileHandlers(d: { host: Host; chooseCvFile?: () => Prom
     "profile:import": async ({ text }) => {
       const c = core(), r = await c.profile.importCv(text);
       if (r.ok) return { status: "ok", profile: r.profile as never, added: r.added, notFromCv: r.notFromCv, dropped: r.dropped, upgraded: r.upgraded, proposedName: r.proposedName, updatedAt: r.updatedAt };
-      return { status: "refused", reason: r.reason, message: r.reason === "claude" ? toUi(c.access.describePause(r.kind ?? "other")) : null };
+      return { status: "refused", reason: r.reason, message: r.reason === "claude" ? (r.kind === "privacy" ? { id: "import.privacy", tone: "error" as const, title: "Nothing was sent", body: PRIVACY_STOPPED_MESSAGE, actions: [], details: "" } : toUi(c.access.describePause(r.kind ?? "other"))) : null };
     },
     "profile:save": ({ profile, baseUpdatedAt }) => {
       const p = profile as unknown as Profile, cur = core().profile.updatedAt();

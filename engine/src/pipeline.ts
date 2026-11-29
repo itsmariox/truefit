@@ -112,11 +112,11 @@ const canonical = (x: unknown): unknown => (Array.isArray(x) ? x.map(canonical) 
 const hashOf = (x: unknown) => createHash("sha256").update(JSON.stringify(canonical(x))).digest("hex").slice(0, 16);
 
 // ---- code checks on the Analyst's answer ----
-export function checkAnalysis(a: any, ctx: ProfilePersona, rules: Rules, adText: string): { analysis: any; notes: string[] } {
+export function checkAnalysis(a: any, ctx: ProfilePersona, rules: Rules, adText: string, mask?: (t: string) => string): { analysis: any; notes: string[] } {
   const notes: string[] = [];
   for (const r of a.requirements ?? []) {
     if ((r.rating === "strong" || r.rating === "moderate") && !quoteExists(ctx.text, String(r.evidence_quote ?? ""))) {
-      notes.push(`"${oneLine(r.text, 60)}": the evidence quote is not in the profile, so it was downgraded to weak`);
+      notes.push(`"${oneLine(r.text, 60, mask)}": the evidence quote is not in the profile, so it was downgraded to weak`);
       r.rating = "weak"; r.note = `${r.note ?? ""} (evidence quote not found in the profile; downgraded by code)`.trim();
     }
   }
@@ -197,12 +197,22 @@ export async function coachMessage(dir: string, mode: string): Promise<string> {
   return `${(lines[mode] ?? [`The ${mode.replace("-", " ")} came back empty. Press the button again to retry.`]).join("\n")}\n\n(Plain version: the Coach's reply was empty.)`;
 }
 
-async function writeTeam(dir: string, extra: Record<string, unknown>) {
+// Notes that were composed (and shortened to 60 characters) BEFORE masking, by an earlier version or an earlier step, cannot be masked once cut ("Rhea E"). Each is rebuilt from the full requirement it quotes,
+// masked whole and only then shortened; a note whose requirement cannot be found loses its quoted part.
+export function remaskNotes(notes: unknown, requirements: unknown, mask?: (t: string) => string): string[] {
+  const reqs = (Array.isArray(requirements) ? requirements : []) as { text?: unknown }[];
+  return (Array.isArray(notes) ? notes : []).map((n) => {
+    const text = String(n ?? ""), m = /^"([^"]*)": ([\s\S]*)$/.exec(text); if (!m) return mask ? mask(text) : text;
+    const hit = reqs.find((q) => oneLine(q.text, 60) === m[1]);
+    return `"${hit ? oneLine(hit.text, 60, mask) : "a requirement"}": ${mask ? mask(m[2]) : m[2]}`;
+  });
+}
+export async function writeTeam(dir: string, extra: Record<string, unknown>, mask?: (t: string) => string) {
   const a = await readJson(path.join(dir, "analysis.json")).catch(() => ({}));
   const t = {
     company: a.company, role: a.role, location: a.location, work_mode: a.work_mode, salary: a.salary_text, verdict: a.verdict, fit_percent: a.fit_percent, fit_note: a.fit_note,
     experience: a.experience, strengths: a.strengths, gaps: a.gaps, hard_rule_problems: (a.constraint_checks ?? []).filter((c: any) => c.status !== "ok"),
-    unverified_needed: a.unverified_needed, injection: !!a.injection_suspected || (a.injection_code ?? []).length > 0, code_notes: a.code_notes ?? [], ...extra,
+    unverified_needed: a.unverified_needed, injection: !!a.injection_suspected || (a.injection_code ?? []).length > 0, code_notes: remaskNotes(a.code_notes, a.requirements, mask), ...extra,
   };
   await writeFile(path.join(dir, "team.json"), JSON.stringify(t, null, 2), "utf8");
 }
@@ -280,12 +290,12 @@ export function createPipeline(d: PipelineDeps) {
   async function analyse0(job: JobState): Promise<{ job: JobState; message: string }> {
     let cur = job;
     return guard(() => cur, "analyse", async () => {
-      const { profile, ctx, run } = await context(cur);
+      const { profile, ctx, run, mask } = await context(cur);
       const P = stepper(() => cur.dir, "analyse", (name, phase) => d.onStep?.({ jobId: cur.id, scope: "analyse", name, phase }));
       await P.step("analyst", async () => { await agent(run, cur.dir, "analyst"); return true; });
       const named = await P.step("check", async () => {
         const adText = await readFile(path.join(cur.dir, "ad.md"), "utf8");
-        const { analysis, notes } = checkAnalysis(await readJson(path.join(cur.dir, "analysis.json")), ctx, profile.rules, adText);
+        const { analysis, notes } = checkAnalysis(await readJson(path.join(cur.dir, "analysis.json")), ctx, profile.rules, adText, mask);
         analysis.code_notes = notes;
         await writeFile(path.join(cur.dir, "analysis.json"), JSON.stringify(analysis, null, 2), "utf8");
         await writeFile(path.join(cur.dir, "fit-analysis.md"), analysisMd(analysis), "utf8");
@@ -294,7 +304,7 @@ export function createPipeline(d: PipelineDeps) {
         return { folder: path.basename(renamed.dir), company: oneLine(analysis.company, 80), role: oneLine(analysis.role, 120), verdict: analysis.verdict as string, fit: analysis.fit_percent as number };
       });
       cur = await saveState({ ...cur, dir: path.join(d.jobsDir, named.folder ?? path.basename((named as { dir?: string }).dir ?? cur.dir)), status: "analysed", resumeAt: undefined, needs: undefined, company: named.company, role: named.role, verdict: named.verdict, fit: named.fit, note: undefined }, now());
-      await P.step("coach", async () => { await writeTeam(cur.dir, {}); await agent(run, cur.dir, "coach", "verdict"); return true; });
+      await P.step("coach", async () => { await writeTeam(cur.dir, {}, mask); await agent(run, cur.dir, "coach", "verdict"); return true; });
       const message = await coachMessage(cur.dir, "verdict");
       await P.clear();
       return { job: cur, message };
@@ -335,7 +345,7 @@ export function createPipeline(d: PipelineDeps) {
       };
       const fail = async (problems: string[]): Promise<Built> => {
         const st = await saveState({ ...cur, status: "failed", needs: undefined, note: oneLine(problems[0], 200) }, now());
-        cur = st; await writeTeam(st.dir, { failed: problems });
+        cur = st; await writeTeam(st.dir, { failed: problems }, mask);
         let message = `⚠️ No CV this time. It didn't pass the checks:\n${problems.slice(0, 4).map((x) => "• " + oneLine(x, 200)).join("\n")}`;
         try { await agent(run, st.dir, "coach", "failed"); message = await coachMessage(st.dir, "failed"); } catch { /* the plain version above is enough */ }
         await P.clear();
@@ -362,7 +372,7 @@ export function createPipeline(d: PipelineDeps) {
       await writeFile(path.join(dir(), "selection.json"), JSON.stringify(sel, null, 2));
       if (sel.questions.length && !o.ignoreQuestions) {
         cur = await saveState({ ...cur, status: "needs_input", needs: "fact", note: oneLine(sel.questions[0], 200) }, now());
-        await P.step("coach:question", async () => { await writeTeam(dir(), { questions: sel.questions }); await agent(run, dir(), "coach", "question"); return true; });
+        await P.step("coach:question", async () => { await writeTeam(dir(), { questions: sel.questions }, mask); await agent(run, dir(), "coach", "question"); return true; });
         return { job: cur, status: "needs_input", message: await coachMessage(dir(), "question") };
       }
 
@@ -398,7 +408,7 @@ export function createPipeline(d: PipelineDeps) {
       await P.step("coach:delivered", async () => {
         const printedSel: CvSelection = await readJson(path.join(dir(), "selection.json")).catch(() => sel);
         const rewrites = (printedSel.rewrites ?? []).map((r) => ({ id: r.id, original: byId.get(r.id) ?? "", reworded: r.text })); // for the "How this CV was built" panel: original and reworded, side by side
-        await writeTeam(dir(), { cv: { headline, writer_mode: d.config.writerMode ?? "choose-and-order", rewrites, writer_notes: sel.notes, pages: finalR.pages, trimmed_to_fit: [...finalR.dropped.map((id) => byId.get(id)), ...finalR.droppedSkills], warnings: finalR.warnings, checker: "every claim matched to a profile fact" } });
+        await writeTeam(dir(), { cv: { headline, writer_mode: d.config.writerMode ?? "choose-and-order", rewrites, writer_notes: sel.notes, pages: finalR.pages, trimmed_to_fit: [...finalR.dropped.map((id) => byId.get(id)), ...finalR.droppedSkills], warnings: finalR.warnings, checker: "every claim matched to a profile fact" } }, mask);
         await agent(run, dir(), "coach", "delivered");
         return true;
       });

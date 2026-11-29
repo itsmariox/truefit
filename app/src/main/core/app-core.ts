@@ -251,11 +251,11 @@ async function createCore(d: CoreDeps, db: Db) {
       get: () => profile,
       // CV import (phase 5b): the text (contact details removed by code) goes to Claude once; the answer is merged into a COPY of the profile as DRAFT items and handed back WITHOUT saving: the
       // screen shows it as unsaved changes for the user to review. Nothing here ever marks anything verified.
-      async importCv(raw: string): Promise<{ ok: true; profile: Profile; added: { roles: number; bullets: number; skills: number; education: number }; notFromCv: number; dropped: number; upgraded: number; proposedName: string | null; updatedAt: string } | { ok: false; reason: "too_short" | "claude"; kind?: "auth" | "rate_limit" | "unavailable" | "account" | "setup" | "isolation" | "other" }> {
+      async importCv(raw: string): Promise<{ ok: true; profile: Profile; added: { roles: number; bullets: number; skills: number; education: number }; notFromCv: number; dropped: number; upgraded: number; proposedName: string | null; updatedAt: string } | { ok: false; reason: "too_short" | "claude"; kind?: "auth" | "rate_limit" | "unavailable" | "account" | "setup" | "isolation" | "other" | "privacy" }> {
         const base: Profile = profile ? JSON.parse(JSON.stringify(profile)) : emptyProfile();
         // The WHOLE text is masked with the privacy list FIRST; only then does the import cut it to its limit. Nothing is sent when the list cannot be trusted.
-        const whole = await runtime.maskFor(base); if (!whole) return { ok: false, reason: "claude", kind: "other" };
-        const text = maskForImport(whole(String(raw))); if (text.length < 80) return { ok: false, reason: "too_short" };
+        const whole = await runtime.maskFor(base); if (!whole) return { ok: false, reason: "claude", kind: "privacy" };
+        const text = maskForImport(String(raw), { before: whole }); /* the name and personal-site hints come from the ORIGINAL text; the privacy list is applied before the cut */ if (text.length < 80) return { ok: false, reason: "too_short" };
         const dir = await mkdtemp(path.join(d.tmpDir ?? os.tmpdir(), "cvapp-import-"));
         try {
           await writeFile(path.join(dir, "cv-source.txt"), text, { mode: 0o600 });
