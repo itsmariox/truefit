@@ -1,17 +1,18 @@
-// The Job screen (phase 4f): what Claude found (verdict, fit, your rules, strengths, gaps), or where the job is (waiting, running, paused, interrupted, failed, skipped). The wording
-// of a pause comes from the approved access catalogue (through the main process); everything else is in jobs-messages.ts. Build CV is present but off until phase 6.
+// The Job screen: the three scores of a job (Skills fit, Can you take it, Job match) with what each rests on, or where the job is (waiting, running, paused, interrupted, refused, failed, skipped). There is no verdict label.
+// Every action for THIS job lives in ONE bar at the foot of the page and shows only what is valid in the job's state; new jobs start only on the New job page. The wording of a pause comes from the approved
+// access catalogue (through the main process); everything else is in jobs-messages.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CvAppBridge, UiJobDetail } from "../shared/contract.ts";
-import { BUILD, CARD, JOB_NEW, RULE_NAME, STATES, VERDICT_WORD, WAITING, stageOf } from "./jobs-messages.ts";
-import { AdComposer } from "./NewJob.tsx";
+import { BUILD, CARD, JOB_NEW, SCORES, STATES, WAITING, stageOf } from "./jobs-messages.ts";
 import { service } from "./service.ts";
 import { EASE, gsap, reducedMotion, useGSAP } from "./motion.ts";
-import { Banner, BrandMark, Button, FitRing, Icon, TextArea, VerdictMark, WorkingRing } from "./ui.tsx";
+import { Banner, BrandMark, Button, FitRing, Icon, TextArea, WorkingRing } from "./ui.tsx";
 
 const capFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 type ExtraKind = UiJobDetail["extras"][number]["kind"];
 const EXTRA_KINDS: [ExtraKind, string][] = [["cover-note", BUILD.extras.cover], ["interview-prep", BUILD.extras.prep], ["recruiter-message", BUILD.extras.recruiter], ["company-brief", BUILD.extras.brief]];
-export function JobDetail({ bridge, id, onOpenProfile, onOpen }: { bridge: CvAppBridge; id: string; onOpenProfile?: () => void; onOpen?: (id: string) => void }) {
+type Act = { id: string; label: string; onClick: () => void; kind?: "primary" | "secondary"; testid?: string; on?: boolean };
+export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; id: string; onOpenProfile?: () => void; onOpen?: (id: string) => void }) {
   const [job, setJob] = useState<UiJobDetail | null | undefined>(undefined), [problem, setProblem] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const load = useCallback(async () => { const r = await bridge.invoke("jobs:get", { id }); if (!alive.current) return; if (r.ok) setJob(r.data); else setProblem(r.error.message); }, [bridge, id]);
@@ -23,40 +24,66 @@ export function JobDetail({ bridge, id, onOpenProfile, onOpen }: { bridge: CvApp
     setStages((cur) => { const i = cur.findIndex((x) => x.label === label); const next = i >= 0 ? cur.map((x, k) => (k === i ? { ...x, done: e.phase === "done" } : x)) : e.phase === "start" ? [...cur, { label, done: false }] : cur; return next; });
   }), [bridge, id]);
   useEffect(() => { if (!(job && (job.queue !== null || job.status === "analysing"))) setStages([]); }, [job]);
-  const build = async (o: { layout?: "shorter" | "anyway"; ignoreQuestions?: boolean; refreshProfile?: boolean } = {}) => { setBusy(true); setProblem(null); const r = await bridge.invoke("jobs:build", { id, layout: o.layout, ignoreQuestions: o.ignoreQuestions, refreshProfile: o.refreshProfile }); if (alive.current) { setBusy(false); if (!r.ok) setProblem(r.error.message); else if (!r.data.queued) setProblem(r.data.note ?? "This job can't be built yet. Check that your profile is complete."); else await load(); } };
+  // One press at a time: a second press while one is being handled does nothing (the main process also refuses a second build of the same job).
+  const pressing = useRef(false);
+  const guarded = async (fn: () => Promise<void>) => { if (pressing.current) return; pressing.current = true; setBusy(true); setProblem(null); try { await fn(); } finally { pressing.current = false; if (alive.current) setBusy(false); } };
+  const outcome = async (r: Awaited<ReturnType<CvAppBridge["invoke"]>>, fallback?: string) => { if (!alive.current) return; const x = r as { ok: boolean; error?: { message: string }; data?: { queued?: boolean; note?: string | null } }; if (!x.ok) setProblem(x.error!.message); else if (x.data?.queued === false) setProblem(x.data.note ?? fallback ?? "That can't be done yet."); else await load(); };
+  const build = (o: { layout?: "shorter" | "anyway"; ignoreQuestions?: boolean; refreshProfile?: boolean } = {}) => guarded(async () => outcome(await bridge.invoke("jobs:build", { id, layout: o.layout, ignoreQuestions: o.ignoreQuestions, refreshProfile: o.refreshProfile }), "This job can't be built yet. Check that your profile is complete."));
   const [pickedExtra, setPickedExtra] = useState<ExtraKind | null>(null);
-  const extra = async (kind: ExtraKind) => { setPickedExtra(kind); setBusy(true); setProblem(null); const r = await bridge.invoke("jobs:extra", { id, kind }); if (alive.current) { setBusy(false); if (!r.ok) setProblem(r.error.message); else if ((r.data as { queued?: boolean }).queued === false && (r.data as { note?: string | null }).note) setProblem((r.data as { note: string }).note); else await load(); } };
-  const run = async (channel: "jobs:analyse" | "jobs:resume" | "jobs:skip") => { setBusy(true); setProblem(null); const r = await bridge.invoke(channel, { id }); if (alive.current) { setBusy(false); if (!r.ok) setProblem(r.error.message); else if ((r.data as { queued?: boolean }).queued === false && (r.data as { note?: string | null }).note) setProblem((r.data as { note: string }).note); else await load(); } };
+  const extra = (kind: ExtraKind) => guarded(async () => { setPickedExtra(kind); outcome(await bridge.invoke("jobs:extra", { id, kind })); });
+  const run = (channel: "jobs:analyse" | "jobs:resume" | "jobs:skip") => guarded(async () => outcome(await bridge.invoke(channel, { id })));
 
-  // The verdict's arrival is the one authored moment: the ring and number count up together, then the verdict, the note and the evidence settle in. A job opened from the list (no waiting seen) plays the same thing at half length.
+  // The scores arrive as one authored moment: the ring counts up, then the other two scores and the proof settle in. A job opened from the list plays the same thing at half length.
   const articleRef = useRef<HTMLElement>(null), mode = useRef<"fresh" | "quick" | "none">("quick"), modeId = useRef(id);
-  if (modeId.current !== id) { modeId.current = id; mode.current = "quick"; } // a job opened from the list: the short version
-  if (job && (job.queue !== null || job.status === "analysing")) mode.current = job.build.state === "building" ? "none" : "fresh"; // a verdict that arrives after waiting: the full one; a CV build finishing: none (the verdict was already read)
+  if (modeId.current !== id) { modeId.current = id; mode.current = "quick"; }
+  if (job && (job.queue !== null || job.status === "analysing")) mode.current = job.build.state === "building" ? "none" : "fresh";
   const isActive = !!job && (job.queue !== null || job.status === "analysing");
-  const verdictShown = !!job && !!job.verdict && !isActive && (job.status === "analysed" || job.status === "built");
+  const scoresShown = !!job && !!job.analysis && !isActive;
   useGSAP(() => {
-    if (!verdictShown || reducedMotion() || mode.current === "none") return;
-    {
-      const k = mode.current === "fresh" ? 1 : 0.5, from = { clearProps: "opacity,transform" };
-      gsap.timeline({ defaults: { ease: EASE } })
-        .from(".reply-head", { opacity: 0, y: 6, duration: 0.3 * k, ...from })
-        .from(".verdict-word", { opacity: 0, y: 10, duration: 0.45 * k, ...from }, 0.45 * k)
-        .from(".verdict-word .vmark", { scale: 0.5, transformOrigin: "50% 50%", duration: 0.5 * k, ease: "back.out(2)", clearProps: "opacity,transform,transformOrigin" }, "<0.05")
-        .from(".fit-text, .verdict-role, .meta", { opacity: 0, y: 8, duration: 0.4 * k, stagger: 0.06 * k, ...from }, "<0.1")
-        .from(".verdict-note, .verdict-why, .verdict-actions", { opacity: 0, y: 8, duration: 0.4 * k, stagger: 0.07 * k, ...from }, "<0.12")
-        .from(".lead, .job > .banner, .evidence", { opacity: 0, y: 12, duration: 0.5 * k, stagger: 0.08 * k, ...from }, ">-0.2");
-    }
-  }, { scope: articleRef, dependencies: [verdictShown, job?.id] });
+    if (!scoresShown || reducedMotion() || mode.current === "none") return;
+    const k = mode.current === "fresh" ? 1 : 0.5, from = { clearProps: "opacity,transform" };
+    gsap.timeline({ defaults: { ease: EASE } })
+      .from(".reply-head", { opacity: 0, y: 6, duration: 0.3 * k, ...from })
+      .from(".scores-grid .score", { opacity: 0, y: 10, duration: 0.45 * k, stagger: 0.1 * k, ...from }, 0.3 * k)
+      .from(".scores-meta, .scores-note, .scores-why", { opacity: 0, y: 8, duration: 0.4 * k, stagger: 0.07 * k, ...from }, ">-0.1")
+      .from(".lead, .job > .banner, .evidence", { opacity: 0, y: 12, duration: 0.5 * k, stagger: 0.08 * k, ...from }, ">-0.2");
+  }, { scope: articleRef, dependencies: [scoresShown, job?.id] });
 
   if (problem && !job) return <p role="alert" className="problem" data-testid="problem">{problem}</p>;
   if (job === undefined) return <p className="muted">Opening…</p>;
   if (job === null) return <Banner message={{ id: "job.missing", tone: "warn", ...STATES.missing, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />;
   const active = job.queue !== null || job.status === "analysing";
-  const v = job.verdict, broken = v?.rules.some((r) => r.status === "fail");
-  const stateBanner = (key: "interrupted" | "needs_input" | "failed" | "skipped", actions: { id: string; label: string }[]) => <Banner message={{ id: `job.${key}`, tone: key === "skipped" ? "info" : "warn", ...STATES[key], actions, details: "" }} busy={busy} handled={() => true} onAction={(a) => void run(a === "resume" ? "jobs:resume" : a === "skip" ? "jobs:skip" : "jobs:analyse")} />;
-  const headline = v?.summary || v?.fitNote || "", noteShort = headline.length > 0 && headline.length <= 160 && !headline.includes("\n"), why = v?.summary && v.fitNote && v.fitNote !== v.summary ? v.fitNote : "";
-  const coachBody = job.coach ? (job.coach.replace(/^[^\n]{0,24}?(apply|long shot|skip)[^\n]{0,16}?\d{1,3}\s?%[^\n]*\n+/i, "").trim() || job.coach) : ""; // the Coach opens with "Verdict, 78%: role", which the card above already says
+  const v = job.analysis, f = job.build.failure;
+  const note = (key: "interrupted" | "needs_input" | "failed" | "skipped") => <Banner message={{ id: `job.${key}`, tone: key === "skipped" ? "info" : "warn", ...STATES[key], actions: [], details: "" }} handled={() => false} onAction={() => undefined} />;
+  const headline = v?.summary || "";
+  const coachBody = job.coach ? (job.coach.replace(/^[^\n]{0,24}?(apply|long shot|skip)[^\n]{0,16}?\d{1,3}\s?%[^\n]*\n+/i, "").replace(/^[^\n]{0,40}?skills fit[^\n]*\n+/i, "").trim() || job.coach) : ""; // the first line repeats what the scores above say (a job analysed by v0.0.1 opens with its old label)
   const written = EXTRA_KINDS.filter(([k]) => job.extras.some((e) => e.kind === k)), shownExtra = pickedExtra ?? written[0]?.[0] ?? null, extraText = job.extras.find((e) => e.kind === shownExtra);
+  const analysedState = job.status === "analysed" || job.status === "built";
+
+  // ---- the action bar: what is valid for THIS job in its state, each button once ----
+  const skip: Act = { id: "skip", label: CARD.skip, onClick: () => void run("jobs:skip") };
+  const profile: Act[] = onOpenProfile ? [{ id: "profile", label: CARD.openProfile, onClick: onOpenProfile }] : [];
+  const extrasActs: Act[] = EXTRA_KINDS.map(([k, label]) => ({ id: `extra-${k}`, label, testid: `extra-${k}`, on: job.extras.some((e) => e.kind === k), onClick: () => { if (job.extras.some((e) => e.kind === k)) setPickedExtra(k); else void extra(k); } })); // a saved one is opened, never written again
+  let acts: Act[] = [], barNote = "";
+  if (job.queue?.state === "queued") { acts = [skip]; barNote = WAITING.queued(job.queue.position, job.queue.blocked); }
+  else if (active) barNote = job.build.state === "building" ? BUILD.working : WAITING.running;
+  else if (job.status === "paused") {
+    const given = (job.pause?.actions ?? []).filter((a) => a.id === "open_account" || a.id === "resume");
+    acts = [...given.filter((a) => a.id === "open_account").map((a): Act => ({ id: "manage", label: a.label, testid: "manage-usage", onClick: () => void bridge.invoke("app:openLink", { url: service() === "openai" ? "https://chatgpt.com/settings/usage" : "https://claude.ai/" }) })),
+      { id: "resume", label: given.find((a) => a.id === "resume")?.label ?? CARD.resume, kind: "primary", onClick: () => void run("jobs:resume") }, skip];
+  }
+  else if (job.status === "interrupted") acts = [{ id: "resume", label: CARD.resume, kind: "primary", onClick: () => void run("jobs:resume") }, skip];
+  else if (job.build.state === "needs_fact") acts = [{ id: "added", label: BUILD.fact.added, kind: "primary", testid: "build-added", onClick: () => void build({ refreshProfile: true }) }, { id: "without", label: BUILD.fact.without, testid: "build-without", onClick: () => void build({ ignoreQuestions: true }) }, ...profile, skip];
+  else if (job.build.state === "needs_layout") acts = [{ id: "shorter", label: BUILD.layout.shorter, kind: "primary", onClick: () => void build({ layout: "shorter" }) }, { id: "anyway", label: BUILD.layout.anyway, onClick: () => void build({ layout: "anyway" }) }, skip];
+  else if (job.status === "needs_input") acts = [{ id: "resume", label: CARD.resume, kind: "primary", onClick: () => void run("jobs:resume") }, skip];
+  else if (job.status === "failed") {
+    if (f?.kind === "checker") acts = [{ id: "added", label: BUILD.refused.added, kind: "primary", testid: "build-added", onClick: () => void build({ refreshProfile: true }) }, { id: "again", label: BUILD.refused.again, testid: "build", onClick: () => void build() }, ...profile, skip];
+    else acts = [{ id: "again", label: CARD.tryAgain, kind: "primary", testid: "try-again", onClick: () => void (v ? build() : run("jobs:analyse")) }, skip];
+  }
+  else if (job.status === "skipped") acts = [{ id: "again", label: CARD.again, kind: "primary", onClick: () => void run("jobs:analyse") }];
+  else if (job.status === "built") acts = [{ id: "open", label: BUILD.built.open, kind: "primary", testid: "open-cv", onClick: () => void bridge.invoke("jobs:openPdf", { id }) }, { id: "reveal", label: BUILD.built.reveal, onClick: () => void bridge.invoke("jobs:reveal", { id }) }, { id: "again", label: CARD.buildAgain, testid: "build", onClick: () => void build() }, ...extrasActs];
+  else if (job.status === "analysed") acts = [{ id: "build", label: CARD.build, kind: "primary", testid: "build", onClick: () => void build() }, ...extrasActs, skip, { id: "reanalyse", label: CARD.again, onClick: () => void run("jobs:analyse") }];
+
   return (
     <div className="job-screen">
     <article className="job" data-testid="job-detail" data-status={job.status} ref={articleRef}>
@@ -70,68 +97,73 @@ export function JobDetail({ bridge, id, onOpenProfile, onOpen }: { bridge: CvApp
           {job.queue?.state !== "queued" && stages.length > 0 && <ul className="stages" data-testid="stages">{stages.map((x) => <li key={x.label} className={x.done ? "stage-done" : "stage-on"}>{x.done ? <Icon name="check" /> : <WorkingRing size={16} />}<span>{x.label}</span><span className="sr-only">{x.done ? ", done" : ", working"}</span></li>)}</ul>}</div>
         </section>
       )}
-      {!active && job.status === "paused" && <section className="card paused-card">{job.pause && <Banner message={job.pause} busy={busy} handled={(a) => a === "resume" || a === "open_account"} onAction={(a) => { if (a === "open_account") void bridge.invoke("app:openLink", { url: service() === "openai" ? "https://chatgpt.com/settings/usage" : "https://claude.ai/" }); else void run("jobs:resume"); }} />}<div className="row"><Button disabled={busy} onClick={() => void run("jobs:skip")}>{CARD.skip}</Button></div></section>}
-      {!active && job.status === "interrupted" && stateBanner("interrupted", [{ id: "resume", label: CARD.resume }, { id: "skip", label: CARD.skip }])}
-      {!active && job.status === "needs_input" && job.build.state !== "needs_fact" && job.build.state !== "needs_layout" && stateBanner("needs_input", [{ id: "resume", label: CARD.resume }, { id: "skip", label: CARD.skip }])}
-      {!active && job.status === "failed" && stateBanner("failed", [{ id: "again", label: CARD.tryAgain }, { id: "skip", label: CARD.skip }])}
-      {!active && job.status === "skipped" && stateBanner("skipped", [{ id: "again", label: CARD.again }])}
-      {!active && job.build.state === "needs_fact" && (
-        <section className="card" data-testid="needs-fact"><h2>{BUILD.fact.title}</h2><p className="pre">{job.build.question}</p>
-          <div className="row"><Button kind="primary" disabled={busy} onClick={() => void build({ refreshProfile: true })}>{BUILD.fact.added}</Button><Button disabled={busy} onClick={() => void build({ ignoreQuestions: true })}>{BUILD.fact.without}</Button>{onOpenProfile && <Button onClick={onOpenProfile}>{BUILD.fact.profile}</Button>}</div></section>
+      {!active && job.status === "paused" && job.pause && <Banner message={{ ...job.pause, actions: [] }} handled={() => false} onAction={() => undefined} />}
+      {!active && job.status === "interrupted" && note("interrupted")}
+      {!active && job.status === "needs_input" && job.build.state !== "needs_fact" && job.build.state !== "needs_layout" && note("needs_input")}
+      {!active && job.status === "failed" && (
+        f?.kind === "checker" ? (
+          <section className="card refused" data-testid="refused"><h2>{BUILD.refused.title}</h2><p>{BUILD.refused.why}</p>
+            {f.problems.length > 0 && <><p className="refused-label">{BUILD.refused.claims}</p><ul className="rows refused-list" data-testid="refused-claims">{f.problems.slice(0, 5).map((p, i) => <li key={i}><span className="row-mark" aria-hidden="true"><Icon name="minus" /></span><span className="txt">{p}</span></li>)}</ul></>}
+            <p className="muted">{BUILD.refused.next}</p></section>
+        ) : f?.kind === "render" ? <Banner message={{ id: "job.render_failed", tone: "warn", ...BUILD.renderFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
+        : f?.kind === "provider" ? <Banner message={{ id: "job.provider_failed", tone: "warn", ...BUILD.providerFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
+        : f ? <Banner message={{ id: "job.build_failed", tone: "warn", ...BUILD.otherFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
+        : note("failed")
       )}
-      {!active && job.build.state === "needs_layout" && (
-        <section className="card" data-testid="needs-layout"><h2>{BUILD.layout.title}</h2><p>{BUILD.layout.why(capFirst(job.build.layoutWhy ?? "It runs to more than one page"))}</p>
-          <div className="row"><Button kind="primary" disabled={busy} onClick={() => void build({ layout: "shorter" })}>{BUILD.layout.shorter}</Button><Button disabled={busy} onClick={() => void build({ layout: "anyway" })}>{BUILD.layout.anyway}</Button></div></section>
-      )}
-      {!active && job.build.state === "failed" && <Banner message={{ id: "job.build_failed", tone: "warn", ...BUILD.failed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />}
-      {!active && job.build.state === "built" && (
-        <section className="card built-card" data-testid="built"><div className="built-text"><h2>{BUILD.built.title}</h2><p className="muted small">{BUILD.built.versions(job.build.versions)}</p></div>
-          <div className="row"><Button kind="primary" disabled={busy} onClick={() => void bridge.invoke("jobs:openPdf", { id })}>{BUILD.built.open}</Button><Button disabled={busy} onClick={() => void bridge.invoke("jobs:reveal", { id })}>{BUILD.built.reveal}</Button><Button disabled={busy} onClick={() => void build()}>{CARD.buildAgain}</Button></div></section>
-      )}
-      {v && !active && (job.status === "analysed" || job.status === "built") && (
+      {!active && job.status === "skipped" && note("skipped")}
+      {!active && job.build.state === "needs_fact" && <section className="card" data-testid="needs-fact"><h2>{BUILD.fact.title}</h2><p className="pre">{job.build.question}</p></section>}
+      {!active && job.build.state === "needs_layout" && <section className="card" data-testid="needs-layout"><h2>{BUILD.layout.title}</h2><p>{BUILD.layout.why(capFirst(job.build.layoutWhy ?? "It runs to more than one page"))}</p></section>}
+      {!active && job.build.state === "built" && <section className="card built-card" data-testid="built"><div className="built-text"><h2>{BUILD.built.title}</h2><p className="muted small">{BUILD.built.versions(job.build.versions)}</p></div></section>}
+      {v && !active && (
         <>
           <div className="reply">
             <div className="reply-head"><span className="reply-av" aria-hidden="true"><BrandMark size={16} /></span><strong>{JOB_NEW.claude}</strong></div>
-            <section className="card verdict" data-testid="verdict" data-verdict={v.verdict}>
-              <div className="verdict-head">
-                <FitRing fit={v.fit} verdict={v.verdict} large animate={mode.current === "fresh" ? true : mode.current === "quick" ? "quick" : false} />
-                <div className="verdict-main">
-                  <p className="verdict-word" data-verdict={v.verdict}><VerdictMark kind={v.verdict} label={VERDICT_WORD[v.verdict]} size={32} /><span>{VERDICT_WORD[v.verdict]}</span></p>
-                  <p className="fit-text">{CARD.fit(v.fit)}</p>
-                  <p className="verdict-role">{job.title}</p>
-                  {[v.location, v.workMode, v.seniority, v.salary].some(Boolean) && <p className="meta">{[v.location, v.workMode, v.seniority, v.salary].filter(Boolean).map((m, i) => <span key={i}>{m}</span>)}</p>}
+            <section className="card scores" data-testid="scores">
+              <h2 className="sr-only">{SCORES.title}</h2>
+              <p className="scores-role">{job.title}</p>
+              {[v.location, v.workMode, v.seniority, v.salary].some(Boolean) && <p className="meta scores-meta">{[v.location, v.workMode, v.seniority, v.salary].filter(Boolean).map((m, i) => <span key={i}>{m}</span>)}</p>}
+              <div className="scores-grid">
+                <div className="score score-fit" data-testid="score-fit" data-state={v.fit.state}>
+                  <h3 className="score-title">{SCORES.fit.title}</h3>
+                  <FitRing fit={v.fit.percent} large animate={mode.current === "fresh" ? true : mode.current === "quick" ? "quick" : false} />
+                  <p className="score-why">{v.fit.state === "known" ? SCORES.fit.hint : v.fit.state === "unknown" ? SCORES.fit.unknownWhy : SCORES.fit.unavailable}</p>
+                </div>
+                <div className="score score-take" data-testid="score-take" data-status={v.take.status}>
+                  <h3 className="score-title">{SCORES.take.title}</h3>
+                  <p className="score-value" data-testid="take-value">{SCORES.take[v.take.status]}</p>
+                  <p className="score-why">{v.take.reason}</p>
+                  {v.take.quotes.length > 0 && <ul className="score-quotes" data-testid="take-quotes">{v.take.quotes.map((q, i) => <li key={i}><span className="muted small">{SCORES.quoteLabel}</span> “{q}”</li>)}</ul>}
+                </div>
+                <div className="score score-match" data-testid="score-match" data-state={v.match.state}>
+                  <h3 className="score-title">{SCORES.match.title}</h3>
+                  <p className="score-value" data-testid="match-value">{v.match.state === "unavailable" ? SCORES.match.unavailable : v.match.items.length === 0 ? SCORES.match.unknown : v.match.summary}</p>
+                  {v.match.state === "known" && v.match.items.length > 0 ? (
+                    <ul className="match-items" data-testid="match-items">{v.match.items.map((i) => (
+                      <li key={i.key} data-result={i.result}><span className={`st st-${i.result}`}><Icon name={i.result === "met" ? "check" : i.result === "not_met" ? "warn" : "info"} />{SCORES.result[i.result]}</span><span className="rb"><strong>{SCORES.items[i.key] ?? i.key}</strong><span className="muted small">{i.reason}</span></span></li>
+                    ))}</ul>
+                  ) : <p className="score-why">{v.match.state === "unavailable" ? v.match.reason : "You haven't set any preferences to check."}</p>}
                 </div>
               </div>
-              {headline && <div className={`verdict-note${noteShort ? " is-short" : ""}`}><h2 className="sr-only">{CARD.why}</h2><p className="pre">{headline}</p></div>}
-              {why && <div className="verdict-why"><h2 className="why-label">{CARD.why}</h2><p>{why}</p></div>}
-              <div className="verdict-actions" data-testid="job-actions">
-                {(job.build.state === "none" || job.build.state === "failed") && <Button kind={v.verdict === "skip" ? "secondary" : "primary"} disabled={busy} onClick={() => void build()} data-testid="build">{CARD.build}</Button>}
-                <Button kind={v.verdict === "skip" ? "primary" : "secondary"} disabled={busy} onClick={() => void run("jobs:skip")}>{CARD.skip}</Button>
-                <span className="grow" /><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void run("jobs:analyse")}>{CARD.again}</button>
-              </div>
+              {v.legacy && <p className="muted small scores-note" data-testid="older-note">{SCORES.older}</p>}
+              {headline && <div className="scores-why"><h2 className="why-label">{CARD.why}</h2><p className="pre">{headline}</p></div>}
             </section>
           </div>
           <p className="lead">{JOB_NEW.lead}</p>
-          {broken && <Banner message={{ id: "job.rule_broken", tone: "warn", ...CARD.breaks, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />}
-          {v.rules.length > 0 && (
-            <section className="card evidence" data-testid="rules"><h2>{CARD.rules}</h2>
-              <ul className="rows rules">{v.rules.map((r) => (
-                <li key={r.rule} data-status={r.status}><div className="rb"><strong>{RULE_NAME[r.rule] ?? r.rule}</strong>{r.note && <span className="muted small">{r.note}</span>}</div><span className={`st st-${r.status}`}><Icon name={r.status === "ok" ? "check" : r.status === "fail" ? "warn" : "info"} />{r.status === "ok" ? CARD.ruleOk : r.status === "fail" ? CARD.ruleFail : CARD.ruleUnclear}</span></li>
-              ))}</ul></section>
-          )}
           {v.strengths.length > 0 && <section className="card evidence"><h2>{CARD.strengths}</h2><ul className="rows">{v.strengths.map((x, i) => <li key={i}><span className="row-mark good" aria-hidden="true"><Icon name="check" /></span><span className="txt">{x}</span></li>)}</ul></section>}
           {v.gaps.length > 0 && <section className="card evidence"><h2>{CARD.gaps}</h2><ul className="rows">{v.gaps.map((g, i) => <li key={i}><span className="row-mark" aria-hidden="true"><Icon name="minus" /></span><div className="txt"><strong>{g.gap}</strong>{g.handle && <p className="handle"><span className="handle-label">{CARD.handle}</span>{g.handle}</p>}</div></li>)}</ul></section>}
           {job.coach && <section className="card evidence" data-testid="coach-note"><h2>{CARD.note}</h2><p className="pre evidence-note">{coachBody}</p></section>}
-          {(job.status === "analysed" || job.status === "built") && (
-            <section className="card evidence extras" data-testid="extras"><h2>{BUILD.extras.title}</h2><p className="muted small extras-hint">{JOB_NEW.extrasHint}</p>
-              <div className="segmented" role="group" aria-label={BUILD.extras.title}>{EXTRA_KINDS.map(([k, label]) => <button key={k} type="button" className={`seg${shownExtra === k ? " seg-on" : ""}`} aria-pressed={shownExtra === k} disabled={busy} onClick={() => { if (job.extras.some((e) => e.kind === k)) setPickedExtra(k); else void extra(k); }}>{label}{job.extras.some((e) => e.kind === k) && <span className="seg-dot" aria-hidden="true" />}</button>)}</div>
-              {extraText && <ExtraItem key={extraText.kind} bridge={bridge} text={extraText.text} jobTitle={job.title} label={EXTRA_KINDS.find(([k]) => k === extraText.kind)![1]} />}
-            </section>
-          )}
         </>
       )}
+      {analysedState && !active && (
+        <section className="card evidence extras" data-testid="extras"><h2>{BUILD.extras.title}</h2><p className="muted small extras-hint">{extraText ? JOB_NEW.extrasHint : `${JOB_NEW.extrasHint} ${JOB_NEW.extrasPick}`}</p>
+          {extraText && <ExtraItem key={extraText.kind} bridge={bridge} text={extraText.text} jobTitle={job.title} label={EXTRA_KINDS.find(([k]) => k === extraText.kind)![1]} />}
+        </section>
+      )}
     </article>
-    {onOpen && <AdComposer bridge={bridge} onOpen={onOpen} />}
+    <div className="action-bar" role="group" aria-label={CARD.actions} data-testid="action-bar" data-status={job.status}>
+      {barNote && <span className="action-note muted small" data-testid="action-note">{barNote}</span>}
+      {acts.map((a) => <Button key={a.id} kind={a.kind ?? "secondary"} disabled={busy} onClick={a.onClick} data-testid={a.testid ?? `act-${a.id}`}>{a.label}{a.on && <span className="seg-dot" aria-hidden="true" />}</Button>)}
+    </div>
     </div>
   );
 }

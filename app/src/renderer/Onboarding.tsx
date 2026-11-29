@@ -30,7 +30,7 @@ export function Onboarding({ bridge, onDone }: { bridge: CvAppBridge; onDone: (t
             <>
               <h1 className="ob-title">{T.welcome.title}</h1><p className="ob-body">{T.welcome.body}</p>
               <div className="ob-example" aria-label={T.welcome.example}>
-                <FitRing fit={78} verdict="apply" />
+                <FitRing fit={78} />
                 <div className="ob-example-main"><span className="pill pill-apply"><Icon name="check" />{T.welcome.sampleVerdict}</span><strong>{T.welcome.sampleRole}</strong>
                   <ul className="ob-proof">{T.welcome.proof.map((p) => <li key={p.label}><Icon name={p.state.startsWith("Thin") ? "warn" : "check"} /><span>{p.label}</span><em>{p.state}</em></li>)}</ul></div>
                 <span className="ob-tag">{T.welcome.example}</span>

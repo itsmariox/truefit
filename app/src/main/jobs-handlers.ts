@@ -55,7 +55,7 @@ export function createJobsHandlers(d: { host: Host; now?: () => Date; fetchAd: (
         failure: st === "failed" && f ? { kind: f.kind, problems: (f.problems ?? []).slice(0, 6).map((p) => str(p, 300)) } : null };
       const extras: UiExtra[] = Object.entries(x.extras).map(([kind, text]) => ({ kind: kind as UiExtra["kind"], text: str(text, 6000) }));
       // note: a failure note may quote a file path, so paths are scrubbed (the page never gets one)
-      return { build, extras, id, title: titleOf(x.job), status: x.job.status, source: x.job.source, url: x.job.url ?? null, note: x.job.note ? x.job.note.replace(/(?:\/[^\s/'"]+){2,}/g, "[path]") : null, analysis: toAnalysis(x.analysis, x.scores), coach: x.coach ? str(x.coach, 1500) : null, pause, queue: q && (q.state === "queued" || q.state === "running") ? { state: q.state, position: q.position, blocked: q.state === "queued" && c.queue.snapshot().blocked } : null };
+      return { build, extras, id, title: titleOf(x.job), status: x.job.status, source: x.job.source, url: x.job.url ?? null, note: x.job.note ? x.job.note.replace(/(?:\/[^\s/'"]+){2,}/g, "[path]") : null, analysis: x.job.reanalyse ? null : toAnalysis(x.analysis, x.scores), coach: x.coach ? str(x.coach, 1500) : null, pause, queue: q && (q.state === "queued" || q.state === "running") ? { state: q.state, position: q.position, blocked: q.state === "queued" && c.queue.snapshot().blocked } : null };
     },
     "jobs:create": async ({ text, force }): Promise<CreateJobOutcome> => {
       const c = core(); wire(c); let ad = text.trim(), url: string | undefined, source: "text" | "link" = "text";

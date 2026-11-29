@@ -4,9 +4,9 @@ const ONBOARDING_RAW = {
   back: "Back", next: "Continue",
   steps: ["Welcome", "How it stays honest", "Connect your AI", "Your profile"],
   welcome: {
-    title: "Know if a job is worth it before you apply.",
+    title: "Know how a job fits before you apply.",
     body: "Paste a job ad. Truefit tells you how well you fit, and why, using only facts you have confirmed about yourself.",
-    example: "An example", sampleRole: "Marketing Executive, Acme Retail", sampleVerdict: "Apply",
+    example: "An example", sampleRole: "Marketing Executive, Acme Retail", sampleVerdict: "You can take it",
     proof: [{ label: "Weekly email campaigns", state: "Strong match" }, { label: "Reporting in Google Analytics", state: "Strong match" }, { label: "Paid search", state: "Thin: say what you have" }],
     go: "Get started",
   },

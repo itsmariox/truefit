@@ -11,8 +11,8 @@ const NEW_JOB_RAW = {
 };
 // The new words of the 2026-11-19 redesign. STATUS: DRAFT, not yet approved by the owner (collected for bulk approval).
 export const SHELL = { searchJobs: "Search your jobs", searchNone: "No job matches that.", stays: "Saved only on this Mac" };
-export const NEW_JOB_NEW = { trust: ["Checked against your verified profile", "Only your confirmed facts", "Saved only on this Mac"], recent: "Pick up where you left off", send: "Analyse this job", keys: "to send", sending: "Reading your ad…", sendingHint: "This takes a moment. Your ad stays on this Mac until it is checked." };
-export const JOB_NEW = branded({ adSource: "Pasted job ad", adLink: "Job link", claude: "Claude", lead: "Here is how I got there.", extrasHint: "Written only from your verified facts, and only when you ask.", extraEmpty: "Not written yet.", extraWrite: "Write it" });
+export const NEW_JOB_NEW = { trust: ["Checked against your verified profile", "Only your confirmed facts", "Saved only on this Mac"], recent: "Pick up where you left off", send: "Analyse this job", keys: "to send", sending: "Reading your ad…", failed: "That didn't go through. Your ad is still here: try again.", sendingHint: "This takes a moment. Your ad stays on this Mac until it is checked." };
+export const JOB_NEW = branded({ adSource: "Pasted job ad", adLink: "Job link", claude: "Claude", lead: "Here is how I got there.", extrasHint: "Written only from your verified facts, and only when you ask.", extraEmpty: "Not written yet.", extraWrite: "Write it", extrasPick: "Press one of the buttons below to open it, or to write it if it isn't written yet." });
 
 const REFUSED_RAW: Record<string, { title: string; body: string }> = {
   no_profile: { title: "Your profile isn't set up yet", body: "Claude compares each ad with your profile, so it can't judge a job until you've made one." },
@@ -47,7 +47,7 @@ const SCORES_RAW = {
 // The one marker on a job in a list (nothing is shown when you can take it).
 const TAKE_MARK_RAW = { blocked: "Can't take it", unclear: "Unclear" } as const;
 const CARD_RAW = {
-  why: "Summary", strengths: "What fits you", gaps: "Where you're thin", handle: "How to handle it", note: "Claude's note",
+  actions: "Actions for this job", why: "Summary", strengths: "What fits you", gaps: "Where you're thin", handle: "How to handle it", note: "Claude's note",
   build: "Build CV", buildAgain: "Build again", skip: "Skip this job", again: "Analyse again", resume: "Resume", tryAgain: "Try again", openProfile: "Open My profile", manage: "Manage usage",
   listNeeds: "Needs you", listRecent: "Recent", listEmpty: "Your jobs will appear here.",
 };
