@@ -411,6 +411,24 @@ const ctxP = profileToPersona(priya, NOW);
   ok("building again after a refusal starts a new run: the old failure is cleared when the run starts", f5.job.failure === undefined || f5.job.failure.kind === "checker");
 }
 
+// ---------- an OLD (v0.0.1) job interrupted after its analyst and checks were committed ----------
+{
+  const { renameSync } = await import("node:fs");
+  const s: Scn = { calls: [] }, r = rig(priya, s), j = await r.pl.createJob(AD, "text");
+  const folder = "old-co-analyst-2026-11-16", dir2 = path.join(r.jobsDir, folder); renameSync(j.dir, dir2);
+  const legacy = { company: "Old Co", role: "Analyst", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", requirements: [{ text: "r", priority: "must", rating: "strong", evidence_quote: "x", note: "" }], constraint_checks: [{ rule: "right_to_work", status: "fail", note: "needs a visa" }], focus_id: 1, fit_percent: 62, verdict: "long_shot", strengths: [], gaps: [], code_notes: [] };
+  writeFileSync(path.join(dir2, "analysis.json"), JSON.stringify(legacy));
+  writeFileSync(path.join(dir2, "progress.json"), JSON.stringify({ steps: { "analyse:analyst": true, "analyse:check": { folder, company: "Old Co", role: "Analyst", verdict: "long_shot", fit: 62 } } }));
+  const st = JSON.parse(readFileSync(path.join(dir2, "status.json"), "utf8")); writeFileSync(path.join(dir2, "status.json"), JSON.stringify({ ...st, status: "interrupted", resumeAt: "analyse", note: "interrupted by a restart", company: "Old Co", role: "Analyst" }));
+  const old = (await r.pl.listJobs())[0]; s.calls.length = 0;
+  const done = await r.pl.resume(old) as any;
+  const { jobScores } = await import("../src/job-view.ts");
+  const saved = JSON.parse(readFileSync(path.join(dir2, "analysis.json"), "utf8"));
+  ok("old interrupted job with committed analyst and check steps: Resume runs ONLY the Coach, finishes as 'analysed', keeps the saved (legacy) analysis untouched and its saved fit, and never shows the old label", done.job.status === "analysed" && s.calls.join() === "coach:verdict" && saved.verdict === "long_shot" && saved.scores === undefined && done.job.fit === 62 && done.job.verdict === undefined && jobScores(saved, null).take.status === "blocked");
+  const team = JSON.parse(readFileSync(path.join(dir2, "team.json"), "utf8"));
+  ok("the Coach is given the old job's scores in the new shape (skills fit and Can you take it), with no verdict", team.skills_fit_percent === 62 && team.can_you_take_it.status === "blocked" && team.verdict === undefined && team.job_match === null);
+}
+
 // ---------- hygiene ----------
 const src = readFileSync(path.join(dir, "..", "src", "pipeline.ts"), "utf8");
 ok("the pipeline module has no module-level job folder or profile path and names no person, employer or place", !/process\.env/.test(src) && !PERSONAL.test(src) && /jobsDir: string;\s*\/\/ REQUIRED/.test(src));

@@ -23,15 +23,15 @@ export function fakeAnswer(profileOrPath: string | Profile, controls: Partial<Fa
       // The pretend Analyst reads the ad's words (the same simple patterns every time), so a test can make a job blocked, unclear or fine by what the ad says. Every quote is a piece of the ad text, as the real one must give.
       const ad = /<job_ad>\n([\s\S]*?)\n<\/job_ad>/.exec(prompt)?.[1] ?? "", pick = (re: RegExp) => ad.match(re)?.[0] ?? "";
       const modeQ = pick(/\b(remote|hybrid|on-?site)\b/i), mode = /remote/i.test(modeQ) ? "remote" : /hybrid/i.test(modeQ) ? "hybrid" : /site/i.test(modeQ) ? "on_site" : "not_stated";
-      const countries = [["United Kingdom", /\b(UK|United Kingdom)\b/], ["Germany", /\bGermany\b/], ["United States", /\b(USA|United States)\b/]].flatMap(([n, re]) => (ad.match(re as RegExp) ? [{ name: n as string, quote: pick(re as RegExp) }] : []));
+      const countries = [["United Kingdom", /\b(UK|United Kingdom)\b/], ["Germany", /\bGermany\b/], ["United States", /\b(USA|United States)\b/]].flatMap(([n, re]) => (ad.match(re as RegExp) ? [{ name: n as string, quote: pick(new RegExp(`[^.]*${(re as RegExp).source}[^.]*`)).trim() }] : []));
       const pay = ad.match(/[£€$]\s?([\d,]+)\s?(?:k)?\s?(?:-|to)\s?[£€$]?\s?([\d,]+)\s?(k)?(?:\s*(?:per|a|\/)\s*(year|month|annum))?/i), amt = (x: string, k: boolean) => Number(x.replace(/,/g, "")) * (k ? 1000 : 1);
-      const level = pick(/\b(entry|junior|mid|senior|lead|executive)\b/i).toLowerCase();
+      const levelRe = /\b(entry|junior|mid|senior|lead)\b|\bexecutive[- ]level\b/i, level = pick(levelRe).toLowerCase().replace(/[- ]level$/, "");
       const no = pick(/[^.]*\b(no|not|unable to|cannot)\b[^.]*sponsor[^.]*/i).trim(), yes = no ? "" : pick(/[^.]*\bwe (do )?sponsor[^.]*/i).trim();
       answer = { company: "Test Company", role: "Marketing Executive", location: "Leeds", salary_text: pay ? pay[0] : null, seniority: level || "mid", years_required: 2, experience: { years: 8, basis: "dated roles" },
         requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: quote(1), note: "" }],
         extracted: { countries, places: [], work_mode: mode, work_mode_quote: modeQ, remote_regions: mode === "remote" ? countries.slice(0, 1).map((c) => ({ text: c.name, quote: c.quote })) : [],
           salary: pay ? { stated: true, min: amt(pay[1], !!pay[3] && Number(pay[1]) < 1000), max: amt(pay[2], !!pay[3]), currency: /£/.test(pay[0]) ? "GBP" : /€/.test(pay[0]) ? "EUR" : "USD", period: pay[4] ? (/month/i.test(pay[4]) ? "month" : "year") : "year", quote: pay[0] } : { stated: false, min: null, max: null, currency: "", period: "unknown", quote: "" },
-          level: level || "not_stated", level_quote: level ? pick(/\b(entry|junior|mid|senior|lead|executive)\b/i) : "", sponsorship: no ? [{ scope: "all", status: "not_offered", quote: no }] : yes ? [{ scope: "all", status: "offered", quote: yes }] : [] },
+          level: level || "not_stated", level_quote: level ? pick(levelRe) : "", sponsorship: no ? [{ scope: "all", status: "not_offered", quote: no }] : yes ? [{ scope: "all", status: "offered", quote: yes }] : [] },
         focus_id: 1, focus_note: "", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "A fake analysis made by the test build." };
     }
     if (label === "writer") {

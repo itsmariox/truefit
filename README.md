@@ -32,9 +32,9 @@ It runs on your Mac with the AI service you choose, and asks before your profile
 
 ## Paste a job. Get the truth.
 
-<img alt="The verdict screen: your rules, what fits you and where you are thin" src=".github/assets/verdict.jpg">
+<img alt="The job page: three scores (skills fit, can you take it, job match), then what fits you and where you are thin" src=".github/assets/scores.jpg">
 
-**A straight verdict.** Apply, Long shot or Skip, with a fit score, how the ad matches your own rules, and the strengths and gaps behind it.
+**Three clear scores.** *Skills fit* is how much of what the ad asks for your profile shows. *Can you take it* says whether you can work there, from where you can work without sponsorship and what the ad says about visas. *Job match* counts your own preferences (pay, work mode, place, level) as met, not met or unknown, for example "2 met · 1 not met · 1 unknown". The strengths and gaps sit underneath. There is no Apply or Skip label: you decide.
 
 <img alt="A finished one-page CV over the app" src=".github/assets/cv.jpg">
 
@@ -52,7 +52,7 @@ It runs on your Mac with the AI service you choose, and asks before your profile
 
 - **Triage first.** Know whether an ad is worth an evening before you spend one.
 - **Tailor, do not invent.** The CV picks and orders what is already in your profile for this role.
-- **Honest verdicts.** "Skip" is a valid answer, and you get the reasons.
+- **Honest scores.** Each score says what it rests on, and an unknown stays unknown instead of guessed. You can skip a job whenever you like.
 - **Date-overlap checks.** Roles that overlap by more than three months, or CVs that disagree about a date, are flagged for you to fix.
 - **Your own plan.** Connect your Claude or ChatGPT plan in one click. No key to paste, and the app shows how many requests it made, not money.
 - **Export and delete everything.** Both are buttons in Settings.
@@ -95,7 +95,7 @@ flowchart LR
   J[Job ad] --> G{Is it a job ad?}
   G --> A[Analyst]
   A --> C1[Code checks on the answer]
-  C1 --> V[Verdict: Apply, Long shot or Skip]
+  C1 --> V[Three scores: skills fit, can you take it, job match]
   V -->|you press Build CV| W[Writer: chooses and orders your facts]
   W --> R[Code rules]
   R --> F[Render, fit and ATS checks]

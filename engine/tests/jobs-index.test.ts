@@ -38,6 +38,16 @@ const db = openDb(":memory:"); migrate(db, MIGRATIONS);
   d1.close();
 }
 
+// ---------- migration 8 (v0.0.2): analysed and can-take columns ----------
+{
+  const d7 = openDb(":memory:"); migrate(d7, MIGRATIONS.slice(0, 7));
+  d7.run("INSERT INTO jobs(folder,status,source,company,role,verdict,fit,created,updated,id) VALUES ('a','built','text','A','r','apply',70,'x','y','ia'), ('b','analysed','text','B','r','skip',NULL,'x','y','ib'), ('c','analysing','text',NULL,NULL,NULL,NULL,'x','y','ic')");
+  const r = migrate(d7, MIGRATIONS);
+  const rows = d7.all<{ folder: string; analysed: number; can_take: string | null; verdict: string | null }>("SELECT folder, analysed, can_take, verdict FROM jobs ORDER BY folder");
+  ok("migration 8 adds the analysed and can_take columns; an old row with a verdict (or a fit) counts as analysed, nothing is lost, and the old verdict column is left as raw data", r.ran.length === 1 && rows.map((x) => x.analysed).join() === "1,1,0" && rows.every((x) => x.can_take === null) && rows[0].verdict === "apply" && MIGRATIONS.length === 8);
+  d7.close();
+}
+
 // ---------- rebuild from folders ----------
 mkdirSync(path.join(jobsDir, "not-a-job")); writeFileSync(path.join(jobsDir, "broken-status"), "x"); mkdirSync(path.join(jobsDir, "bad-json")); writeFileSync(path.join(jobsDir, "bad-json", "status.json"), "{nope"); mkdirSync(path.join(jobsDir, "half")); writeFileSync(path.join(jobsDir, "half", "status.json"), JSON.stringify({ id: "x" }));
 const dup = mkJob("acme-copy", { id: JOBS[0].id, company: "Acme Retail", updated: day(9) }); await put(dup);

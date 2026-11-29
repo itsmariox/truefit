@@ -62,6 +62,18 @@ describe("the action bar", () => {
   });
 });
 
+describe("jobs analysed by v0.0.1", () => {
+  it("a saved coach message that opens with the old label loses that first line, the page says it was analysed by an earlier version, and unavailable scores read 'Not available'", async () => {
+    const bridge = createMockBridge("jobs"), inner = bridge.invoke.bind(bridge);
+    (bridge as { invoke: unknown }).invoke = async (c: string, r?: unknown) => { const x = await (inner as never as (c: string, r?: unknown) => Promise<{ ok: boolean; data: any }>)(c, r);
+      if (c === "jobs:get" && x.ok && x.data?.analysis) return { ...x, data: { ...x.data, coach: "Long shot, 55%: Marketing Executive at Acme\n\nThe rest of the saved note.", analysis: { ...x.data.analysis, legacy: true, take: { status: "unavailable", reason: "This job was analysed by an earlier version, so this isn't available.", quotes: [] }, match: { state: "unavailable", summary: "", met: 0, notMet: 0, unknown: 0, items: [], reason: "This job was analysed by an earlier version, so this isn't available." } } } };
+      return x; };
+    render(<App bridge={bridge} />); await open(/Acme/);
+    expect(screen.getByTestId("coach-note").textContent).toContain("The rest of the saved note."); expect(screen.getByTestId("coach-note").textContent).not.toContain("Long shot");
+    expect(screen.getByTestId("older-note")).toBeTruthy(); expect(screen.getByTestId("take-value").textContent).toBe("Not available"); expect(screen.getByTestId("match-value").textContent).toBe("Not available");
+  });
+});
+
 describe("three different 'no CV' outcomes", () => {
   const build = async (ad: string) => { render(<App bridge={createMockBridge("jobs")} />); await paste(ad); await screen.findByTestId("scores", undefined, { timeout: 5000 }); fireEvent.click(screen.getByTestId("build")); };
   it("a refusal by the Checker explains what happened and why, lists the claims, and offers the next steps instead of a bare 'Try again'", async () => {

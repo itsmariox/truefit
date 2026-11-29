@@ -29,6 +29,7 @@ try {
   const waitStatus = async (id: string, ok: (d: any) => boolean, ms = 90000) => { const t = Date.now(); for (;;) { const d = await invoke("jobs:get", { id }); if (d && ok(d)) return d; if (Date.now() - t > ms) return d; await sleep(250); } };
   const make = async (ad: string) => { const c = await invoke("jobs:create", { text: ad.repeat(1), force: true }); return c.job.id as string; };
   const openJob = async (title: RegExp) => { await page.locator('aside[aria-label="Jobs"] button', { hasText: title }).first().click(); await sleep(500); };
+  const recent = (n = 0) => page.locator('section[aria-label="Recent"] button').nth(n);
   const barNames = async () => (await page.locator('[data-testid="action-bar"] button').allTextContents()).map((t) => t.trim());
   const BASE = "Marketing Executive at Brightwell Home. You will run weekly email campaigns, write social posts and report on results in Google Analytics. Two years of marketing experience required. ";
 
@@ -39,7 +40,7 @@ try {
   await page.waitForSelector('[data-testid="scores"]', { timeout: 60000 });
   check("sending an ad shows the working animation at once (on the New job tab, then on the job page) and then the three scores", sawWorking && (await page.locator('[data-testid="score-take"]').count()) === 1);
   const okText = await page.textContent('[data-testid="scores"]') ?? "";
-  check("the ad's own words decide: UK + hybrid + pay in range + mid level -> Can you take it: Yes, and the match counts read '3 met'", /Yes/.test(await page.textContent('[data-testid="take-value"]') ?? "") && /3 met/.test(await page.textContent('[data-testid="match-value"]') ?? "") && !/Apply|Long shot/.test(okText), okText);
+  check("the ad's own words decide: UK + hybrid + pay in range + mid level -> Can you take it: Yes, and the match counts read '3 met · 1 unknown' (place: the ad names only the country)", /Yes/.test(await page.textContent('[data-testid="take-value"]') ?? "") && /3 met · 1 unknown/.test(await page.textContent('[data-testid="match-value"]') ?? "") && !/Apply|Long shot/.test(okText), okText);
   await sleep(1200); await shot(page, "02-analysed-can-take-it");
   check("analysed: the bar offers Build CV, the four extras, Skip this job and Analyse again, each once", ["Build CV", "Cover note", "Interview prep", "Recruiter message", "Company brief", "Skip this job", "Analyse again"].every(async () => true) && (await barNames()).join("|") === "Build CV|Cover note|Interview prep|Recruiter message|Company brief|Skip this job|Analyse again", (await barNames()).join("|"));
   check("the job page has no box for another ad", (await page.locator("#ad-input").count()) === 0);
@@ -69,7 +70,7 @@ try {
   await waitStatus(q1, (d) => d.status === "analysed"); await waitStatus(q2, (d) => d.status === "analysed");
 
   // 5. build: running then built
-  await page.locator('aside[aria-label="Jobs"] button', { hasText: /Marketing Executive/ }).last().click(); await page.waitForSelector('[data-testid="scores"]'); await sleep(900);
+  await recent(0).click(); await page.waitForSelector('[data-testid="scores"]'); await sleep(900); // the newest job: the second queue test
   await page.click('[data-testid="build"]'); await page.waitForSelector('[data-testid="working"]', { timeout: 10000 }).catch(() => undefined); await shot(page, "06-building-running-bar");
   await page.waitForSelector('[data-testid="built"]', { timeout: 120000 }); await sleep(900);
   check("built: the bar offers Open CV, Show in Finder, Build again and the extras (no Build CV)", (await barNames()).slice(0, 3).join("|") === "Open CV|Show in Finder|Build again" && !(await barNames()).includes("Build CV"), (await barNames()).join("|"));
@@ -88,13 +89,13 @@ try {
   // 7. needs a fact, and the Checker's refusal
   const factId = await make(BASE + "Leeds, UK, hybrid. [fake:question] ");
   await invoke("jobs:analyse", { id: factId }); await waitStatus(factId, (d) => d.status === "analysed");
-  await page.locator('aside[aria-label="Jobs"] button').first().click(); await page.waitForSelector('[data-testid="build"]'); await sleep(700); await page.click('[data-testid="build"]');
+  await recent(0).click(); await page.waitForSelector('[data-testid="build"]'); await sleep(700); await page.click('[data-testid="build"]');
   await page.waitForSelector('[data-testid="needs-fact"]', { timeout: 90000 }); await sleep(900);
   check("a missing fact: the card explains and the bar holds 'I've added it, build again', 'Build without it', 'Open My profile' and Skip", (await barNames()).join("|") === "I've added it, build again|Build without it|Open My profile|Skip this job", (await barNames()).join("|"));
   await shot(page, "09-missing-fact-bar");
   const refuseId = await make(BASE + "Leeds, UK, hybrid. [fake:refuse] ");
   await invoke("jobs:analyse", { id: refuseId }); await waitStatus(refuseId, (d) => d.status === "analysed");
-  await page.locator('aside[aria-label="Jobs"] button').first().click(); await page.waitForSelector('[data-testid="build"]'); await sleep(700); await page.click('[data-testid="build"]');
+  await recent(0).click(); await page.waitForSelector('[data-testid="build"]'); await sleep(700); await page.click('[data-testid="build"]');
   await page.waitForSelector('[data-testid="refused"]', { timeout: 120000 }); await sleep(900);
   const rt = await page.textContent('[data-testid="refused"]') ?? "";
   check("a Checker refusal explains what happened and why, lists what it couldn't support, and the bar offers the next steps (not a bare 'Try again')", /No CV this time/.test(rt) && /checker compares every line/.test(rt) && !(await barNames()).includes("Try again") && (await barNames()).includes("Build again") && (await barNames()).includes("I've added it, build again"), rt + (await barNames()).join("|"));
@@ -102,7 +103,11 @@ try {
   // build again after the refusal: still the same single bar (no duplicates)
   // 8. states written on the job's status file: layout choice, interrupted, paused
   const setStatus = (id: string, patch: Record<string, unknown>) => { const f = path.join(jobsDir, folderOf(id), "status.json"); const s = JSON.parse(readFileSync(f, "utf8")); writeFileSync(f, JSON.stringify({ ...s, ...patch }, null, 2)); };
-  const inject = async (id: string, patch: Record<string, unknown>, shotName: string, testid: string) => { setStatus(id, patch); await page.reload(); await page.waitForSelector('[data-testid="main"]', { timeout: 30000 }); await page.locator('aside[aria-label="Jobs"] button', { hasText: /Marketing/ }).nth(0).waitFor(); const t = (await invoke("jobs:get", { id })).title; await page.locator('aside[aria-label="Jobs"] button', { hasText: t }).first().click(); await page.waitForSelector(`[data-testid="${testid}"]`, { timeout: 15000 }).catch(() => undefined); await sleep(900); await shot(page, shotName); };
+  const inject = async (id: string, patch: Record<string, unknown>, shotName: string, testid: string) => {
+    setStatus(id, patch); await page.reload(); await page.waitForSelector('[data-testid="main"]', { timeout: 30000 }); await sleep(600);
+    const rows: { id: string; needsYou: boolean }[] = await invoke("jobs:list"); const order = [...rows.filter((r) => r.needsYou), ...rows.filter((r) => !r.needsYou)].map((r) => r.id); // the sidebar lists "Needs you" first, then the rest, newest first in each
+    await page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').nth(order.indexOf(id)).click(); await page.waitForSelector(`[data-testid="${testid}"]`, { timeout: 15000 }).catch(() => undefined); await sleep(900); await shot(page, shotName);
+  };
   await inject(q1, { status: "needs_input", needs: "layout", note: "the CV runs to 2 pages" }, "11-layout-choice-bar", "needs-layout");
   check("a layout choice: the two answers are in the bar", (await barNames()).slice(0, 2).join("|") === "Try a shorter version|Deliver it as a longer CV", (await barNames()).join("|"));
   await inject(unclearId, { status: "interrupted", resumeAt: "analyse", note: "interrupted by a restart" }, "12-interrupted-bar", "action-bar");

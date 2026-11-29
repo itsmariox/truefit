@@ -11,7 +11,7 @@ web
 Job seekers on a Mac who apply to many jobs and are not technical. They want to know quickly whether an ad is worth their time, and to send a tailored one-page CV that never claims anything untrue. They are busy, often anxious about their CV, and wary of AI inventing things. Confirmed by the owner: "job seeker applying often".
 
 ## Product Purpose
-Reads a pasted job ad (or one link) against the user's own VERIFIED profile and returns an honest verdict (Apply, Long shot, Skip) with a fit score, how it matches the user's own rules, strengths and gaps. On request it builds a one-page ATS-checked CV and short extras (cover note, recruiter message, interview prep, company brief) written only from facts the user has confirmed. Success: the user knows within a minute whether to apply, and everything they send is true.
+Reads a pasted job ad (or one link) against the user's own VERIFIED profile and returns three clear scores (skills fit, can you take it, job match: your own preferences counted as met, not met or unknown), with strengths and gaps. There is no Apply or Skip label. On request it builds a one-page ATS-checked CV and short extras (cover note, recruiter message, interview prep, company brief) written only from facts the user has confirmed. Success: the user knows within a minute whether to apply, and everything they send is true.
 
 ## Positioning
 Truthful by construction: only facts that came from the user's own words (their CV, or what they typed or said) ever reach the AI service (Claude or OpenAI, the user's choice), every CV is checked twice against them, and everything stays on the user's Mac (no accounts, no telemetry). A general chatbot cannot promise that.
