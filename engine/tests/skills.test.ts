@@ -41,11 +41,11 @@ ok("each skill mentions only the input blocks code is meant to supply to it, and
 const text = profileToPersona(priya, NOW).text;
 const RULE_LABELS = ["Salary floor", "Based in", "Allowed CV location lines", "Seniority", "Right to work", "Availability"]; // Availability only appears when the user filled it in (priya has it)
 ok("every Rules label the skills quote really exists in the profile text code produces", RULE_LABELS.every((l) => text.includes(`- ${l}:`)));
-ok("the Analyst quotes every one of the hard-rule labels (and the Checker the location-line label)", ["Seniority", "Salary floor", "Based in", "Right to work"].every((l) => read("fit-analysis").includes(`"${l}"`)) && read("fact-check").includes('"Allowed CV location lines"'));
-ok("the extras mention availability only through the Availability line of the Rules, and the Analyst never lets it change a hard rule", ["cover-note", "recruiter-message"].every((n) => /"Availability" line/.test(read(n))) && /"Availability" line/.test(read("fit-analysis")) && /never changes the hard-rule results/.test(read("fit-analysis")));
+ok("the Checker quotes the location-line label, and the Analyst no longer judges any of the candidate's own rules or gives a verdict or percentage", read("fact-check").includes('"Allowed CV location lines"') && /Never give a percentage, a verdict/.test(read("fit-analysis")) && /Never judge the candidate/.test(read("fit-analysis")) && !/"Right to work"|"Salary floor"/.test(read("fit-analysis")));
+ok("the extras mention availability only through the Availability line of the Rules", ["cover-note", "recruiter-message"].every((n) => /"Availability" line/.test(read(n))));
 // output field names
 const has = (n: string, fields: string[]) => fields.every((f) => read(n).includes(f));
-ok("the Analyst skill names its output fields, with focus types instead of archetypes", has("fit-analysis", ["injection_suspected", "evidence_quote", "unverified_needed", "experience.basis", "focus_id", "focus_note", "`gap`", "`handle`", "fit_note", "constraint", "`seniority`", "`salary`", "`location`", "`right_to_work`"].filter((f) => f !== "constraint")));
+ok("the Analyst skill names its output fields: the extracted facts (each with a quote) and the ratings, with focus types instead of archetypes", has("fit-analysis", ["injection_suspected", "evidence_quote", "unverified_needed", "experience.basis", "focus_id", "focus_note", "`gap`", "`handle`", "extracted", "`countries`", "`remote_regions`", "`salary`", "`level`", "`sponsorship`", "`must_have_right`"]));
 ok("the Writer skill names the new selection shape and tells it to order everything most relevant first (the fit loop drops from the end)", has("cv-writing", ["focus_id", "summary", "achievements", "`bold`", "roles", "bullets", "skills", "questions", "notes"]) && (read("cv-writing").match(/most relevant first/g) ?? []).length >= 2 && /removes bullets from the end/.test(read("cv-writing")));
 ok("the Checker skill names its output fields and has a text mode for cover notes, messages and interview answers", has("fact-check", ["`claim`", "`evidence_quote`", "`supported`", "`problem`", "rule_breaks", "`verdict`", "## Text mode"]));
 ok("the Coach skill defines the three tones and the four message modes", has("coach-reply", ["**friendly**", "**neutral**", "**concise**", "mode: verdict", "mode: delivered", "mode: question", "mode: failed"]) && /takes precedence over the humanizer/.test(read("coach-reply")));
@@ -63,7 +63,7 @@ ok("numbers in the skills equal the numbers in the code: summary 20-70 words and
   const wordsOk = (n: number) => !validateSummary(`${w(Math.ceil(n / 2) - 1)} ${w(n - Math.ceil(n / 2) + 1)}`, ctx, 1).some((e) => /words/.test(e));
   return wordsOk(20) && wordsOk(70) && !wordsOk(19) && !wordsOk(71) && /20-70 words/.test(read("cv-writing")) && /2-3 sentences/.test(read("cv-writing")) && BOLD_MAX_WORDS === 8 && /at most 8 words/.test(read("cv-writing")) && SKILLS_MIN === 2 && SKILLS_MAX === 20 && ACHIEVEMENTS_MAX === 3;
 })());
-ok("'none set' is exactly what code prints when there is no salary floor, and the Analyst skill handles that wording", (() => { const p = JSON.parse(JSON.stringify(priya)); p.rules.salaryFloor = null; return profileToPersona(p, NOW).text.includes("- Salary floor: none set") && /"none set" is `ok`/.test(read("fit-analysis")); })());
+ok("'none set' is exactly what code prints when there is no salary floor", (() => { const p = JSON.parse(JSON.stringify(priya)); p.rules.salaryFloor = null; return profileToPersona(p, NOW).text.includes("- Salary floor: none set"); })());
 
 // ---- the <limits> block the Writer receives
 const lim = renderLimits(priya, 1, NOW);

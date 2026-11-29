@@ -29,7 +29,7 @@ const note = (x: unknown, max = 300) => (typeof x === "string" ? x.trim().slice(
 export function jobScores(analysis: unknown, snapshot: Profile | null): JobScores {
   const a = analysis && typeof analysis === "object" && !Array.isArray(analysis) ? (analysis as Record<string, any>) : null;
   const gone: JobScores = { analysed: false, legacy: false, fit: { state: "unavailable" }, take: NO("This job hasn't been analysed."), match: { state: "unavailable", reason: "This job hasn't been analysed." } };
-  if (!a || !Array.isArray(a.requirements)) return gone;
+  if (!a || !(Array.isArray(a.requirements) || typeof a.fit_percent === "number" || a.scores)) return gone; // an analysis file that says nothing about the job is not an analysis
   const s = a.scores;
   if (s && typeof s === "object" && s.version === SCORES_VERSION && s.take && s.match && Array.isArray(s.match.items)) {
     const pct = s.fit?.percent;

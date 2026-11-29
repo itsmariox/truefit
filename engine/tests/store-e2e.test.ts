@@ -24,7 +24,7 @@ const priya: Prof = JSON.parse(readFileSync(path.join(dir, "fixtures", "profile-
 const root = mkdtempSync(path.join(os.tmpdir(), "cvapp-life-"));
 const macA = path.join(root, "macA", "CVApp"), macB = path.join(root, "macB", "CVApp");
 
-const analysis = (company: string) => ({ company, role: "Marketing Executive", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", years_required: 2, experience: { years: 8, basis: "dated roles" }, requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: ctx.bullets[1].text.slice(0, 60), note: "" }], constraint_checks: [], focus_id: 1, focus_note: "", fit_percent: 70, fit_note: "", verdict: "apply", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" });
+const analysis = (company: string) => ({ company, role: "Marketing Executive", location: "Leeds", salary_text: null, seniority: "mid", years_required: 2, experience: { years: 8, basis: "dated roles" }, requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: ctx.bullets[1].text.slice(0, 60), note: "" }], extracted: { countries: [], places: [], work_mode: "not_stated", work_mode_quote: "", remote_regions: [], salary: { stated: false, min: null, max: null, currency: "", period: "unknown", quote: "" }, level: "not_stated", level_quote: "", sponsorship: [] }, focus_id: 1, focus_note: "", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" });
 let nextCompany = "Acme Retail";
 const runner = async (d: string, role: string) => { writeFileSync(path.join(d, role === "analyst" ? "analysis.json" : "coach-verdict.json"), JSON.stringify(role === "analyst" ? analysis(nextCompany) : { message: "ok" })); return { code: 0, log: "" }; };
 
@@ -34,7 +34,7 @@ ok("1. a new data folder opens at the latest format with nothing in it", a.creat
 saveProfile(a.db, priya, NOW); setSettings(a.db, { tone: "concise", accent: "forest", "telegram.enabled": true, "telegram.chatId": 4242 }, NOW);
 // 2. two real jobs through the real pipeline, the index listening
 const jobsA = path.join(macA, JOBS_DIR); mkdirSync(jobsA);
-const plA = PL.createPipeline({ jobsDir: jobsA, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW, onJobChange: (j) => upsertJob(a.db, j) });
+const plA = PL.createPipeline({ jobsDir: jobsA, profile: priya, runnerFor: () => runner as never, renderer: {} as never, fonts: {} as never, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW, onJobChange: (j, sm) => upsertJob(a.db, j, sm) });
 for (const c of ["Acme Retail", "Larkfield Pet Supplies"]) { nextCompany = c; await plA.analyse(await plA.createJob(`An ad for a marketing role at ${c}. `.repeat(8), "text")); }
 ok("2. two jobs analysed through the real pipeline appear in the History index as they happen, searchable by company, and agree with a rebuild from the folders", searchJobs(a.db).total === 2 && searchJobs(a.db, { text: "larkfield" }).total === 1 && historySummary(a.db).analysed === 2 && await (async () => { const before = JSON.stringify(searchJobs(a.db).rows); await rebuildIndex(a.db, jobsA); return JSON.stringify(searchJobs(a.db).rows) === before; })());
 // 3. scheduled backups

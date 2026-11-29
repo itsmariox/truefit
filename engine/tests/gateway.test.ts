@@ -100,7 +100,7 @@ ok("Skip records the skip and still offers Build anyway and the extras", calls.i
 await msg(MENU.myJobs);
 ok("My jobs lists recent jobs as buttons", datas(last().buttons).join() === `j:${j2.id},j:${j1.id}` && /⏭️/.test(last().buttons![0][0].text) && /✅/.test(last().buttons![1][0].text));
 await press(`j:${j1.id}`);
-ok("opening an old job shows its card and its full menu", /AI Ops · Acme/.test(last().text) && /long shot, 55%/.test(last().text) && datas(last().buttons).includes(`x:m:${j1.id}`));
+ok("opening an old job shows its card and its full menu", /AI Ops · Acme/.test(last().text) && /Skills fit 55%/.test(last().text) && !/long shot/i.test(last().text) && datas(last().buttons).includes(`x:m:${j1.id}`));
 await press(`x:i:${j1.id}`); await bot.idle();
 ok("an extra on an old job works from its menu", calls[calls.length - 1] === `extra:${j1.id}:interview-prep`);
 
