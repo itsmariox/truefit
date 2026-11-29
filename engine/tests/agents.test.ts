@@ -244,7 +244,7 @@ for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_faile
     ["writer", undefined, (d) => writeFileSync(path.join(d, "writer-problems.json"), straddling)],
     ["checker", undefined, (d) => writeFileSync(path.join(d, "selection.json"), JSON.stringify({ summary: straddling, rewrites: [] }))],
     ["coach", "cover-note", (d) => writeFileSync(path.join(d, "extra-problems.json"), straddling)],
-    ["coach", "interview-prep", (d) => writeFileSync(path.join(d, "team.json"), straddling)],
+    ["coach", "interview-prep", (d) => writeFileSync(path.join(d, "team.json"), JSON.stringify({ fit_note: straddling }))],
     ["importer", undefined, (d) => writeFileSync(path.join(d, "cv-source.txt"), straddling)],
   ];
   for (const [role, mode, prep] of setups) { const d = job(); prep(d); const q = mkQuery({}); await runner(q, { alsoMask: own9 })(d, role, mode);
@@ -260,6 +260,18 @@ for (const [type, code] of [["rate_limit", X.rate_limit], ["authentication_faile
   }
   const d0 = job(); writeFileSync(path.join(d0, "analysis.json"), JSON.stringify({ ...A, code_notes: [] })); const q0 = mkQuery({}); await runner(q0)(d0, "writer");
   ok("round 11: an analysis with no code notes is sent as it is (no summary added)", !/Code checks changed parts/.test(q0.seen[0].prompt) && q0.seen[0].prompt.includes(String(A.company)));
+}
+{ // round 12: a torn saved file is NEVER sent as raw text: the action is refused in plain words, with zero provider calls; the file is left as it is
+  const A = JSON.parse(ANALYSIS), TM = JSON.parse(TEAM), note = '"Fluent in the retail analytics tooling used by Rhea E": the evidence quote is not in the profile, so it was downgraded to weak';
+  const torn = (o: object) => JSON.stringify({ ...o, code_notes: [note] }, null, 2).replace(/\}\s*$/, ""); // the final brace removed
+  const cases: [string, string | undefined, string, string, (d: string) => void][] = [
+    ["coach", "cover-note", "team.json", "results", (d) => writeFileSync(path.join(d, "team.json"), torn(TM))],
+    ["coach", "interview-prep", "team.json", "results", (d) => writeFileSync(path.join(d, "team.json"), torn(TM))],
+    ["writer", undefined, "analysis.json", "analysis", (d) => { writeFileSync(path.join(d, "analysis.json"), torn(A)); writeFileSync(path.join(d, "writer-focus.json"), JSON.stringify({ focus: 1 })); }], // a kept writer focus bypasses the parse of analysis.json
+    ["writer", undefined, "analysis.json", "analysis", (d) => writeFileSync(path.join(d, "analysis.json"), "not json at all Rhea E")],
+  ];
+  for (const [role, mode, file, what, prep] of cases) { const d = job(); prep(d); const before = readFileSync(path.join(d, file), "utf8"), q = mkQuery({}); const r = await runner(q)(d, role, mode);
+    ok(`round 12: a torn ${file} for ${role}${mode ? ":" + mode : ""}: no provider call, no fragment, a plain refusal, the file untouched`, q.seen.length === 0 && r.code !== X.ok && r.log.includes(`saved ${what} can't be read. Analyse the job again.`) && !/Rhea/.test(r.log) && readFileSync(path.join(d, file), "utf8") === before); }
 }
 ok("runner: the engine has no module-level job or profile folder any more (nothing read from the environment when the module loads)", !/process\.env\.(JOB_DIR|PERSONA_DIR|VAULT_DIR|SKILLS_DIR|BOT_CONFIG)/.test(readFileSync(path.join(root, "src", "agents", "runner.ts"), "utf8") + readFileSync(path.join(root, "src", "agents", "prompts.ts"), "utf8")));
 rmSync(tmpRoot, { recursive: true, force: true });
