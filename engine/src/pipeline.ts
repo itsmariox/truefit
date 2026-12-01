@@ -82,6 +82,12 @@ export function snapshotBlock(jobDir: string): SnapshotBlock | null {
 export function profileChangedSince(jobDir: string, profile: Profile): boolean {
   try { return hashOf(upgradeView(JSON.parse(readFileSync(path.join(jobDir, "profile-snapshot.json"), "utf8")) as Record<string, unknown>).profile) !== hashOf(profile); } catch { return true; }
 }
+// The snapshot is replaced ATOMICALLY (a temporary file, then a rename): a stop in the middle can never leave a half-written snapshot, so the "unreadable snapshot" guard keeps meaning "genuinely damaged".
+export async function writeSnapshotAtomic(jobDir: string, profile: Profile): Promise<void> {
+  for (const f of await readdir(jobDir).catch(() => [] as string[])) if (f.startsWith("profile-snapshot.json.tmp-")) await rm(path.join(jobDir, f), { force: true }).catch(() => undefined);
+  const tmp = path.join(jobDir, `profile-snapshot.json.tmp-${randomBytes(4).toString("hex")}`);
+  await writeFile(tmp, JSON.stringify(profile, null, 2), "utf8"); await rename(tmp, path.join(jobDir, "profile-snapshot.json"));
+}
 export const snapshotIsHeld = (jobDir: string): boolean => snapshotBlock(jobDir) !== null;
 // The note on a paused job is the TITLE of the matching message in the access catalogue (src/access/messages.ts): one set of words for the whole app.
 const PLAIN: Record<string, string> = Object.fromEntries((["auth", "rate_limit", "unavailable", "account", "timeout"] as const).map((k) => [k, describePause(k, { now: new Date(0) }).title + "."]));
@@ -282,7 +288,7 @@ export function createPipeline(d: PipelineDeps) {
     const raw: Profile = await readJson(snap).then((x: unknown) => upgradeView(x as Record<string, unknown>).profile, () => d.profile); // a snapshot written by v0.0.1 is upgraded as it is read; the file itself is left as it is
     let profile = holdPlaceholders(raw); // facts that still hold a redaction placeholder are not usable (in memory only: the file is not rewritten)
     if (d.config.resumeProfile === "current" && hashOf(raw) !== hashOf(d.profile)) {
-      profile = d.profile; await writeFile(snap, JSON.stringify(profile, null, 2), "utf8"); await rm(progressFile(job.dir), { force: true });
+      profile = d.profile; await writeSnapshotAtomic(job.dir, profile); await rm(progressFile(job.dir), { force: true });
     } else if (!(await stat(snap).catch(() => null))) await writeFile(snap, JSON.stringify(profile, null, 2), "utf8");
     // Redaction does not depend on the profile the job is scored with: the runner masks every hard fact ever saved (the identity history, see access/runtime.ts).
     return { profile, ctx: profileToPersona(profile, d.now?.()), run: d.runnerFor(profile), mask: d.maskFor ? await d.maskFor(profile) : undefined };
@@ -317,15 +323,26 @@ export function createPipeline(d: PipelineDeps) {
       cur = renamed; track(cur); // the folder was renamed: the kept progress moves with it, and every later path must use the new name (the caller's error handling must know it too)
       return { folder: path.basename(renamed.dir), company: oneLine(analysis.company, 80), role: oneLine(analysis.role, 120), fit: typeof analysis.fit_percent === "number" ? (analysis.fit_percent as number) : null };
     });
-    cur = await saveState({ ...cur, dir: path.join(d.jobsDir, named.folder ?? path.basename((named as { dir?: string }).dir ?? cur.dir)), status: final ? "analysed" : cur.status, resumeAt: final ? undefined : cur.resumeAt, needs: undefined, company: named.company, role: named.role, verdict: undefined, fit: named.fit ?? undefined, failure: undefined, note: undefined }, now()); track(cur);
+    cur = await saveState({ ...cur, dir: path.join(d.jobsDir, named.folder ?? path.basename((named as { dir?: string }).dir ?? cur.dir)), status: final ? "analysed" : cur.status, resumeAt: final ? undefined : cur.resumeAt, needs: undefined, reanalyse: final ? undefined : cur.reanalyse, company: named.company, role: named.role, verdict: undefined, fit: named.fit ?? undefined, failure: undefined, note: undefined }, now()); track(cur);
     await P.step("coach", async () => { await writeTeam(cur.dir, {}); await agent(run, cur.dir, "coach", "verdict"); return true; }); // the Coach's file keeps its old name (coach-verdict.json): jobs made by v0.0.1 keep their saved text
     const message = await coachMessage(cur.dir, "verdict");
     await P.clear();
     return { job: cur, message };
   }
+  // The profile refresh as ONE recoverable transition. Order: (1) the intent is saved on the job (`reanalyse`), (2) every cached step is invalidated, (3) the snapshot is replaced atomically. A stop between any two writes
+  // leaves the marker, and the next run (any route: Build, Resume, Analyse) sees a marker with an old snapshot or old steps and finishes the transition BEFORE any cache is reused. While the marker is set the build's
+  // own cached steps are never trusted: an old Writer selection can never be built from.
+  async function beginRefresh(job: JobState, requested: boolean): Promise<JobState> {
+    let cur = job;
+    if (requested) cur = await saveState({ ...cur, reanalyse: true, fit: undefined }, now());
+    if (!cur.reanalyse) return cur;
+    if (requested || profileChangedSince(cur.dir, d.profile)) { await rm(progressFile(cur.dir), { force: true }); await writeSnapshotAtomic(cur.dir, d.profile); }
+    else await stepper(() => cur.dir, "build").clear(); // resuming a re-analysis: its own finished steps stay, anything the build had cached does not
+    return cur;
+  }
   async function analyse0(job: JobState): Promise<{ job: JobState; message: string }> {
     let cur = job;
-    return guard(() => cur, "analyse", async () => { const r = await analyseSteps(cur, true, (j) => { cur = j; }); cur = r.job; return r; });
+    return guard(() => cur, "analyse", async () => { cur = await beginRefresh(cur, false); const r = await analyseSteps(cur, true, (j) => { cur = j; }); cur = r.job; return r; }); // a refresh that was left half-done is finished first; a successful analysis by ANY route clears its marker
   }
 
   // ---- step 2: build ----
@@ -336,8 +353,7 @@ export function createPipeline(d: PipelineDeps) {
       // refreshProfile: the user updated their profile (for example answered a missing fact) and wants THIS job to use it. The job gets the new snapshot and its analysis is done AGAIN first, so the three scores
       // always belong to the profile the CV is built from (old ratings are never paired with a new snapshot). `reanalyse` stays set until that analysis has finished, so a pause and a Resume cannot skip it.
       // The INTENT is saved first (the marker), then the snapshot is replaced: if anything stops between the two writes the marker is still there, and the next run finishes the job (below).
-      if (o.refreshProfile) { cur = await saveState({ ...cur, reanalyse: true, fit: undefined }, now()); await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); }
-      else if (cur.reanalyse && profileChangedSince(cur.dir, d.profile)) { await writeFile(path.join(cur.dir, "profile-snapshot.json"), JSON.stringify(d.profile, null, 2), "utf8"); await rm(progressFile(cur.dir), { force: true }); } // an interrupted refresh: its snapshot was not replaced yet (or the profile changed again since): make it the current profile and start the analysis over
+      cur = await beginRefresh(cur, o.refreshProfile === true);
       if (cur.reanalyse) {
         cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined, failure: undefined }, now());
         cur = (await analyseSteps(cur, false, (j) => { cur = j; })).job;

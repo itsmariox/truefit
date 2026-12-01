@@ -106,6 +106,15 @@ try {
     const job6b = (await core.jobs.get(c6.job.id))!, d6b = await h["jobs:get"]({ id: c6.job.id }), row6b = (await h["jobs:list"](undefined)).find((x) => x.id === c6.job.id)!;
     ok("26. Resume finishes the re-analysis first: the marker is gone, the saved analysis carries scores of the NEW snapshot, and the page, sidebar and index agree again", job6b.reanalyse === undefined && JSON.parse(readFileSync(path.join(job6b.dir, "analysis.json"), "utf8")).scores?.version === 2 && d6b?.reanalysing === false && d6b.analysis !== null && row6b.take !== "pending" && core.jobs.all().find((x) => x.id === c6.job.id)!.can_take !== "pending");
   }
+  { // round 2: a refresh left half-done (marker + new snapshot already written): "I've added it" is accepted (not refused as "hasn't changed"), and the build re-analyses first
+    R.script.next = "ok"; R.script.company = "Half Co";
+    const c7 = await h["jobs:create"]({ text: AD("Half Co"), force: undefined }); if (c7.outcome !== "created") throw new Error("c7");
+    await h["jobs:analyse"]({ id: c7.job.id }); await settle(() => core);
+    const e7 = JSON.parse(JSON.stringify(priya)); e7.rules.availability = "Available in a week"; core.profile.save(e7);
+    const j7 = (await core.jobs.get(c7.job.id))!; writeFileSync(path.join(j7.dir, "profile-snapshot.json"), JSON.stringify(e7)); const st7 = JSON.parse(readFileSync(path.join(j7.dir, "status.json"), "utf8")); writeFileSync(path.join(j7.dir, "status.json"), JSON.stringify({ ...st7, reanalyse: true }));
+    const calls7 = R.script.calls, again7 = await h["jobs:build"]({ id: c7.job.id, layout: undefined, ignoreQuestions: undefined, refreshProfile: true }); await settle(() => core);
+    ok("27. with a refresh already pending on the job (new snapshot written, old steps not yet removed), 'I've added it' is accepted and the analysis runs again first", again7.queued === true && R.script.calls > calls7 && (await core.jobs.get(c7.job.id))!.reanalyse === undefined);
+  }
   // a job paused BEFORE a restart still shows its real pause message afterwards (the kind is read back from the job's note)
   R.script.next = "auth"; const c5 = await h["jobs:create"]({ text: AD("Restarted Co"), force: undefined }); if (c5.outcome !== "created") throw new Error("c5");
   await h["jobs:analyse"]({ id: c5.job.id }); await settle(() => core);

@@ -411,6 +411,34 @@ const ctxP = profileToPersona(priya, NOW);
     const left = (await p5.listJobs())[0], done5 = await p5.resume(left) as any;
     ok("an interrupted refresh (marker saved, snapshot not yet replaced) is finished by the next run: the snapshot becomes the current profile, the analysis runs again first, then the build", done5.status === "built" && /Available next week/.test(readFileSync(path.join(j5.dir, "profile-snapshot.json"), "utf8")) && s5.calls.indexOf("analyst") >= 0 && s5.calls.indexOf("analyst") < s5.calls.indexOf("writer") && done5.job.reanalyse === undefined);
   }
+  { // round 2: the refresh is ONE recoverable transition: stopped at EVERY boundary between its writes, the next run (here "Build without it") re-analyses first and never builds from the old Writer selection
+    const { readdirSync: rd } = await import("node:fs");
+    for (const boundary of ["marker saved, nothing else", "marker + old progress removed, old snapshot", "marker + NEW snapshot, old progress still there (the reviewer's repro)"]) {
+      const sb: Scn = { calls: [] }, rb = rig(priya, sb), jb = await analysed(rb);
+      sb.writer = (_t, ctx) => ({ ...buildSelection(ctx, 1, SUMMARY), questions: ["Do you have HubSpot experience?"] });
+      const asked = await rb.pl.build(jb); // needs_input: the Writer's selection is kept in progress.json
+      const keptKeys = Object.keys(JSON.parse(readFileSync(path.join(asked.job.dir, "progress.json"), "utf8")).steps).filter((k) => k.startsWith("build:"));
+      const changed2 = clone(priya); changed2.rules.availability = "Available in two weeks";
+      const pb = PL.createPipeline({ jobsDir: rb.jobsDir, profile: changed2, runnerFor: (p) => fake(p, sb), renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW });
+      const dirb = asked.job.dir, stb = JSON.parse(readFileSync(path.join(dirb, "status.json"), "utf8"));
+      writeFileSync(path.join(dirb, "status.json"), JSON.stringify({ ...stb, reanalyse: true }));
+      if (boundary.startsWith("marker + old progress")) rmSync(path.join(dirb, "progress.json"), { force: true });
+      if (boundary.includes("NEW snapshot")) writeFileSync(path.join(dirb, "profile-snapshot.json"), JSON.stringify(changed2, null, 2));
+      sb.writer = undefined; sb.calls.length = 0;
+      const res = await pb.build((await pb.listJobs())[0], { ignoreQuestions: true }) as any;
+      const files = rd(dirb);
+      ok(`refresh boundary (${boundary}): "Build without it" re-analyses FIRST, runs the Writer again (the old selection is not reused), and builds from the NEW snapshot`, keptKeys.length > 0 && res.status === "built" && sb.calls.indexOf("analyst") === 0 && sb.calls.includes("writer") && sb.calls.indexOf("analyst") < sb.calls.indexOf("writer") && /two weeks/.test(readFileSync(path.join(dirb, "profile-snapshot.json"), "utf8")) && res.job.reanalyse === undefined && !files.some((f) => f.includes(".tmp-")), sb.calls.join());
+    }
+    // failed refresh, then a successful "Analyse again": the marker is cleared by the analysis itself (scores come back, nothing stays pending)
+    const sf: Scn = { calls: [] }, rf = rig(priya, sf), jf = await analysed(rf), ch = clone(priya); ch.rules.availability = "Available now";
+    const pf = PL.createPipeline({ jobsDir: rf.jobsDir, profile: ch, runnerFor: (p) => fake(p, sf), renderer, fonts, config: { accent: "oxford", resumeProfile: "snapshot" }, now: () => NOW });
+    sf.failOnce = [{ role: "analyst", code: EXIT.setup }]; let ef: any = null; try { await pf.build((await pf.listJobs())[0], { refreshProfile: true }); } catch (e) { ef = e; }
+    const failed = (await pf.listJobs())[0];
+    ok("a failed refresh keeps the marker (the old scores stay hidden) and the job is failed", !!ef && failed.status === "failed" && failed.reanalyse === true);
+    const again = await pf.analyse(failed);
+    ok("'Analyse again' after a failed refresh finishes the refresh (new snapshot) and CLEARS the marker: analysed, scores visible, nothing pending", again.job.status === "analysed" && again.job.reanalyse === undefined && /Available now/.test(readFileSync(path.join(again.job.dir, "profile-snapshot.json"), "utf8")) && (await (await import("../src/job-view.ts")).readSummary(again.job.dir, again.job)).take !== "pending");
+    ok("the snapshot is replaced atomically: no temporary file is left, and the file is a whole profile", !readdirSync(again.job.dir).some((f) => f.includes(".tmp-")) && JSON.parse(readFileSync(path.join(again.job.dir, "profile-snapshot.json"), "utf8")).identity.name === priya.identity.name);
+  }
   // structured failures
   const s3: Scn = { calls: [], checkerVerdicts: ["fail", "fail"] }, r3 = rig(priya, s3), j3 = await analysed(r3);
   const f3 = await r3.pl.build(j3);
