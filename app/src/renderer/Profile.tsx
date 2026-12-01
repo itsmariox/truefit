@@ -12,8 +12,7 @@ import { countryFromText, currencyForCountry } from "../../../engine/src/profile
 
 export type Status = "draft" | "verified";
 export type YM = { y: number; m: number } | null;
-export type Bullet = { id: string; text: string; tags: string[]; status: Status; onlyForFocus?: number[] };
-export type Focus = { id: number; name: string; headline: string; leadTags: string[]; status: Status };
+export type Bullet = { id: string; text: string; tags: string[]; status: Status };
 export type Role = { id: string; title: string; company: string; location: string; start: YM; end: YM | "present"; status: Status; bullets: Bullet[]; story?: { text: string; status: Status }; ownVenture?: boolean };
 export type Skill = { name: string; status: Status; group?: string };
 export type Edu = { id: string; text: string; status: Status };
@@ -21,17 +20,16 @@ export type DoNot = { id: string; kind: "phrase" | "skill" | "gap"; text: string
 export type Extras = { languages: { id: string; name: string; level: "native" | "fluent" | "professional" | "basic"; status: Status }[]; certifications: { id: string; name: string; issuer?: string; year?: number; status: Status }[]; projects: { id: string; name: string; text: string; status: Status }[] };
 export type P = {
   extras?: Extras; schemaVersion: number; identity: { name: string; email?: string; phone?: string; linkedin?: string; github?: string; website?: string; city: string; country: string };
-  roles: Role[]; skills: Skill[]; education: Edu[]; focusTypes: Focus[]; doNotUse: DoNot[];
+  roles: Role[]; skills: Skill[]; education: Edu[]; doNotUse: DoNot[];
   rules: { salaryFloor: { amount: number; currency: string } | null; location: { current: string; targets: string[]; workModes: ("onsite" | "hybrid" | "remote")[]; cvLocationLines: string[] }; seniority: { levels: string[] }; workAuthorisedCountries: string[]; sponsorshipEverywhere: boolean; availability?: string };
 };
-export const emptyProfile = (): P => ({ schemaVersion: 3, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
-const withFocus = (x: P): P => ({ ...x, focusTypes: x.focusTypes ?? [] });
+export const emptyProfile = (): P => ({ schemaVersion: 3, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
 // Blank means nothing a person can see: spaces, tabs and the invisible characters (zero-width space, joiners, word joiner, byte-order mark) count as nothing, in every kind of item.
 export const isBlank = (s: string | undefined | null): boolean => !(s ?? "").replace(/[\s\u200b-\u200d\u2060\ufeff]/g, "");
 export const uid = (p: string) => p + Math.random().toString(36).slice(2, 9);
 export const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 // The copy that goes to the server: no blank rows (a skill, study, language, certificate or project with nothing typed), no role without a title and a company, no achievement without text.
-// The page keeps its own blank rows until the user fills them or leaves them (see ProfileDna.tsx); stored data the page does not show (groups, focus types, never-say items) passes through untouched.
+// The page keeps its own blank rows until the user fills them or leaves them (see ProfileDna.tsx); stored data the page does not show (groups, never-say items) passes through untouched.
 export const forServer = (p: P): P => ({
   ...p, roles: p.roles.filter((r) => !isBlank(r.title) && !isBlank(r.company)).map((r) => ({ ...r, bullets: r.bullets.filter((b) => !isBlank(b.text)) })),
   skills: p.skills.filter((s) => !isBlank(s.name)), education: p.education.filter((e) => !isBlank(e.text)),
@@ -58,7 +56,7 @@ export const withStoredStatuses = (cur: P, st: P, sent: P): P => {
 export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; onGate?: (g: ProfileGate) => void; autoImport?: boolean }) {
   const [p, setP] = useState<P | null>(null), [gate, setGate] = useState<ProfileGate | null>(null);
   const [importNote, setImportNote] = useState<{ text: string; check: string | null } | null>(null), [status, setStatus] = useState<"idle" | "saving" | "saved">("idle"), [errors, setErrors] = useState<string[]>([]), [warnings, setWarnings] = useState<string[]>([]), [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => { let live = true; void bridge.invoke("profile:get").then((r) => { if (!live) return; if (r.ok) { const w = withFocus((r.data.profile as unknown as P) ?? emptyProfile()); pRef.current = w; sentRef.current = sig(w); baseRef.current = r.data.updatedAt; setP(w); setGate(r.data.gate); setBase(r.data.updatedAt); } else setProblem(r.error.message); }); return () => { live = false; }; }, [bridge]);
+  useEffect(() => { let live = true; void bridge.invoke("profile:get").then((r) => { if (!live) return; if (r.ok) { const w = ((r.data.profile as unknown as P) ?? emptyProfile()); pRef.current = w; sentRef.current = sig(w); baseRef.current = r.data.updatedAt; setP(w); setGate(r.data.gate); setBase(r.data.updatedAt); } else setProblem(r.error.message); }); return () => { live = false; }; }, [bridge]);
   // Autosave: every edit marks the draft unsaved and (re)starts an 800 ms timer; the draft is also saved at once on leaving, before a card button and before an import.
   const [overview, setOverview] = useState<ProfileOverview>({ cards: [], unchecked: [], sources: [] }), [base, setBase] = useState<string | null>(null), pRef = useRef<P | null>(null), baseRef = useRef<string | null>(null), dirtyRef = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | null>(null), flight = useRef<Promise<boolean> | null>(null), flushRef = useRef<() => Promise<boolean>>(async () => true);
   pRef.current = p;
@@ -91,14 +89,14 @@ export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; o
     if (!(await flush())) return;
     const r = await bridge.invoke("profile:card", { key, action }); if (!r.ok) { setProblem(r.error.message); return; }
     if (!r.data.ok) { setProblem(T.dna.staleCard); refresh(); return; }
-    const np = withFocus(r.data.profile as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); baseRef.current = r.data.updatedAt; setBase(r.data.updatedAt); setOverview(r.data.overview);
+    const np = (r.data.profile as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); baseRef.current = r.data.updatedAt; setBase(r.data.updatedAt); setOverview(r.data.overview);
     void bridge.invoke("profile:get").then((g) => { if (g.ok) { setGate(g.data.gate); onGate?.(g.data.gate); } });
   };
   // Talk or See and edit. A saved suggestion changed the STORED profile: the page takes it from there (its own copy, what it last sent and the saved time), so the next autosave is never refused as stale.
   const [view, setView] = useState<"talk" | "edit">("talk");
   const reloadStored = useCallback(async () => {
     const g = await bridge.invoke("profile:get"); if (!g.ok) return;
-    const st = withFocus((g.data.profile as unknown as P) ?? emptyProfile()), cur = pRef.current;
+    const st = ((g.data.profile as unknown as P) ?? emptyProfile()), cur = pRef.current;
     let was: P | null = null; try { if (sentRef.current) { const [rest, extras] = JSON.parse(sentRef.current); was = { ...rest, extras } as P; } } catch { was = null; }
     // The reply can arrive after the person has typed in the forms (hard facts, What I want). Whatever they changed since the last save is kept ON TOP of the stored profile and saved by the next autosave; the facts come from the store.
     const next = structuredClone(st); let kept = false;
@@ -108,7 +106,7 @@ export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; o
   }, [bridge, onGate]);
   if (problem && !p) return <p role="alert" className="problem" data-testid="problem">{problem}</p>;
   if (!p) return <p className="muted">Opening your profile…</p>;
-  const importSlot = !autoImport ? null : <><ImportCv startOpen={autoImport} bridge={bridge} prepare={flush} onResult={(prof, note, updatedAt) => { const np = withFocus(prof as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); setStatus("saved"); baseRef.current = updatedAt; setBase(updatedAt); setImportNote(note); void bridge.invoke("profile:get").then((g) => { if (g.ok) { setGate(g.data.gate); onGate?.(g.data.gate); } }); }} /></>;
+  const importSlot = !autoImport ? null : <><ImportCv startOpen={autoImport} bridge={bridge} prepare={flush} onResult={(prof, note, updatedAt) => { const np = (prof as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); setStatus("saved"); baseRef.current = updatedAt; setBase(updatedAt); setImportNote(note); void bridge.invoke("profile:get").then((g) => { if (g.ok) { setGate(g.data.gate); onGate?.(g.data.gate); } }); }} /></>;
   return (
     <div className="profile" data-testid="profile">
       <header className="page-head"><h1 className="page-title">{T.title}</h1><div className="page-actions"><span className="muted small profile-status" role="status">{status === "saving" ? T.saving : status === "saved" ? T.saved : ""}</span></div></header>
@@ -151,7 +149,7 @@ export function ImportCv({ bridge, onResult, prepare, startOpen }: { startOpen?:
 }
 
 export type EditFn = (fn: (d: P) => void) => void; export type Sec = { p: P; edit: EditFn };
-export function countDrafts(p: P): number { return p.roles.reduce((n, r) => n + r.bullets.filter((b) => b.status === "draft").length, 0) + p.skills.filter((s) => s.status === "draft").length + p.education.filter((e) => e.status === "draft").length + p.roles.filter((r) => r.story?.status === "draft").length + (p.focusTypes ?? []).filter((f) => f.status === "draft").length; }
+export function countDrafts(p: P): number { return p.roles.reduce((n, r) => n + r.bullets.filter((b) => b.status === "draft").length, 0) + p.skills.filter((s) => s.status === "draft").length + p.education.filter((e) => e.status === "draft").length + p.roles.filter((r) => r.story?.status === "draft").length; }
 
 export function YMInputs({ id, label, v, onChange }: { id: string; label: string; v: YM; onChange: (v: YM) => void }) {
   const put = (k: "y" | "m", s: string) => { const n = Number(s); const cur = v ?? { y: 0, m: 1 }; onChange(s === "" ? null : { ...cur, [k]: Number.isFinite(n) ? n : cur[k] }); };

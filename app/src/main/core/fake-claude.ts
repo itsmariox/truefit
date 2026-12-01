@@ -38,16 +38,16 @@ export function fakeAnswer(profileOrPath: string | Profile, controls: Partial<Fa
         extracted: { countries, places: [], work_mode: mode, work_mode_quote: modeQ, remote_regions: mode === "remote" ? countries.slice(0, 1).map((c) => ({ text: c.name, quote: c.quote })) : [],
           salary: pay ? { stated: true, min: amt(pay[1], !!pay[3] && Number(pay[1]) < 1000), max: amt(pay[2], !!pay[3]), currency: /£/.test(pay[0]) ? "GBP" : /€/.test(pay[0]) ? "EUR" : "USD", period: pay[4] ? (/month/i.test(pay[4]) ? "month" : "year") : "year", quote: pay[0] } : { stated: false, min: null, max: null, currency: "", period: "unknown", quote: "" },
           level: level || "not_stated", level_quote: level ? pick(levelRe) : "", sponsorship: no ? [{ scope: "all", status: "not_offered", quote: no }] : yes ? [{ scope: "all", status: "offered", quote: yes }] : [] },
-        focus_id: 1, focus_note: "", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "A fake analysis made by the test build." };
+        strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "A fake analysis made by the test build." };
     }
     if (label === "writer") {
       // Test build only: words in the ad choose what the pretend Writer and Checker do, so every state of a job can be reached through the real app ("[fake:question]" asks for a fact, "[fake:refuse]" makes the Checker refuse the CV).
       const ad = /<job_ad>\n([\s\S]*?)\n<\/job_ad>/.exec(prompt)?.[1] ?? ""; (controls as { markerFail?: boolean }).markerFail = /\[fake:refuse\]/.test(ad);
       if (/\[fake:question\]/.test(ad)) controls = { ...controls, questions: ["Have you managed a paid search budget? If so, how large?"] };
-      const focus = 1, b = selectionBudget(ctx, focus);
-      const ids = (r: string) => ctx.bullets.filter((x) => x.employer === r && (!ctx.focusRestrictions[x.id] || ctx.focusRestrictions[x.id].includes(focus))).map((x) => x.id);
+      const b = selectionBudget(ctx);
+      const ids = (r: string) => ctx.bullets.filter((x) => x.employer === r).map((x) => x.id);
       const roles = b.roles.map((r) => ({ role: r.id, bullets: ids(r.id).slice(0, r.min) })), rest = b.roles.flatMap((r) => ids(r.id).slice(r.min)), take = new Map(ctx.bullets.map((x) => [x.id, x]));
-      answer = { focus_id: focus, summary: SUMMARY, achievements: rest.slice(0, b.achievements).map((id) => ({ id, bold: take.get(id)!.text.split(/\s+/).slice(0, 3).join(" ") })), roles, skills: ctx.skills.allowed.slice(0, Math.max(b.skills.min, 2)), questions: controls.questions ?? [], notes: "" };
+      answer = { summary: SUMMARY, achievements: rest.slice(0, b.achievements).map((id) => ({ id, bold: take.get(id)!.text.split(/\s+/).slice(0, 3).join(" ") })), roles, skills: ctx.skills.allowed.slice(0, Math.max(b.skills.min, 2)), questions: controls.questions ?? [], notes: "" };
     }
     if (label === "checker") { const fail = (controls.failChecker === true || (controls as { markerFail?: boolean }).markerFail === true) && !/<text_to_check>/.test(prompt); answer = { claims: [0, 1, 2, 3].map((i) => ({ claim: `claim ${i}`, evidence_quote: quote(i % 2), supported: true, problem: "" })), rule_breaks: fail ? ["a test failure"] : [], verdict: fail ? "fail" : "pass" }; }
     return answer;

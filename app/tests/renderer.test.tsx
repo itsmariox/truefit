@@ -243,7 +243,7 @@ describe("My profile", () => {
     expect(within(nav).queryByRole("button", { name: "Experience" })).toBeNull(); // Talk is the default view: the facts are listed under "See and edit"
     fireEvent.click(screen.getByTestId("view-edit"));
     for (const t of ["Hard facts", "Experience", "Skills", "Studies", "Languages", "Certificates", "Projects", "What I want"]) expect(within(screen.getByRole("navigation", { name: "Profile sections" })).getByRole("button", { name: t })).toBeTruthy();
-    for (const t of ["Focus", "Never say"]) { expect(within(nav).queryByRole("button", { name: t })).toBeNull(); expect(screen.queryByRole("heading", { name: t })).toBeNull(); }
+    for (const t of ["Never say"]) { expect(within(nav).queryByRole("button", { name: t })).toBeNull(); expect(screen.queryByRole("heading", { name: t })).toBeNull(); }
     expect(text()).not.toContain("never asks for your date of birth");
     expect(screen.queryAllByRole("tab").length).toBe(0);
     expect(screen.queryByTestId("save")).toBeNull(); expect(screen.queryByTestId("undo")).toBeNull(); expect(screen.getByRole("status", { name: "" }).textContent).toBe("");
@@ -420,14 +420,14 @@ describe("My profile", () => {
     expect(screen.getByLabelText(PROFILE.details.email).getAttribute("aria-describedby")).toBe(hints[0].id);
     fireEvent.change(screen.getByLabelText(PROFILE.details.email), { target: { value: "a@b.co" } }); expect(screen.queryAllByTestId("required-hint").length).toBe(0);
   });
-  it("the Focus and Never say sections are gone, and a bullet no longer offers an 'only for focus' choice even when focus types are stored; the stored data is left as it was", async () => {
+  it("the Never say section is gone; the stored never-say items are left as they were", async () => {
     const bridge = createMockBridge("jobs"); let saved: any = null;
-    const spy: CvAppBridge = { on: bridge.on, invoke: (async (ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; if (ch === "profile:get") { const r: any = await (bridge.invoke as any)(ch, req); const pr = structuredClone(r.data.profile); pr.focusTypes = [{ id: 7, name: "A", headline: "h", leadTags: [], status: "verified" }]; pr.doNotUse = [{ id: "a1", kind: "phrase", text: "rockstar", note: "" }]; pr.roles[0].bullets[0].onlyForFocus = [7]; return { ...r, data: { ...r.data, profile: pr } }; } return (bridge.invoke as any)(ch, req); }) as never };
+    const spy: CvAppBridge = { on: bridge.on, invoke: (async (ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; if (ch === "profile:get") { const r: any = await (bridge.invoke as any)(ch, req); const pr = structuredClone(r.data.profile); pr.doNotUse = [{ id: "a1", kind: "phrase", text: "rockstar", note: "" }]; return { ...r, data: { ...r.data, profile: pr } }; } return (bridge.invoke as any)(ch, req); }) as never };
     render(<App bridge={spy} />);
     fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    expect(screen.queryByTestId("focus")).toBeNull(); expect(screen.queryByTestId("avoid")).toBeNull(); expect(screen.queryByText(/only use this when/i)).toBeNull();
+    expect(screen.queryByTestId("avoid")).toBeNull();
     fireEvent.change(screen.getByLabelText("City"), { target: { value: "York" } }); await waitFor(() => expect(saved).not.toBeNull(), { timeout: 4000 });
-    expect(saved.focusTypes.map((f: any) => f.id)).toEqual([7]); expect(saved.doNotUse.map((x: any) => x.text)).toEqual(["rockstar"]); expect(saved.roles[0].bullets[0].onlyForFocus).toEqual([7]);
+    expect(saved.doNotUse.map((x: any) => x.text)).toEqual(["rockstar"]);
   });
   it("a story the user writes is trusted at once and saved as theirs", async () => {
     let saved: any = null; await openProfile(spyOn(createMockBridge("jobs"), (ch, req) => { if (ch === "profile:save") saved = req.profile; }), "edit");

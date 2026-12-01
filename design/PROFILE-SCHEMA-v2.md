@@ -8,9 +8,8 @@ This is an ENGINE change, not a profile-page change: it reaches the stored profi
 ```
 Profile {
   schemaVersion: 2
-  locked:      Locked        // hard facts, wired into every lens, never written by an agent
+  locked:      Locked        // hard facts, never written by an agent
   facts:       Facts         // everything a CV can be built from
-  lenses:      Lens[]        // today's "focus types"
   preferences: Preferences   // what the user wants (today's "rules"); user-owned
   guards:      Guard[]       // today's "do not use": never reach a model, checked by code
   sources:     Source[]      // the CVs and interviews the facts came from
@@ -29,7 +28,7 @@ Profile {
 ```
 meta { id, origin: "cv" | "said" | "typed" | "inferred" | "legacy", trust: "trusted" | "review", sourceId?, quote?, tags[], addedAt }
 Role   { id, title, company, location, start, end, bullets: Bullet[], story?: Story, meta }
-Bullet { id, text, tags[], metrics?: string[], onlyForLenses?: number[], meta }
+Bullet { id, text, tags[], metrics?: string[], meta }
 Skill  { name, group?, level?: "core" | "working" | "familiar", meta }
 Education { id, text, meta }   Language { name, level: "native" | "fluent" | "professional" | "basic", meta }
 Certification { id, name, issuer?, year?, meta }   Project { id, name, text, tags[], meta }
@@ -44,8 +43,8 @@ Certification { id, name, issuer?, year?, meta }   Project { id, name, text, tag
 - **What "accept" on a review card records:** `trust: trusted`, `origin` unchanged, `acceptedAt` and `acceptedBy: "user"`. A dismissed card is stored by a stable key and stays dismissed until its facts change.
 - **Scope of "only trusted reaches a model":** only `trusted` facts reach the CV-building agents (analyst, writer, checker, coach). The IMPORTER sees the raw CV (contacts masked) and the INTERVIEWER may see items under review (masked), because it must be able to ask "your two CVs disagree about X".
 
-## 4. Lenses, preferences, guards
-- `Lens { id, name, headline, leadTags[], meta }` (focus types renamed). `Bullet.onlyForLenses` is today's `onlyForFocus`.
+## 4. Preferences, guards
+- Focus types ("lenses") were removed in v0.0.2. A stored document that still has `lenses` or a bullet's `onlyForLenses` loads fine: both are dropped when the document is read (`profile-upgrade.ts`).
 - `Preferences { salaryFloor, location { current, targets, workModes, cvLocationLines }, seniority { levels, avoid }, avoidRoles, availability? }`: set by the user; an agent may only suggest a change through a review card.
 - `Guard { id, kind: "phrase" | "skill" | "gap", text, note }`: unchanged.
 
@@ -69,7 +68,7 @@ A compact text view of `trusted` facts only, ids outside the text, tag-ranked fo
 The stored profile in the database; each job's `profile-snapshot.json` (old jobs resume and "Build again" from a v1 snapshot, so every snapshot is converted ON READ); export and restore (a v1 export restored into a v2 app); the Telegram bot; `profileToPersona` and `meetsStartGate`; `profile-md.ts`; the import merge and the importer skill; the renderer's own `P` type in `Profile.tsx`; the preview mock bridge; the fixtures and `fake-claude`; the delete code. The start gate becomes: name and city (locked), one role with at least 3 TRUSTED bullets, where you live and want to work (preferences), right to work (locked).
 
 ## 10. Migration v1 -> v2
-`identity` and `rules.rightToWork` -> `locked`; `rules` (rest) -> `preferences`; `focusTypes` -> `lenses`; `doNotUse` -> `guards`; `onlyForFocus` -> `onlyForLenses`; `status verified` -> `origin legacy, trust trusted`; `status draft` -> `origin legacy, trust review`. A v1 file is backed up, converted on load, and never written back as v1. Round-trip tests on the fictional fixture profiles. v1 stored no source text, so migration cannot re-match old bullets against a CV: see decision B.
+`identity` and `rules.rightToWork` -> `locked`; `rules` (rest) -> `preferences`; `doNotUse` -> `guards`; `status verified` -> `origin legacy, trust trusted`; `status draft` -> `origin legacy, trust review`. A v1 file is backed up, converted on load, and never written back as v1. Round-trip tests on the fictional fixture profiles. v1 stored no source text, so migration cannot re-match old bullets against a CV: see decision B.
 
 ## 11. Decisions (answered by the owner, 2026-11-18)
 - **A. The "said" rule: (b).** The agent reads each interview fact back in chat; the user's "yes" (or a fix) is the confirmation. Recorded as origin `said`, `confirmedIn: "conversation"`, with the `quote`. Facts the user has not answered stay `review`.

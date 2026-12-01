@@ -26,7 +26,6 @@
     { "name": "Stakeholder communication", "status": "draft" }
   ],
   "education": [ { "id": "e1", "text": "PGCE Secondary Mathematics, University of Bristol, 2015 - 2016", "status": "verified" } ],
-  "focusTypes": [ { "id": 1, "name": "Learning and development", "headline": "Learning and Development Coordinator", "leadTags": ["training", "mentoring"], "status": "verified" } ],
   "doNotUse": [ { "id": "d1", "kind": "gap", "text": "instructional design software", "note": "not used yet" } ],
   "rules": {
     "salaryFloor": { "amount": 31000, "currency": "GBP" },

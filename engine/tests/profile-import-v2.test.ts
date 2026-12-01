@@ -49,7 +49,7 @@ const r1 = mergeImportV2(emptyProfile2(T0), ANSWER, CV, { label: "CV one", now: 
     { id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start: { y: 2019, m: 1 }, end: "present", status: "draft", bullets: [
       { id: "b1", text: "Grew the monthly newsletter list from 1,200 to 3,600 subscribers in 12 months", tags: ["email"], status: "draft" },
       { id: "b2", text: "Something the CV does not say", tags: [], status: "draft" }] }],
-    skills: [{ name: "Email marketing", status: "draft" }, { name: "Not in the CV", status: "draft" }], education: [{ id: "e1", text: "BA Business Management, Example University, 2015", status: "draft" }], focusTypes: [], doNotUse: [],
+    skills: [{ name: "Email marketing", status: "draft" }, { name: "Not in the CV", status: "draft" }], education: [{ id: "e1", text: "BA Business Management, Example University, 2015", status: "draft" }], doNotUse: [],
     rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } };
   const legacy = migrateV1ToV2(v1, T0), r = mergeImportV2(legacy, ANSWER, CV, { label: "same CV", now: T1 }), acme = r.profile.facts.roles.find((x) => x.company === "Acme Retail")!;
   ok("re-import: the draft bullet the CV really contains is UPGRADED to trusted (no copy added); the one the CV does not contain stays under review", acme.bullets.filter((b) => /Grew the monthly/.test(b.text)).length === 1 && acme.bullets.find((b) => b.id === "b1")!.meta.trust === "trusted" && acme.bullets.find((b) => b.id === "b1")!.meta.origin === "cv" && acme.bullets.find((b) => b.id === "b2")!.meta.trust === "review");
@@ -81,7 +81,7 @@ const r1 = mergeImportV2(emptyProfile2(T0), ANSWER, CV, { label: "CV one", now: 
 { // decision B: an earlier item whose words ARE in the CV is upgraded even when Claude's answer skips it
   const v1: Profile = { schemaVersion: 3, identity: { name: "Sam Example", city: "Leeds", country: "UK" }, roles: [{ id: "r1", title: "Marketing Executive", company: "Acme Retail", location: "", start: { y: 2019, m: 1 }, end: "present", status: "draft", bullets: [
     { id: "b1", text: "Reported weekly on campaign results in Google Analytics", tags: [], status: "draft" }, { id: "b2", text: "Invented achievement that is nowhere in the CV", tags: [], status: "draft" }] }],
-    skills: [{ name: "Social media", status: "draft" }, { name: "Quantum physics", status: "draft" }], education: [{ id: "e1", text: "BA Business Management, Example University, 2015", status: "draft" }], focusTypes: [], doNotUse: [],
+    skills: [{ name: "Social media", status: "draft" }, { name: "Quantum physics", status: "draft" }], education: [{ id: "e1", text: "BA Business Management, Example University, 2015", status: "draft" }], doNotUse: [],
     rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } };
   const r = mergeImportV2(migrateV1ToV2(v1, T0), { roles: [], skills: [], education: [] }, CV, { label: "same CV, empty answer", now: T1 }), role = r.profile.facts.roles[0];
   ok("re-match: with an EMPTY answer from Claude, earlier items whose words are in the CV (the bullet, the role, 'Social media', the education line) become trusted from the CV; items not in the CV stay under review", role.bullets[0].meta.trust === "trusted" && role.bullets[0].meta.origin === "cv" && role.bullets[1].meta.trust === "review" && role.meta.trust === "trusted" && r.profile.facts.skills[0].meta.trust === "trusted" && r.profile.facts.skills[1].meta.trust === "review" && r.profile.facts.education[0].meta.trust === "trusted" && r.upgraded === 4);
@@ -98,7 +98,7 @@ void (null as unknown as Profile2);
   const cards = reviewCards(r.profile, new Date(T0)).filter((c) => c.key.startsWith("hidden-link:"));
   ok("import: it gets a plain review card (edit or dismiss, no accept)", cards.length === 1 && /contains placeholder text/.test(cards[0].message) && cards[0].options.join() === "edit,dismiss" && !reviewCards(r.profile, new Date(T0)).some((c) => c.key.startsWith("needs-review:") && c.factIds.includes(by("[link]").id)));
   const view = toV1View(r.profile), persona = profileToPersona(view, new Date(T0)), roleId = view.roles[0].id, fonts = await loadFonts();
-  const html = renderCvHtml(view, { focus_id: null, summary: "A summary.", achievements: [], roles: [{ role: roleId, bullets: persona.bullets.map((b) => b.id) }], skills: [], questions: [], notes: "" } as never, { fonts });
+  const html = renderCvHtml(view, { summary: "A summary.", achievements: [], roles: [{ role: roleId, bullets: persona.bullets.map((b) => b.id) }], skills: [], questions: [], notes: "" } as never, { fonts });
   const page = html.slice(html.indexOf("<body>"));
   ok("import: the CV carries the employer achievement with its address, and nothing of the cut personal line", page.includes("employer.example.com") && !page.includes("[link]") && !page.includes("See my portfolio") && persona.bullets.length === 2);
 }
@@ -106,7 +106,7 @@ void (null as unknown as Profile2);
   const { toV1View } = await import("../src/profile-v2.ts"), { profileToPersona } = await import("../src/profile.ts"), { renderCvHtml } = await import("../src/cv/html.ts"), { loadFonts } = await import("../src/cv/render.ts");
   const { applyCardAction, reviewCards } = await import("../src/profile-review.ts"), { openDb } = await import("../src/store/db.ts"), { migrate } = await import("../src/store/migrate.ts"), { MIGRATIONS } = await import("../src/store/schema.ts"), PS = await import("../src/store/profile-store.ts");
   const fonts = await loadFonts(), NOW = new Date(T0);
-  const page = (p: Profile2) => { const v = toV1View(p), ids = profileToPersona(v, NOW).bullets.map((b) => b.id), h = renderCvHtml(v, { focus_id: null, summary: "A summary.", achievements: [], roles: v.roles.filter((r) => r.status === "verified").map((r) => ({ role: r.id, bullets: ids.filter((id) => r.bullets.some((b) => b.id === id)) })), skills: [], questions: [], notes: "" } as never, { fonts }); return h.slice(h.indexOf("<body>")); };
+  const page = (p: Profile2) => { const v = toV1View(p), ids = profileToPersona(v, NOW).bullets.map((b) => b.id), h = renderCvHtml(v, { summary: "A summary.", achievements: [], roles: v.roles.filter((r) => r.status === "verified").map((r) => ({ role: r.id, bullets: ids.filter((id) => r.bullets.some((b) => b.id === id)) })), skills: [], questions: [], notes: "" } as never, { fonts }); return h.slice(h.indexOf("<body>")); };
   const raw = ["Sam Example", "", "Experience", "Marketing Executive, Acme Retail, Leeds, 2019 - present", "- Ran the newsletter for 3,600 subscribers", "- See my portfolio at https://portfolio.example.test/ for samples"].join("\n");
   const answer = { roles: [{ title: "Marketing Executive", company: "Acme Retail", location: "Leeds", start_year: 2019, start_month: 1, end_year: null, end_month: null, current: true, bullets: [{ text: "Ran the newsletter for 3,600 subscribers", tags: [] }, { text: "See my portfolio at [link] for samples", tags: [] }] }], skills: [], education: [] };
   const db = openDb(":memory:"); migrate(db, MIGRATIONS);
@@ -150,11 +150,11 @@ void (null as unknown as Profile2);
   ok("held role: its card says it contains placeholder text and offers only Edit and Dismiss; the generic role Accept does not list it; accepting is refused", !!hr && /contains placeholder text/.test(hr.message) && hr.options.join() === "edit,dismiss" && !gen && !applyCardAction(rp, hr.key, "accept", new Date(T0)).ok);
   ok("gate: verified bullets of a role that is not itself trusted do not count (and the gate says why)", !meetsStartGate(rv).ok && meetsStartGate(rv).missing.some((m) => /at least 3 verified bullets/.test(m)) && meetsStartGate(rv).missing.some((m) => /on hold/.test(m)));
   // a stored v3 row with a missing part is a normal damaged profile, not a crash
-  const db = openDb(":memory:"); migrate(db, MIGRATIONS); const broken = JSON.parse(JSON.stringify(p)); delete broken.lenses;
+  const db = openDb(":memory:"); migrate(db, MIGRATIONS); const broken = JSON.parse(JSON.stringify(p)); delete broken.guards;
   db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, 3, ?)", JSON.stringify(broken), T0);
   const ld = PS.loadProfileV2(db);
-  ok("damaged: a stored row without `lenses` is reported with the normal 'lenses is missing' response (no exception)", ld.status === "damaged" && /lenses is missing/.test((ld as { reason: string }).reason));
-  const sv = PS.saveProfileV2(db, broken, new Date(T1)); ok("damaged: saving such a document is refused with the same reason, not a crash", !sv.ok && /lenses is missing/.test((sv as { errors: string[] }).errors.join()));
+  ok("damaged: a stored row without `guards` is reported with the normal 'guards is missing' response (no exception)", ld.status === "damaged" && /guards is missing/.test((ld as { reason: string }).reason));
+  const sv = PS.saveProfileV2(db, broken, new Date(T1)); ok("damaged: saving such a document is refused with the same reason, not a crash", !sv.ok && /guards is missing/.test((sv as { errors: string[] }).errors.join()));
 }
 { // [name] is a redaction placeholder too: a fact holding it is never trusted, and the proposed name still reaches the person locally
   const { reviewCards } = await import("../src/profile-review.ts");

@@ -46,7 +46,7 @@ const SK = path.join(root0, "skills");
 }
 
 // ---------- 2. the selection rules in rewording mode ----------
-const sel0 = buildSelection(ctx, 1, SUMMARY);
+const sel0 = buildSelection(ctx, SUMMARY);
 const onCv = [...sel0.achievements.map((a) => a.id), ...sel0.roles.flatMap((r) => r.bullets)];
 const idFor = (re: string) => onCv.find((id) => ORIGINALS[id] && re === id) ?? null;
 const rw = (id: string, text: string) => ({ id, text });
@@ -84,7 +84,7 @@ else {
   ok("ATS: the expectations use the reworded text, so the production check passes on the printed CV; the PDF really carries the reworded text and not the original", made.report.ok && made.text.replace(/\s+/g, " ").includes("Scheduled and wrote 12 social posts a week for Instagram & Facebook, lifting engagement by 22%.") && !made.text.includes("across Instagram"));
   ok("ATS: if the PDF printed the ORIGINAL where a rewording was validated, the check fails (what was checked must be what is printed)", !atsCheck(await readPdf((await makeCv(priya, { ...sel.selection!, rewrites: undefined }, { renderer, fonts })).fit.pdf), expectationsFor(priya, sel.selection!)).ok);
   ok("fit: rewrites of bullets the fit loop drops are pruned with them, and pruneRewrites keeps the rest", (() => { const s = { ...clone(sel0), rewrites: [rw("pn1", "x"), rw("pn2", "y")] }; s.roles[0].bullets = s.roles[0].bullets.filter((b) => b !== "pn2"); const p = pruneRewrites(s as never); return p.rewrites!.length === 1 && p.rewrites![0].id === "pn1" && pruneRewrites({ ...s, rewrites: [rw("zz", "q")] } as never).rewrites === undefined; })());
-  const wordy = fullProfile(priya, FILLER.repeat(2)), cw = profileToPersona(wordy, NOW), sw = buildSelection(cw, 1, SUMMARY);
+  const wordy = fullProfile(priya, FILLER.repeat(2)), cw = profileToPersona(wordy, NOW), sw = buildSelection(cw, SUMMARY);
   const last = sw.roles[0].bullets[sw.roles[0].bullets.length - 1], lastText = cw.bullets.find((b) => b.id === last)!.text;
   const swr = { ...clone(sw), rewrites: [rw(last, lastText.replace("Delivered", "Completed"))] };
   const m = await makeCv(wordy, swr as never, { renderer, fonts });
@@ -103,8 +103,8 @@ else {
   const cp = await P.checkerPrompt({ skillsDir: SK, ctx, summary: SUMMARY, cvText: "PRIYA NAIR cv text", hideNames: ["Priya Nair"], rewrites: pairs });
   const cn = await P.checkerPrompt({ skillsDir: SK, ctx, summary: SUMMARY, cvText: "cv text" });
   ok("prompts: the Checker sees each ORIGINAL and REWORDED pair side by side in a <rewrites> block (answered in the checkerReword schema); with no rewrites there is no block and the plain schema", /<rewrites>\n\[pn2\]\nORIGINAL: Built a weekly[\s\S]*\nREWORDED: Created a weekly[\s\S]*<\/rewrites>/.test(cp.prompt) && cp.schema === "checkerReword" && /Job 3/.test(cp.prompt) && !/<rewrites>/.test(cn.prompt) && cn.schema === "checker" && !/ADSENTINEL/.test(cp.prompt) && /\[name\]/.test(cp.prompt));
-  ok("schemas: the reword Writer schema adds exactly one field (rewrites: id and text); the reword Checker schema adds rewrite_checks (id, supported, problem); the base schemas are unchanged", Object.keys(SCHEMAS.writerReword.properties).filter((k) => !(k in SCHEMAS.writer.properties)).join() === "rewrites" && Object.keys(SCHEMAS.checkerReword.properties).filter((k) => !(k in SCHEMAS.checker.properties)).join() === "rewrite_checks" && SCHEMAS.writer.required.length === 7);
-  const wr = await P.writerPrompt({ skillsDir: SK, ctx, profile: priya, adText: "ad", analysisJson: "{}", focus: 1, mode: "reword", now: NOW }), wb = await P.writerPrompt({ skillsDir: SK, ctx, profile: priya, adText: "ad", analysisJson: "{}", focus: 1, now: NOW });
+  ok("schemas: the reword Writer schema adds exactly one field (rewrites: id and text); the reword Checker schema adds rewrite_checks (id, supported, problem); the base schemas are unchanged", Object.keys(SCHEMAS.writerReword.properties).filter((k) => !(k in SCHEMAS.writer.properties)).join() === "rewrites" && Object.keys(SCHEMAS.checkerReword.properties).filter((k) => !(k in SCHEMAS.checker.properties)).join() === "rewrite_checks" && SCHEMAS.writer.required.length === 6);
+  const wr = await P.writerPrompt({ skillsDir: SK, ctx, profile: priya, adText: "ad", analysisJson: "{}", mode: "reword", now: NOW }), wb = await P.writerPrompt({ skillsDir: SK, ctx, profile: priya, adText: "ad", analysisJson: "{}", now: NOW });
   ok("prompts: each Writer mode gets its own complete skill and schema; the reword system prompt contains no 'do not rewrite' and no 'word for word from the profile'; the base one still does", wr.schema === "writerReword" && wb.schema === "writer" && /Rewording rules/.test(wr.system) && !/do not rewrite|word for word from the profile/i.test(wr.system) && /do not rewrite bullets/.test(wb.system) && !/Rewording rules/.test(wb.system));
 }
 
@@ -121,7 +121,7 @@ if (findChrome()) {
       const label = /# Fit analysis/.test(system) ? "analyst" : /# CV writing/.test(system) ? "writer" : /# Fact check/.test(system) ? "checker" : "coach";
       seen.push({ label, system, prompt });
       let answer: unknown = { message: `coach says ${label}` };
-      if (label === "analyst") answer = { company: "Acme", role: "Marketing Executive", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", years_required: 3, experience: { years: 3.6, basis: "dated roles" }, requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: ctx.bullets[1].text.slice(0, 60), note: "" }], constraint_checks: [{ rule: "salary", status: "ok", note: "" }], focus_id: 1, focus_note: "", fit_percent: 70, fit_note: "", verdict: "apply", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" };
+      if (label === "analyst") answer = { company: "Acme", role: "Marketing Executive", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", years_required: 3, experience: { years: 3.6, basis: "dated roles" }, requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: ctx.bullets[1].text.slice(0, 60), note: "" }], constraint_checks: [{ rule: "salary", status: "ok", note: "" }], fit_percent: 70, fit_note: "", verdict: "apply", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" };
       if (label === "writer") answer = opts.writerAnswers(++writerTurn);
       if (label === "checker") answer = (opts.checkerAnswers ?? (() => ({ claims: [0, 1, 2, 3].map((i) => ({ claim: `c${i}`, evidence_quote: ctx.bullets[i % 2].text.slice(0, 60), supported: true, problem: "" })), rule_breaks: [], rewrite_checks: [{ id: "pn2", supported: true, problem: "" }], verdict: "pass" })))(++checkerN);
       return (async function* () { yield { type: "system", subtype: "init", tools: [], mcp_servers: [], plugins: [], skills: [], cwd: args.options.cwd, permissionMode: "default" }; yield { type: "result", subtype: "success", is_error: false, structured_output: answer, total_cost_usd: 0.01, modelUsage: { m: { inputTokens: 1, outputTokens: 1 } }, errors: [] }; })();
@@ -131,7 +131,7 @@ if (findChrome()) {
     const a = await pl.analyse(await pl.createJob("A marketing ad about reporting. ".repeat(10), "text"));
     return { pl, a, seen, build: (o: object = {}) => pl.build(a.job, o) };
   };
-  const goodSel = (turn: number, rewrites: unknown) => ({ ...buildSelection(ctx, 1, SUMMARY), rewrites });
+  const goodSel = (turn: number, rewrites: unknown) => ({ ...buildSelection(ctx, SUMMARY), rewrites });
   const R2 = "Created a weekly Google Analytics report for 4 store managers, replacing a manual 3-hour spreadsheet task.";
   // happy path with one retry for drift and one fix round for a Checker complaint about a rewording
   const x1 = await run({ mode: "reword", writerAnswers: (t) => t === 1 ? goodSel(t, [{ id: "pn2", text: "Led a weekly Google Analytics report for 4 store managers, replacing a manual 3-hour spreadsheet task." }]) : goodSel(t, [{ id: "pn2", text: R2 }]),
@@ -147,7 +147,7 @@ if (findChrome()) {
   const b2 = await x2.build();
   ok("mode e2e: a Checker that gives no verdict for a printed rewrite never passes it: both rounds fail and no CV is kept", b2.status === "failed" && /did not review it/.test(b2.job.note ?? "") && !existsSync(path.join(b2.job.dir, "cv.pdf")));
   // mode mismatch: the pipeline in reword mode with a runner in choose-and-order mode fails loudly instead of silently not rewording
-  const x3 = await run({ mode: "reword", runnerMode: "choose-and-order", writerAnswers: () => buildSelection(ctx, 1, SUMMARY) });
+  const x3 = await run({ mode: "reword", runnerMode: "choose-and-order", writerAnswers: () => buildSelection(ctx, SUMMARY) });
   const b3 = await x3.build();
   ok("mode mismatch: a pipeline in rewording mode with a runner in choose-and-order mode fails LOUDLY (the Writer's answer has no rewrites field) instead of quietly not rewording", b3.status === "failed" && /broke the rules twice/.test(b3.job.note ?? "") && x3.seen.some((s) => s.label === "writer" && !/Rewording rules/.test(s.system)));
   // the reverse: choose-and-order everywhere, a Writer that returns rewrites anyway
@@ -155,7 +155,7 @@ if (findChrome()) {
   const b4 = await x4.build();
   ok("mode mismatch: in choose-and-order mode a Writer answer that carries rewrites is refused (not stripped), the Writer is told why, and the build fails after one retry", b4.status === "failed" && x4.seen.filter((s) => s.label === "writer").length === 2 && /not allowed in choose-and-order mode/.test(x4.seen.filter((s) => s.label === "writer")[1].prompt));
   // choose-and-order is unchanged: no rewrites block, base skill and schema
-  const x5 = await run({ mode: "choose-and-order", writerAnswers: (t) => buildSelection(ctx, 1, SUMMARY) });
+  const x5 = await run({ mode: "choose-and-order", writerAnswers: (t) => buildSelection(ctx, SUMMARY) });
   const b5 = await x5.build();
   ok("choose-and-order is untouched: base Writer skill, no <rewrites> block for the Checker, the CV builds, team.json says so", b5.status === "built" && x5.seen.filter((s) => s.label === "writer").every((s) => /do not rewrite bullets/.test(s.system)) && !x5.seen.some((s) => /<rewrites>/.test(s.prompt)) && JSON.parse(readFileSync(path.join(b5.job.dir, "team.json"), "utf8")).cv.writer_mode === "choose-and-order" && JSON.parse(readFileSync(path.join(b5.job.dir, "team.json"), "utf8")).cv.rewrites.length === 0);
   rmSync(tmpRoot, { recursive: true, force: true });

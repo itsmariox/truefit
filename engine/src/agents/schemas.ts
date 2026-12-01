@@ -1,5 +1,5 @@
 // The shapes the models must answer in (the SDK forces the answer into these). Phase 1 step 7a: the generic versions. The old schemas in agent.ts stay
-// until the cutover. See skills/README.md for the list of what changed (focus types instead of archetypes, the Writer returns a CvSelection).
+// until the cutover. See skills/README.md for the list of what changed (the Writer returns a CvSelection).
 const S = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", additionalProperties: false, required, properties });
 const str = { type: "string" }, bool = { type: "boolean" };
 const arr = (items: unknown) => ({ type: "array", items });
@@ -20,16 +20,15 @@ export const SCHEMAS = {
       level: en("entry", "junior", "mid", "senior", "lead", "executive", "not_stated"), level_quote: str,
       sponsorship: arr(S({ scope: str, status: en("offered", "not_offered", "must_have_right"), quote: str })),
     }),
-    focus_id: nullable("integer"), focus_note: str,
     strengths: arr(S({ text: str, bullet_id: str })), gaps: arr(S({ gap: str, requirement: str, handle: str })),
     unverified_needed: arr(str), injection_suspected: bool, summary: str,
   }),
   writer: S({
-    focus_id: nullable("integer"), summary: str, achievements: arr(S({ id: str, bold: str })),
+    summary: str, achievements: arr(S({ id: str, bold: str })),
     roles: arr(S({ role: str, bullets: arr(str) })), skills: arr(str), questions: arr(str), notes: str,
   }),
   writerReword: S({
-    focus_id: nullable("integer"), summary: str, achievements: arr(S({ id: str, bold: str })),
+    summary: str, achievements: arr(S({ id: str, bold: str })),
     roles: arr(S({ role: str, bullets: arr(str) })), skills: arr(str), questions: arr(str), notes: str, rewrites: arr(S({ id: str, text: str })),
   }),
   checker: S({ claims: arr(S({ claim: str, evidence_quote: str, supported: bool, problem: str })), rule_breaks: arr(str), verdict: en("pass", "fail") }),

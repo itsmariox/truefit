@@ -18,7 +18,7 @@ import type { Accent, FontUrls } from "./cv/html.ts";
 import type { PdfRenderer } from "./cv/render.ts";
 import { scanText, validateCvSelection } from "./cv/selection.ts";
 import type { CvSelection, WriterMode } from "./cv/selection.ts";
-import { extraLines, holdPlaceholders, profileToPersona } from "./profile.ts";
+import { cvHeadline, extraLines, holdPlaceholders, profileToPersona } from "./profile.ts";
 import { normaliseExtraction, personRules, scoreJob } from "./scoring.ts";
 import { jobScores, readSummary, type JobSummary } from "./job-view.ts";
 import { describePause } from "./access/messages.ts";
@@ -147,9 +147,7 @@ export function checkAnalysis(a: any, ctx: ProfilePersona, who: Rules | Pick<Pro
   const scores = scoreJob(person, extracted, a.requirements);
   a.facts = extracted; a.scores = scores; a.fit_percent = scores.fit.percent; // null = unknown (nothing could be rated)
   delete a.verdict; delete a.constraint_checks; delete a.salary_min_gbp; delete a.fit_note; // the model no longer decides these; a stale value must never survive
-  const fallback = ctx.archetypes[0]?.id ?? null;
-  if (a.focus_id !== null && !ctx.archetypes.some((x) => x.id === a.focus_id)) { notes.push(`focus type ${a.focus_id} does not exist; using ${fallback ?? "none"}`); a.focus_id = fallback; }
-  else if (a.focus_id === null && fallback !== null) a.focus_id = fallback;
+  delete a.focus_id; delete a.focus_note; // an analysis saved by v0.0.1 may carry the old focus fields: treated as absent
   const scan = scanForInjection(adText);
   a.injection_code = scan;
   if (scan.length && !a.injection_suspected) notes.push(`the ad contains wording aimed at AI systems (${scan.join(", ")}); it was treated as data`);
@@ -159,7 +157,7 @@ export function checkAnalysis(a: any, ctx: ProfilePersona, who: Rules | Pick<Pro
 export function analysisMd(a: any): string {
   const rows = (a.requirements ?? []).map((r: any) => `| ${oneLine(r.text, 120)} | ${r.priority} | ${r.rating} | ${oneLine(r.evidence_quote, 140) || "-"} |`);
   const v = jobScores(a, null), f = a.facts ?? {};
-  const line = [`**Skills fit** ${v.fit.state === "known" ? v.fit.percent + "%" : v.fit.state === "unknown" ? "unknown" : "unavailable"}`, `**Can you take it** ${v.take.status}`, `**Job match** ${v.match.state === "known" ? v.match.summary : "unavailable"}`, `focus type ${a.focus_id ?? "none"}`].join(" · ");
+  const line = [`**Skills fit** ${v.fit.state === "known" ? v.fit.percent + "%" : v.fit.state === "unknown" ? "unknown" : "unavailable"}`, `**Can you take it** ${v.take.status}`, `**Job match** ${v.match.state === "known" ? v.match.summary : "unavailable"}`].join(" · ");
   return [`# Fit analysis: ${oneLine(a.role, 120)} at ${oneLine(a.company, 80)}`, "", line, "",
     `Location: ${oneLine(a.location, 120)} (${oneLine(f.workMode ?? a.work_mode, 40)}) · Salary: ${oneLine(a.salary_text, 80) || "not stated"} · Years asked: ${a.years_required ?? "-"} · Years (employment only): ${a.experience?.years ?? "-"} (${oneLine(a.experience?.basis, 200)})`, "",
     "| Requirement | Priority | Rating | Evidence (quoted from the profile) |", "|---|---|---|---|", ...rows, "",
@@ -183,7 +181,7 @@ export function guaranteedText(profile: Profile, ctx: ProfilePersona, rewordedId
   // reworded bullet is not printed at all.
   const reworded = new Set(rewordedIds);
   const roles = profile.roles.filter((r) => r.status === "verified").flatMap((r) => [r.title, r.company, r.location, `${r.title}, ${r.company}`]);
-  return [...ctx.archetypes.map((a) => a.headline), ...ctx.bullets.filter((b) => !reworded.has(b.id)).map((b) => b.text), ...ctx.skills.allowed, ...roles, ...profile.education.filter((e) => e.status === "verified").map((e) => e.text), ...Object.values(extraLines(profile.extras)).flat(), ...profile.rules.location.cvLocationLines].join("\n");
+  return [...ctx.bullets.filter((b) => !reworded.has(b.id)).map((b) => b.text), ...ctx.skills.allowed, ...roles, ...profile.education.filter((e) => e.status === "verified").map((e) => e.text), ...Object.values(extraLines(profile.extras)).flat(), ...profile.rules.location.cvLocationLines].join("\n");
 }
 export function verifyChecker(ch: any, profileText: string, guaranteed = "", rewriteIds: string[] = [], mask?: (t: string) => string): { pass: boolean; problems: string[] } {
   const problems: string[] = [], L = (s: unknown, max: number) => oneLine(s, max, mask); // the whole value is masked BEFORE it is shortened: these problems go back into the next prompt
@@ -365,23 +363,20 @@ export function createPipeline(d: PipelineDeps) {
       if (o.restart) await P.clear();
       if (o.layout) for (const pre of ["render", "checker", "w2", "coach"]) await P.clear(pre); // the user chose a layout: keep what the Writer did, redo the rendering and what follows
       cur = await saveState({ ...cur, status: "building", needs: undefined, note: undefined, failure: undefined }, now());
-      const validFocus = (f: unknown) => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : null);
 
-      await P.step("init", async () => { await rm(path.join(dir(), "writer-problems.json"), { force: true }); await rm(path.join(dir(), "writer-focus.json"), { force: true }); return true; });
-      // One Writer turn plus, if code rejects it, one retry with code's exact reasons. The retry's limits are computed for the focus the Writer chose.
-      type Chosen = { sel: CvSelection | null; errors: string[]; focus: number | null };
+      await P.step("init", async () => { await rm(path.join(dir(), "writer-problems.json"), { force: true }); return true; });
+      // One Writer turn plus, if code rejects it, one retry with code's exact reasons.
+      type Chosen = { sel: CvSelection | null; errors: string[] };
       const runWriter = async (): Promise<Chosen> => {
         await agent(run, dir(), "writer");
         const raw = await readJson(path.join(dir(), "selection-raw.json"));
         const v = validateCvSelection(raw, ctx, { mode: d.config.writerMode ?? "choose-and-order" });
-        return { sel: v.selection ?? null, errors: v.errors, focus: validFocus(raw?.focus_id) };
+        return { sel: v.selection ?? null, errors: v.errors };
       };
       const choose = async (tag: string, earlier: string[]): Promise<Chosen> => {
         const a = await P.step(`${tag}a`, runWriter);
         if (a.sel) return a;
         await writeFile(path.join(dir(), "writer-problems.json"), JSON.stringify({ source: earlier.length ? "Checker, then code rules" : "code rules", problems: [...earlier, ...a.errors] }, null, 2));
-        const analysisFocus = validFocus((await readJson(path.join(dir(), "analysis.json")).catch(() => ({}))).focus_id);
-        await writeFile(path.join(dir(), "writer-focus.json"), JSON.stringify({ focus: a.focus ?? analysisFocus }));
         return P.step(`${tag}b`, runWriter);
       };
       const fail = async (problems: string[], kind: "checker" | "selection" | "render"): Promise<Built> => {
@@ -435,7 +430,7 @@ export function createPipeline(d: PipelineDeps) {
       let v1 = await check("1");
       let finalR = r1;
       if (!v1.pass) {
-        await P.step("w2prep", async () => { await writeFile(path.join(dir(), "writer-problems.json"), JSON.stringify({ source: "Checker", problems: v1.problems }, null, 2)); await writeFile(path.join(dir(), "writer-focus.json"), JSON.stringify({ focus: sel.focus_id })); return true; });
+        await P.step("w2prep", async () => { await writeFile(path.join(dir(), "writer-problems.json"), JSON.stringify({ source: "Checker", problems: v1.problems }, null, 2)); return true; });
         const c2 = await choose("w2", v1.problems);
         if (!c2.sel) return fail([...v1.problems, ...c2.errors].slice(0, 6), "checker");
         sel = c2.sel;
@@ -445,7 +440,7 @@ export function createPipeline(d: PipelineDeps) {
         if (!v2.pass) { await rm(path.join(dir(), "cv.pdf"), { force: true }); return fail(v2.problems, "checker"); }
         finalR = r2;
       }
-      const headline = ctx.archetypes.find((a) => a.id === sel.focus_id)?.headline ?? profile.roles.find((r) => r.id === sel.roles[0]?.role)?.title;
+      const headline = cvHeadline(profile);
       const byId = new Map(ctx.bullets.map((b) => [b.id, b.text]));
       await P.step("coach:delivered", async () => {
         const printedSel: CvSelection = await readJson(path.join(dir(), "selection.json")).catch(() => sel);

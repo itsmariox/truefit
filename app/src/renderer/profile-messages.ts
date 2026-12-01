@@ -33,7 +33,7 @@ const PROFILE_RAW = {
     facts: "Hard facts", experience: "Experience", skills: "Skills", studies: "Studies", wants: "What I want",
     factsNote: "Only you can change these. They go on every CV and no agent edits them.", dateOrder: "This role ends before it starts.", addStory: "Add a story", noDates: "No dates", untitled: "New role", achievements: (n: number) => `${n} achievement${n === 1 ? "" : "s"}`, removeSkill: "Remove",
   },
-  // DRAFT wording (2026-11-20): the Focus and Never say sections are gone, phone and LinkedIn are marked "(optional)", and every other hard fact shows "Required" once left empty. Not yet approved.
+  // DRAFT wording (2026-11-20): the Never say section is gone, phone and LinkedIn are marked "(optional)", and every other hard fact shows "Required" once left empty. Not yet approved.
   title: "My profile",
   intro: "Everything used to judge jobs and write your CVs comes from here. Only what came from your own CV or from you is used; anything else waits for your look.",
   saved: "Saved", saving: "Saving…",

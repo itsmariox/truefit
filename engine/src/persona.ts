@@ -4,13 +4,12 @@
 
 export type Employer = string; // a role id (was a fixed union of three employer names; made generic in phase 1 step 2)
 export type Bullet = { id: string; tags: string[]; text: string; status: string; employer: Employer; ventureOnly: boolean };
-export type Archetype = { id: number; name: string; headline: string; tags: string[] };
 export type Skills = { allowed: string[]; removed: string[]; unverified: string[]; knownGaps: string[] };
 export type Persona = {
   text: string;                       // what models see (contact lines removed), as <file> blocks
   hash: string;
   files: Record<string, string>;      // raw file contents (code only)
-  bullets: Bullet[]; skills: Skills; archetypes: Archetype[]; numbers: Set<string>;
+  bullets: Bullet[]; skills: Skills; numbers: Set<string>;
 };
 
 // Phone numbers: "+" international form, UK-style local numbers with spaces or dashes ("07700 900123", "0113 496 0000"), or 10+ digit runs.

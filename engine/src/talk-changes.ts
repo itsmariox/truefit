@@ -1,6 +1,6 @@
 // Talk: what a proposal changes, as a list the person can read (before and after) and code can apply once. Pure functions, no AI, no files.
 //  - `diffFacts(before, after)` turns two versions of a profile into Changes (only FACTS: roles, achievements, skills, studies, languages, certificates, projects, and the CVs they came from).
-//  - `applyChanges(profile, changes)` puts those changes onto a profile. Hard facts, preferences, do-not-use items and topic lenses are never touched: they are not part of a Change.
+//  - `applyChanges(profile, changes)` puts those changes onto a profile. Hard facts, preferences, and do-not-use items are never touched: they are not part of a Change.
 //  - `uiChanges(...)` writes each Change in plain words for the card in the chat.
 import type { Meta, Profile2, Role2, Source } from "./profile-v2.ts";
 import { enforcePlaceholderRule } from "./profile-v2.ts";

@@ -1,6 +1,6 @@
 // The generic CV selection and its rules (phase 1 step 3). Built BESIDE the old rules.ts, which stays until the single cutover in step 7.
 // The Writer proposes; this decides. Pure functions. Nothing here names a person, an employer or a place: everything comes from the
-// profile (via ProfilePersona): roles, focus types, Do-not-use phrases, residence, years, and which bullets belong to which focus type.
+// profile (via ProfilePersona): roles, Do-not-use phrases, residence and years.
 import { numberTokens } from "../persona.ts";
 import { cleanText } from "../profile.ts";
 import { validateRewrite } from "./reword.ts";
@@ -8,7 +8,6 @@ import type { Bullet } from "../persona.ts";
 import type { ProfilePersona } from "../profile.ts";
 
 export type CvSelection = {
-  focus_id: number | null;                       // null only when the profile has no verified focus types (the headline then falls back to the latest role title)
   summary: string;
   achievements: { id: string; bold: string }[];
   roles: { role: string; bullets: string[] }[];  // every role that has a selectable bullet, most recent first
@@ -17,7 +16,7 @@ export type CvSelection = {
   notes: string;
   rewrites?: { id: string; text: string }[];     // light-rewording mode only: bullets the Writer reworded (already cleaned); the CV prints these instead of the originals
 };
-export type SelectionContext = Pick<ProfilePersona, "bullets" | "skills" | "archetypes" | "numbers" | "forbiddenPhrases" | "maxClaimedYears" | "roleOrder" | "residenceAllowed" | "residenceTargets" | "focusRestrictions" | "roleTerms">;
+export type SelectionContext = Pick<ProfilePersona, "bullets" | "skills" | "numbers" | "forbiddenPhrases" | "maxClaimedYears" | "roleOrder" | "residenceAllowed" | "residenceTargets" | "roleTerms">;
 
 export const ACHIEVEMENTS_MAX = 3, SKILLS_MAX = 20, SKILLS_MIN = 2, BOLD_MAX_WORDS = 8;
 // Per-role bullet limits by recency: latest role up to 6, second up to 4, the rest up to 2; floors 3, 2 and 1. Always capped by what the role has.
@@ -30,16 +29,12 @@ const hasTerm = (text: string, term: string) => new RegExp(`(^|[^A-Za-z0-9])${es
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
 const NUM_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
-const usable = (b: Bullet, ctx: SelectionContext, focus: number | null) => {
-  if (b.status !== "confirmed" && b.status !== "cv") return false;
-  const only = ctx.focusRestrictions?.[b.id];
-  return !only || (focus !== null && only.includes(focus));
-};
+const usable = (b: Bullet) => b.status === "confirmed" || b.status === "cv";
 
-// How many bullets a selection needs, given the focus type. Guarantees that every profile that passes the start gate has at least one valid selection:
+// How many bullets a selection needs. Guarantees that every profile that passes the start gate has at least one valid selection:
 // achievements only use bullets left over after every role has its floor.
-export function selectionBudget(ctx: SelectionContext, focus: number | null) {
-  const pool = ctx.bullets.filter((b) => usable(b, ctx, focus));
+export function selectionBudget(ctx: SelectionContext) {
+  const pool = ctx.bullets.filter(usable);
   const roles = ctx.roleOrder.filter((r) => pool.some((b) => b.employer === r)).map((id, i) => {
     const avail = pool.filter((b) => b.employer === id).length, [lo, hi] = ROLE_RANGE[Math.min(i, ROLE_RANGE.length - 1)];
     return { id, avail, min: Math.min(lo, avail), max: Math.min(hi, avail) };
@@ -75,7 +70,7 @@ export function residenceProblems(text: string, ctx: ScanContext, subject = "tex
 }
 export const scanText = (text: string, ctx: ScanContext, subject = "text", strict = true) => [...forbiddenTermProblems(text, ctx, subject, strict), ...residenceProblems(text, ctx, subject)];
 
-export function validateSummary(summary: string, ctx: SelectionContext, focusId: number | null): string[] {
+export function validateSummary(summary: string, ctx: SelectionContext): string[] {
   const e: string[] = [];
   const w = words(summary).length;
   if (w < 20 || w > 70) e.push(`summary has ${w} words (needs 20 to 70)`);
@@ -94,7 +89,6 @@ export function validateSummary(summary: string, ctx: SelectionContext, focusId:
   if (/\b(passionate|results-driven|synergy|dynamic|rockstar|ninja|guru)\b/i.test(summary)) e.push("summary uses a banned buzzword");
   const soft = summary.match(/\b(learns? (new )?(tools|things|technologies)? ?(quickly|fast)|fast learner|quick learner|quick to learn|detail[- ]oriented|team player|hard[- ]working|self[- ]starter|go-getter|proven track record|excellent communicator)\b/i);
   if (soft) e.push(`summary uses self-praise that no fact backs ("${soft[0]}"); state facts instead`);
-  void focusId;
   return e;
 }
 
@@ -112,8 +106,6 @@ export function validateCvSelection(raw: unknown, ctx: SelectionContext, opts: {
   const strs = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
   const s = raw as Partial<CvSelection> | null;
   if (!s || typeof s !== "object") return { errors: ["the selection is not an object"] };
-  const hasFocus = ctx.archetypes.length > 0;
-  if (hasFocus ? typeof s.focus_id !== "number" : s.focus_id != null) errors.push(hasFocus ? "focus_id missing" : "focus_id must be empty: the profile has no verified focus types");
   if (typeof s.summary !== "string") errors.push("summary missing");
   if (!Array.isArray(s.achievements)) errors.push("achievements missing");
   if (!Array.isArray(s.roles) || !s.roles.every((r) => r && typeof r.role === "string" && strs(r.bullets))) errors.push("roles missing or malformed");
@@ -122,11 +114,10 @@ export function validateCvSelection(raw: unknown, ctx: SelectionContext, opts: {
   const rawRewrites = (s as { rewrites?: unknown }).rewrites;
   if (mode === "choose-and-order" && Array.isArray(rawRewrites) && rawRewrites.length) errors.push("rewrites are not allowed in choose-and-order mode (the Writer is in the wrong mode: bullets are copied word for word)");
   const rawIds = new Set<string>([...(s.achievements as { id?: unknown }[]).map((a) => String(a?.id)), ...(s.roles as { bullets: string[] }[]).flatMap((r) => r.bullets)]); // before any trimming
-  const focus = hasFocus ? (s.focus_id as number) : null;
-  if (hasFocus && !ctx.archetypes.some((a) => a.id === focus)) errors.push(`focus_id ${focus} is not a focus type of the profile`);
-  const budget = selectionBudget(ctx, focus);
-  const sel: CvSelection = { ...(s as CvSelection), focus_id: focus, questions: strs(s.questions) ? s.questions : [], notes: typeof s.notes === "string" ? s.notes : "" };
+  const budget = selectionBudget(ctx);
+  const sel: CvSelection = { ...(s as CvSelection), questions: strs(s.questions) ? s.questions : [], notes: typeof s.notes === "string" ? s.notes : "" };
   delete sel.rewrites;
+  delete (sel as { focus_id?: unknown }).focus_id; // a selection saved by v0.0.1 may still carry the old focus field: it is ignored and not kept
   // Too MANY items is a layout slip, not a fact problem: keep the first ones (the Writer orders by relevance). Roles come back in recency order.
   const order = new Map(ctx.roleOrder.map((r, i) => [r, i]));
   sel.roles = [...sel.roles].sort((a, b) => (order.get(a.role) ?? 99) - (order.get(b.role) ?? 99)).map((r) => ({ role: r.role, bullets: r.bullets.slice(0, budget.roles.find((x) => x.id === r.role)?.max ?? r.bullets.length) }));
@@ -160,8 +151,6 @@ export function validateCvSelection(raw: unknown, ctx: SelectionContext, opts: {
       if (!b) { errors.push(`${label}: "${id}" is not a bullet of the profile`); continue; }
       if (b.status !== "confirmed" && b.status !== "cv") errors.push(`${label}: ${id} has status "${b.status}"; only verified bullets may be used`);
       if (role && b.employer !== role) errors.push(`${label}: ${id} belongs to ${b.employer}`);
-      const only = ctx.focusRestrictions[id];
-      if (only && (focus === null || !only.includes(focus))) errors.push(`${label}: ${id} may only be used under focus type ${only.join(" or ")}`);
       if (used.has(id)) errors.push(`${label}: ${id} is used more than once`);
       used.add(id);
     }
@@ -196,6 +185,6 @@ export function validateCvSelection(raw: unknown, ctx: SelectionContext, opts: {
     if (seen.has(k)) errors.push(`skills: "${item}" is listed twice`);
     seen.add(k);
   }
-  errors.push(...validateSummary(sel.summary, ctx, focus));
+  errors.push(...validateSummary(sel.summary, ctx));
   return { errors, selection: errors.length ? undefined : sel };
 }

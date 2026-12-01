@@ -61,7 +61,7 @@ function rich(): Profile2 {
 // 5. a profile shaped like a real imported one: undated roles, many drafts, skills without a group
 {
   const imp: Profile = clone(priya); imp.roles = [0, 1, 2, 3].map((i) => ({ id: `r${i}`, title: `Role ${i}`, company: `Company ${i}`, location: "", start: null, end: null, status: "draft", bullets: Array.from({ length: 4 }, (_, k) => ({ id: `r${i}b${k}`, text: `Did thing ${i}.${k}`, tags: [], status: k === 0 && i === 0 ? "verified" : "draft" })) }));
-  imp.skills = Array.from({ length: 25 }, (_, i) => ({ name: `Skill ${i}`, status: "draft" })); imp.education = [{ id: "e1", text: "A degree", status: "draft" }, { id: "e2", text: "A course", status: "draft" }]; imp.focusTypes = [];
+  imp.skills = Array.from({ length: 25 }, (_, i) => ({ name: `Skill ${i}`, status: "draft" })); imp.education = [{ id: "e1", text: "A degree", status: "draft" }, { id: "e2", text: "A course", status: "draft" }];
   const m = migrateV1ToV2(imp, T0), drafts = m.facts.roles.flatMap((r) => r.bullets).filter((b) => b.meta.trust === "review").length + m.facts.skills.length + m.facts.education.length;
   ok("real-shaped: undated roles, 15 drafted bullets, 25 skills with no group and 2 education lines migrate; drafts become 'review' and the one verified bullet 'trusted'; all origin legacy", drafts === 15 + 25 + 2 && m.facts.roles[0].bullets[0].meta.trust === "trusted" && m.facts.roles.every((r) => r.meta.origin === "legacy"));
   ok("real-shaped: the v1 view is identical to what was stored and v2 validates (dates not required)", deq(toV1View(m), imp) && validateProfile2(m).length === 0);

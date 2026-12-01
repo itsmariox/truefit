@@ -17,11 +17,6 @@ const kinds = (cs: ReturnType<typeof reviewCards>) => cs.map((c) => c.key.split(
   const quiet = base([role("r1", "Executive", "Acme", [2019, 1], "present", three("a")), role("r2", "Assistant", "Brightwell", [2016, 1], [2018, 12], three("b"))]);
   ok("a clean profile gives no cards", reviewCards(quiet, NOW).length === 0);
 }
-{ // focus types have no screen any more, so an unreviewed one must never make a card the user cannot act on
-  const p = base([role("r1", "Executive", "Acme", [2019, 1], "present", three("a"))]);
-  p.lenses = [{ id: 1, name: "Operations", headline: "", leadTags: [], meta: m("review") } as never];
-  ok("an unreviewed focus type makes no review card", reviewCards(p, NOW).length === 0);
-}
 { // contradiction between sources
   const r = role("r1", "Executive", "Acme", [2019, 1], "present", three("a")); r.claims = [{ sourceId: "s1", title: "Executive", start: { y: 2019, m: 1 }, end: "present" }, { sourceId: "s2", title: "Executive", start: { y: 2020, m: 3 }, end: "present" }];
   const cs = reviewCards(base([r]), NOW);

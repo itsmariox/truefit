@@ -19,7 +19,7 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 
 export async function fitToOnePage(profile: Profile, selection: CvSelection, o: FitOptions): Promise<FitResult> {
   const persona = profileToPersona(profile);
-  const budget = selectionBudget(persona, selection.focus_id);
+  const budget = selectionBudget(persona);
   let sel = clone(selection);
   const droppedBullets: string[] = [], droppedSkills: string[] = [];
   const maxRenders = o.maxRenders ?? 40;

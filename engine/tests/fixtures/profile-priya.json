@@ -176,39 +176,6 @@
       "status": "draft"
     }
   ],
-  "focusTypes": [
-    {
-      "id": 1,
-      "name": "Marketing coordination",
-      "headline": "Marketing Coordinator",
-      "leadTags": [
-        "events",
-        "ops",
-        "analytics"
-      ],
-      "status": "verified"
-    },
-    {
-      "id": 2,
-      "name": "Content and email",
-      "headline": "Content and Email Marketer",
-      "leadTags": [
-        "email",
-        "content",
-        "growth"
-      ],
-      "status": "verified"
-    },
-    {
-      "id": 3,
-      "name": "Draft focus",
-      "headline": "CANARY-DRAFT-HEADLINE",
-      "leadTags": [
-        "x"
-      ],
-      "status": "draft"
-    }
-  ],
   "doNotUse": [
     {
       "id": "d1",

@@ -54,7 +54,6 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const provider: ModelProvider = withOwnFactsMasking(d.provider ?? createClaudeProvider({ query: need(d.query), env: minimalEnv(d.env ?? process.env, { configDir: d.configDir }), tmpRoot: d.tmpRoot }), [ownFactsOf(d.profile), ...(d.alsoMask ?? [])], (c) => { if (c.role === "analyst") sentAd = /^<job_ad>\n([\s\S]*?)\n<\/job_ad>/.exec(c.prompt)?.[1] ?? ""; }); // every call: the person's own name and contact; the analyst's outbound ad is kept details never reach a model
   // The chosen way to connect: given by the shell. Checked BEFORE the program is started (below) and again at its first message.
   const chosenMode: Mode | undefined = d.mode;
-  const validFocus = (f: unknown): number | null => (typeof f === "number" && ctx.archetypes.some((a) => a.id === f) ? f : ctx.archetypes[0]?.id ?? null);
 
   // Whatever any prompt is built from, the person's own GitHub and website links never reach a model (they are printed on the CV by code; the CV text read back from the PDF carries them).
   // The text that goes into a prompt is masked HERE, at the moment it is read and BEFORE any cut to a length (maxAdChars, the ad sample...): a private value cut in half at the cut would no longer match.
@@ -66,7 +65,8 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
   const modelCopy = (raw: string, what: "analysis" | "results"): string => {
     let o: unknown; try { o = JSON.parse(raw); } catch { o = null; }
     if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error(what === "analysis" ? "This job's saved analysis can't be read. Analyse the job again." : "This job's saved results can't be read. Analyse the job again.");
-    const r = o as Record<string, unknown>; if ("code_notes" in r) r.code_notes = Array.isArray(r.code_notes) && r.code_notes.length ? [NOTES_SUMMARY] : [];
+    const r = o as Record<string, unknown>; delete r.focus_id; delete r.focus_note; // an analysis saved by v0.0.1 may still carry the old focus fields: they are not sent on
+    if ("code_notes" in r) r.code_notes = Array.isArray(r.code_notes) && r.code_notes.length ? [NOTES_SUMMARY] : [];
     return JSON.stringify(r, null, 2);
   };
   async function spec(dir: string, role: string, mode?: string): Promise<PromptSpec> {
@@ -78,9 +78,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
     if (role === "analyst") { await rm(path.join(dir, "ad-as-sent.txt"), { force: true }); sentAd = null; return analystPrompt({ skillsDir, ctx, adText: capAd(await ad()), mask }); }
     if (role === "writer") {
       const analysisRaw = await read(dir, "analysis.json"), analysis = modelCopy(analysisRaw, "analysis"); /* refused first, in plain words, when unreadable */
-      const forced = await readOpt(dir, "writer-focus.json"); // the pipeline writes the focus the selection will be judged against (the Writer may change it on a retry)
-      const focus = forced ? validFocus(JSON.parse(forced).focus) : validFocus(JSON.parse(analysisRaw).focus_id);
-      return writerPrompt({ skillsDir, ctx, profile: d.profile, adText: capAd(await ad()), analysisJson: analysis, focus, problemsJson: await readOpt(dir, "writer-problems.json"), now: d.now?.(), mode: d.writerMode, mask });
+      return writerPrompt({ skillsDir, ctx, profile: d.profile, adText: capAd(await ad()), analysisJson: analysis, problemsJson: await readOpt(dir, "writer-problems.json"), now: d.now?.(), mode: d.writerMode, mask });
     }
     if (role === "checker" && mode === "text") return checkerTextPrompt({ skillsDir, ctx, text: await read(dir, "check-text.txt"), hideNames: [d.profile.identity.name], mask });
     if (role === "checker") {

@@ -30,22 +30,19 @@ export async function runTest1(d: Deps) {
     const a = await runnerFor("choose-and-order")(dir, "analyst");
     if (a.code !== 0) { log(`${ad}: Analyst failed (${a.log})`); if (results.every((r) => !r.analystOk)) throw new Error(`stopping: the first Analyst call failed (${a.log}); nothing else would work either`); continue; }
     rec.analystOk = true; const kw = adKeywords(adText, ctx.skills.allowed); rec.keywords = kw;
-    const analysis = JSON.parse(await readFile(path.join(dir, "analysis.json"), "utf8"));
-    const focusOf = (f: unknown) => (typeof f === "number" && ctx.archetypes.some((x) => x.id === f) ? f : ctx.archetypes[0]?.id ?? null);
     for (const mode of ["choose-and-order", "reword"] as Mode[]) for (let rep = 1; rep <= reps; rep++) {
       const wd = path.join(dir, `${mode}-${rep}`); await mkdir(wd, { recursive: true });
       for (const f of ["ad.md", "analysis.json"]) await copyFile(path.join(dir, f), path.join(wd, f));
       const run: Run = { mode, rep, ok: false, retried: false, problems: [] }; rec.runs.push(run);
       const w = runnerFor(mode);
-      let sel = null as null | ReturnType<typeof validateCvSelection>["selection"], focus = focusOf(analysis.focus_id);
+      let sel = null as null | ReturnType<typeof validateCvSelection>["selection"];
       for (let turn = 1; turn <= 2 && !sel; turn++) {
         const r = await w(wd, "writer");
         if (r.code !== 0) { run.problems.push(`writer call failed: ${r.log}`); break; }
         const raw = JSON.parse(await readFile(path.join(wd, "selection-raw.json"), "utf8")), v = validateCvSelection(raw, ctx, { mode });
         if (v.selection) { sel = v.selection; break; }
-        run.problems = v.errors; run.retried = true; focus = focusOf(raw?.focus_id) ?? focus;
+        run.problems = v.errors; run.retried = true;
         await writeFile(path.join(wd, "writer-problems.json"), JSON.stringify({ source: "code rules", problems: v.errors }));
-        await writeFile(path.join(wd, "writer-focus.json"), JSON.stringify({ focus }));
       }
       if (!sel) { log(`${ad} ${mode} #${rep}: no valid selection (${run.problems[0] ?? "?"})`); continue; }
       const made = await makeCv(d.profile, sel, { renderer: d.renderer, fonts: d.fonts, accent: "oxford" });

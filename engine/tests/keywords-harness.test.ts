@@ -25,8 +25,8 @@ let calls: string[] = [];
 const query = (args: { prompt: string; options: Record<string, any> }) => {
   const system = String(args.options.systemPrompt), reword = /Rewording rules/.test(system);
   const role = /# Fit analysis/.test(system) ? "analyst" : "writer"; calls.push(role + (role === "writer" ? ":" + (reword ? "reword" : "base") : ""));
-  const analysis = { company: "X", role: "Y", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", years_required: 2, experience: { years: 8, basis: "dated roles" }, requirements: [], constraint_checks: [], focus_id: 1, focus_note: "", fit_percent: 70, fit_note: "", verdict: "apply", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" };
-  const sel = { ...buildSelection(ctx, 1, SUMMARY), ...(reword ? { rewrites: [{ id: "pn2", text: R }] } : {}) };
+  const analysis = { company: "X", role: "Y", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", years_required: 2, experience: { years: 8, basis: "dated roles" }, requirements: [], constraint_checks: [], fit_percent: 70, fit_note: "", verdict: "apply", strengths: [], gaps: [], unverified_needed: [], injection_suspected: false, summary: "" };
+  const sel = { ...buildSelection(ctx, SUMMARY), ...(reword ? { rewrites: [{ id: "pn2", text: R }] } : {}) };
   const answer = role === "analyst" ? analysis : sel;
   return (async function* () { yield { type: "system", subtype: "init", tools: ["StructuredOutput"], mcp_servers: [], plugins: [], skills: [], cwd: args.options.cwd, permissionMode: "default" }; yield { type: "result", subtype: "success", is_error: false, structured_output: answer, total_cost_usd: 0, modelUsage: {}, errors: [] }; })();
 };

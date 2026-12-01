@@ -44,9 +44,8 @@ export async function analystPrompt(i: { skillsDir: string; ctx: ProfilePersona;
     prompt: `${block("job_ad", clean(i.adText, i.mask))}\n\n${i.ctx.text}\n\nAnalyse this ad for the candidate, following your instructions.` };
 }
 
-// The Writer's limits are computed for the focus type it will be judged against. The pipeline passes the focus it validates with.
-export async function writerPrompt(i: { skillsDir: string; ctx: ProfilePersona; profile: Profile; adText: string; analysisJson: string; focus: number | null; problemsJson?: string | null; now?: Date; mode?: "choose-and-order" | "reword"; mask?: Mask }): Promise<PromptSpec> {
-  const parts = [block("job_ad", clean(i.adText, i.mask)), block("analysis", clean(i.analysisJson, i.mask)), i.ctx.text, renderLimits(i.profile, i.focus, i.now),
+export async function writerPrompt(i: { skillsDir: string; ctx: ProfilePersona; profile: Profile; adText: string; analysisJson: string; problemsJson?: string | null; now?: Date; mode?: "choose-and-order" | "reword"; mask?: Mask }): Promise<PromptSpec> {
+  const parts = [block("job_ad", clean(i.adText, i.mask)), block("analysis", clean(i.analysisJson, i.mask)), i.ctx.text, renderLimits(i.profile, i.now),
     ...(i.problemsJson ? [block("checker_problems", clean(i.problemsJson, i.mask))] : []),
     i.problemsJson ? "Your previous selection was rejected for the reasons in <checker_problems>. Return a corrected selection that fixes exactly those." : "Choose the CV content for this job, following your instructions."];
   const reword = i.mode === "reword"; // each mode has its OWN complete skill, so one prompt never holds two contradicting rules about rewording

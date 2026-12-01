@@ -12,7 +12,7 @@ export const PROFILE_V2_VERSION = 3;
 export type Trust = "trusted" | "review";
 export type Origin = "cv" | "said" | "typed" | "inferred" | "legacy";
 export type Meta = { origin: Origin; trust: Trust; addedAt: string; sourceId?: string; quote?: string; confirmedIn?: "conversation"; acceptedAt?: string; acceptedBy?: "user"; section?: string /* which part of an attached file a fact came from */ };
-export type Bullet2 = { id: string; text: string; tags: string[]; metrics?: string[]; onlyForLenses?: number[]; meta: Meta };
+export type Bullet2 = { id: string; text: string; tags: string[]; metrics?: string[]; meta: Meta };
 export type RoleClaim = { sourceId: string; title: string; start: YearMonth | null; end: YearMonth | "present" | null }; // what one source said about the role (the contradiction detector compares them)
 export type Role2 = { id: string; title: string; company: string; location: string; start: YearMonth | null; end: YearMonth | "present" | null; bullets: Bullet2[]; story?: { text: string; meta: Meta }; claims?: RoleClaim[]; ownVenture?: boolean; meta: Meta };
 export type Skill2 = { name: string; group?: string; level?: "core" | "working" | "familiar"; meta: Meta };
@@ -20,7 +20,6 @@ export type Education2 = { id: string; text: string; meta: Meta };
 export type Language2 = { id: string; name: string; level: "native" | "fluent" | "professional" | "basic"; meta: Meta };
 export type Certification2 = { id: string; name: string; issuer?: string; year?: number; meta: Meta };
 export type Project2 = { id: string; name: string; text: string; tags: string[]; meta: Meta };
-export type Lens2 = { id: number; name: string; headline: string; leadTags: string[]; meta: Meta };
 export type Locked = {
   identity: { name: string; city: string; country: string };
   contact: { email?: string; phone?: string; linkedin?: string; github?: string; website?: string; links: string[] };
@@ -34,7 +33,6 @@ export type Profile2 = {
   schemaVersion: 3;
   locked: Locked;
   facts: { roles: Role2[]; skills: Skill2[]; education: Education2[]; languages: Language2[]; certifications: Certification2[]; projects: Project2[] };
-  lenses: Lens2[];
   preferences: Preferences;
   guards: DoNotUse[];
   sources: Source[];
@@ -62,7 +60,7 @@ export function migrateV1ToV2(p: Profile, now: string = NOW0): Profile2 {
     facts: {
       roles: (p.roles ?? []).map((r) => drop({
         id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, ownVenture: r.ownVenture ? true : undefined,
-        bullets: (r.bullets ?? []).map((b) => drop({ id: b.id, text: b.text, tags: [...(b.tags ?? [])], onlyForLenses: b.onlyForFocus ? [...b.onlyForFocus] : undefined, meta: legacy(b.status, now) })),
+        bullets: (r.bullets ?? []).map((b) => drop({ id: b.id, text: b.text, tags: [...(b.tags ?? [])], meta: legacy(b.status, now) })),
         story: r.story ? { text: r.story.text, meta: legacy(r.story.status, now) } : undefined, meta: legacy(r.status, now),
       })),
       skills: (p.skills ?? []).map((s) => drop({ name: s.name, group: s.group, meta: legacy(s.status, now) })),
@@ -71,7 +69,6 @@ export function migrateV1ToV2(p: Profile, now: string = NOW0): Profile2 {
       certifications: (p.extras?.certifications ?? []).map((c) => drop({ id: c.id, name: c.name, issuer: c.issuer, year: c.year, meta: legacy(c.status, now) })),
       projects: (p.extras?.projects ?? []).map((j) => ({ id: j.id, name: j.name, text: j.text, tags: [] as string[], meta: legacy(j.status, now) })),
     },
-    lenses: (p.focusTypes ?? []).map((f) => ({ id: f.id, name: f.name, headline: f.headline, leadTags: [...(f.leadTags ?? [])], meta: legacy(f.status, now) })),
     preferences: clone(p.rules) as Preferences,
     guards: clone(p.doNotUse ?? []),
     sources: [], review: { dismissed: [] }, log: [],
@@ -95,13 +92,12 @@ export function toV1View(p: Profile2): Profile {
     identity: drop({ name: p.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, city: p.locked.identity.city, country: p.locked.identity.country }),
     roles: p.facts.roles.map((r) => drop({
       id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, status: statusOf(r.meta.trust), ownVenture: r.ownVenture ? true : undefined,
-      bullets: r.bullets.map((b) => drop({ id: b.id, text: b.text, tags: [...b.tags], status: statusOf(b.meta.trust), onlyForFocus: b.onlyForLenses ? [...b.onlyForLenses] : undefined })),
+      bullets: r.bullets.map((b) => drop({ id: b.id, text: b.text, tags: [...b.tags], status: statusOf(b.meta.trust) })),
       story: r.story ? { text: r.story.text, status: statusOf(r.story.meta.trust) } : undefined,
     })),
     skills: p.facts.skills.map((s) => drop({ name: s.name, status: statusOf(s.meta.trust), group: s.group })),
     education: p.facts.education.map((e) => ({ id: e.id, text: e.text, status: statusOf(e.meta.trust) })),
     ...extrasView(p),
-    focusTypes: p.lenses.map((f) => ({ id: f.id, name: f.name, headline: f.headline, leadTags: [...f.leadTags], status: statusOf(f.meta.trust) })),
     doNotUse: clone(p.guards),
     rules: clone(p.preferences),
   };
@@ -134,7 +130,7 @@ export function applyV1Edit(prev: Profile2, v1: Profile, now: string): Profile2 
     const changed = !!pr && (pr.title !== r.title || pr.company !== r.company || pr.location !== r.location || !same(pr.start, r.start) || !same(pr.end, r.end));
     const bullets = (r.bullets ?? []).map((b) => {
       const o = pb.get(b.id), textChanged = !!o && o.text !== b.text;
-      return drop({ id: b.id, text: b.text, tags: [...(b.tags ?? [])], metrics: o?.metrics, onlyForLenses: b.onlyForFocus ? [...b.onlyForFocus] : undefined, meta: metaFor(o?.meta, b.status, textChanged, now) });
+      return drop({ id: b.id, text: b.text, tags: [...(b.tags ?? [])], metrics: o?.metrics, meta: metaFor(o?.meta, b.status, textChanged, now) });
     });
     const story = r.story ? { text: r.story.text, meta: metaFor(pr?.story?.meta, r.story.status, !!pr?.story && pr.story.text !== r.story.text, now) } : undefined;
     return drop({ id: r.id, title: r.title, company: r.company, location: r.location, start: r.start, end: r.end, ownVenture: r.ownVenture ? true : undefined, bullets, story, claims: pr?.claims, meta: metaFor(pr?.meta, r.status, changed, now) });
@@ -149,8 +145,6 @@ export function applyV1Edit(prev: Profile2, v1: Profile, now: string): Profile2 
     out.facts.certifications = (x.certifications ?? []).map((c) => { const o = pCert.get(c.id); return drop({ id: c.id, name: c.name, issuer: c.issuer, year: c.year, meta: metaFor(o?.meta, c.status, !!o && (o.name !== c.name || o.issuer !== c.issuer || o.year !== c.year), now) }); });
     out.facts.projects = (x.projects ?? []).map((j) => { const o = pProj.get(j.id); return { id: j.id, name: j.name, text: j.text, tags: o?.tags ?? [], meta: metaFor(o?.meta, j.status, !!o && (o.name !== j.name || o.text !== j.text), now) }; });
   }
-  const pl = byKey(prev.lenses, (l) => String(l.id));
-  out.lenses = (v1.focusTypes ?? []).map((f) => { const o = pl.get(String(f.id)); return { id: f.id, name: f.name, headline: f.headline, leadTags: [...(f.leadTags ?? [])], meta: metaFor(o?.meta, f.status, !!o && (o.name !== f.name || o.headline !== f.headline), now) }; });
   return out;
 }
 
@@ -161,7 +155,7 @@ export function validateProfile2(p: Profile2, o: { requireDates?: boolean } = {}
   if (!p || typeof p !== "object") return ["the profile is not an object"];
   if (p.schemaVersion !== PROFILE_V2_VERSION) return [`schemaVersion is ${p.schemaVersion}; this reader expects ${PROFILE_V2_VERSION}`];
   const e: string[] = [];
-  for (const k of ["locked", "facts", "lenses", "preferences", "guards", "sources", "review", "log"] as const) if (!(k in p)) e.push(`${k} is missing`);
+  for (const k of ["locked", "facts", "preferences", "guards", "sources", "review", "log"] as const) if (!(k in p)) e.push(`${k} is missing`);
   if (e.length) return e;
   const sources = new Set(p.sources.map((s) => s.id));
   const metaOk = (where: string, m: Meta | undefined) => {
@@ -171,7 +165,7 @@ export function validateProfile2(p: Profile2, o: { requireDates?: boolean } = {}
   const free = (where: string, s: string | undefined) => { if (s && CONTACT.test(s)) e.push(`${where} contains an email, phone number or LinkedIn link; contact details belong in the locked block only`); };
   const f = p.facts;
   for (const r of f.roles) { metaOk(`role ${r.id}`, r.meta); if (r.story) metaOk(`story of ${r.id}`, r.story.meta); for (const b of r.bullets) metaOk(`bullet ${b.id}`, b.meta); }
-  f.skills.forEach((s) => metaOk(`skill "${s.name}"`, s.meta)); f.education.forEach((x) => metaOk(`education ${x.id}`, x.meta)); p.lenses.forEach((l) => metaOk(`lens ${l.id}`, l.meta));
+  f.skills.forEach((s) => metaOk(`skill "${s.name}"`, s.meta)); f.education.forEach((x) => metaOk(`education ${x.id}`, x.meta));
   const ids = new Set<string>();
   for (const [kind, list] of [["language", f.languages], ["certification", f.certifications], ["project", f.projects]] as const) for (const x of list as { id: string; meta: Meta; name: string }[]) {
     if (!x.id || ids.has(x.id)) e.push(`${kind} id "${x.id}" is missing or repeated`); ids.add(x.id);
@@ -198,7 +192,7 @@ export function enforcePlaceholderRule(p: Profile2): Profile2 {
   const f = p.facts, t = (_b: boolean) => undefined;
   for (const r of f.roles) { t(hold(r.meta, r.title, r.company, r.location)); if (r.story) t(hold(r.story.meta, r.story.text)); for (const b of r.bullets) t(hold(b.meta, b.text)); }
   for (const s of f.skills) t(hold(s.meta, s.name)); for (const e of f.education) t(hold(e.meta, e.text)); for (const l of f.languages) t(hold(l.meta, l.name));
-  for (const c of f.certifications) t(hold(c.meta, c.name, c.issuer)); for (const j of f.projects) t(hold(j.meta, j.name, j.text)); for (const l of p.lenses) t(hold(l.meta, l.name, l.headline));
+  for (const c of f.certifications) t(hold(c.meta, c.name, c.issuer)); for (const j of f.projects) t(hold(j.meta, j.name, j.text));
   return p;
 }
 

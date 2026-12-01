@@ -24,7 +24,7 @@ const all = (o: Record<string, string>) => [...Object.values(o).join("")].filter
 ok("coverage: the font's own table says which characters it has (letters, accents, Vietnamese, currency, quotes, dashes, fractions yes; arrows and emoji no)", all(SUPPORTED).every((c) => covers(c.codePointAt(0)!)) && !covers(0x21d2) && !covers(0x1f680) && !covers(0x2705) && covers(0x2192));
 
 const profileWith = (cases: Record<string, string>): P => { const p = clone(priya); p.identity.name = "Siobhán Nguyễn-Łukasz"; p.roles[0].company = "Café Œuvre Ltd"; p.roles[0].location = "Zürich, CH"; let i = 0; for (const [k, v] of Object.entries(cases)) p.roles[0].bullets.push({ id: `g${i++}`, tags: ["x"], status: "verified", text: `Case ${k}: ${v}.` }); return p; };
-const selFor = (p: P, n: number) => { const s = buildSelection(profileToPersona(p, NOW), 1, SUMMARY); s.roles[0].bullets = Array.from({ length: n }, (_, i) => `g${i}`); s.achievements = []; return s; };
+const selFor = (p: P, n: number) => { const s = buildSelection(profileToPersona(p, NOW), SUMMARY); s.roles[0].bullets = Array.from({ length: n }, (_, i) => `g${i}`); s.achievements = []; return s; };
 const bad = profileWith({ ...SUPPORTED, ...UNSUPPORTED }), badSel = selFor(bad, 6);
 let err: unknown = null; try { renderCvHtml(bad, badSel, { fonts }); } catch (e) { err = e; }
 ok("refuse up front: unsupported characters stop the render with a plain message that names them (not a late, unexplained Type 3 error)", err instanceof UnsupportedCharactersError && ["⇒", "🚀", "✅"].every((c) => (err as InstanceType<typeof UnsupportedCharactersError>).chars.includes(c)) && !(err as Error).message.includes("é") && /Replace them in your profile/.test((err as Error).message));

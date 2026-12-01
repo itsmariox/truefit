@@ -6,7 +6,7 @@
 // kept in code-only fields. Identity (name, email, phone, LinkedIn) never reaches a model: the CV header is filled by code.
 import { createHash } from "node:crypto";
 import { PHONE, PLACEHOLDER, maskContacts, minimise, numberTokens } from "./persona.ts";
-import type { Archetype, Bullet, Persona } from "./persona.ts";
+import type { Bullet, Persona } from "./persona.ts";
 import { countryName, isCountryCode, isCurrencyCode } from "./profile-countries.ts";
 
 export const PROFILE_SCHEMA_VERSION = 3; // 3: work authorisation as countries, github and website, one level list, own-venture roles (v0.0.2). Older documents are upgraded by profile-upgrade.ts.
@@ -14,7 +14,7 @@ export type Status = "draft" | "verified";
 export type YearMonth = { y: number; m: number }; // m is 1 to 12
 export type Item = { text: string; status: Status };
 
-export type ProfileBullet = { id: string; text: string; tags: string[]; status: Status; onlyForFocus?: number[] }; // onlyForFocus: usable only when the CV leads with one of these focus types
+export type ProfileBullet = { id: string; text: string; tags: string[]; status: Status };
 export type Role = {
   id: string; title: string; company: string; location: string;
   start: YearMonth | null; end: YearMonth | "present" | null; // null only for imported, undated roles (validation flags it)
@@ -33,7 +33,6 @@ export const extraLines = (x: Extras | undefined) => ({
   certifications: (x?.certifications ?? []).filter((c) => c.status === "verified").map((c) => [c.name.trim(), c.issuer?.trim(), c.year ? String(c.year) : ""].filter(Boolean).join(", ")),
   projects: (x?.projects ?? []).filter((j) => j.status === "verified").map((j) => `${j.name.trim()}: ${j.text.trim()}`),
 });
-export type FocusType = { id: number; name: string; headline: string; leadTags: string[]; status: Status };
 // kind: "phrase" = a wording or claim that must never appear; "skill" = a skill that must never be listed; "gap" = something the user lacks.
 export type DoNotUse = { id: string; kind: "phrase" | "skill" | "gap"; text: string; note: string };
 // github and website are typed fields (not the free `links` list of the stored profile): they can be checked, masked and printed in a fixed place in the CV header.
@@ -54,7 +53,6 @@ export type Profile = {
   skills: Skill[];
   education: (Item & { id: string })[];
   extras?: Extras;
-  focusTypes: FocusType[];
   doNotUse: DoNotUse[];
   rules: Rules;
 };
@@ -65,12 +63,11 @@ export function holdPlaceholders(p: Profile): Profile {
   for (const r of q.roles ?? []) { h(r, r.title, r.company, r.location); if (r.story) h(r.story, r.story.text); for (const b of r.bullets ?? []) h(b, b.text); }
   for (const s of q.skills ?? []) h(s, s.name); for (const e of q.education ?? []) h(e, e.text);
   for (const l of q.extras?.languages ?? []) h(l, l.name); for (const c of q.extras?.certifications ?? []) h(c, c.name, c.issuer); for (const j of q.extras?.projects ?? []) h(j, j.name, j.text);
-  for (const f of q.focusTypes ?? []) h(f, f.name, f.headline);
   return q;
 }
 
 // A profile with nothing in it (the start gate is not met). One place for the empty shape, so a new field cannot be forgotten in a copy.
-export const emptyProfile = (): Profile => ({ schemaVersion: PROFILE_SCHEMA_VERSION, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [],
+export const emptyProfile = (): Profile => ({ schemaVersion: PROFILE_SCHEMA_VERSION, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], doNotUse: [],
   rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
 
 const STATUSES = new Set(["draft", "verified"]);
@@ -119,11 +116,6 @@ export function validateProfile(p: Profile, o: { requireDates?: boolean } = {}):
         if (kind === "certification" && x?.year !== undefined && !(Number.isInteger(x.year) && x.year >= 1950 && x.year <= 2100)) e.push(`certification ${x?.id} has a year outside 1950 to 2100`);
       }
     }
-  }
-  const fids = new Set<number>();
-  for (const f of p.focusTypes ?? []) {
-    if (!Number.isInteger(f.id) || f.id < 1 || fids.has(f.id)) e.push(`focus type id ${f.id} is missing or repeated`); fids.add(f.id);
-    status(`focus type ${f.id}`, f.status); free(`focus type ${f.id}`, f.headline);
   }
   if (p.rules?.availability) free("rules.availability", p.rules.availability);
   const ru = p.rules;
@@ -182,6 +174,10 @@ const clean = cleanText; // second line of defence; validateProfile reports cont
 
 const endKey = (r: Role) => r.end === "present" ? Infinity : r.end ? ym(r.end) : -1;
 const startKey = (r: Role) => r.start ? ym(r.start) : -1;
+// Verified roles by how recently each ended (ongoing first), then by start; undated last.
+const recentFirst = (p: Profile): Role[] => p.roles.filter((r) => r.status === "verified").sort((a, b) => endKey(b) - endKey(a) || startKey(b) - startKey(a));
+// The CV headline, by code: the title of the most recent verified role. An own-venture role is skipped (CVs for an employer do not lead with it) unless every verified role is one.
+export const cvHeadline = (p: Profile): string => { const roles = recentFirst(p); return (roles.find((r) => !r.ownVenture) ?? roles[0])?.title ?? ""; };
 const UK_FAMILY = ["uk", "u.k.", "united kingdom", "great britain", "britain"];
 const UK_NATIONS = ["england", "scotland", "wales", "northern ireland"];
 const norm = (s: string) => s.toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ").trim();
@@ -198,7 +194,6 @@ export type ProfilePersona = Persona & {
   forbiddenPhrases: string[]; maxClaimedYears: number; stories: string;
   roleOrder: string[];                        // role ids, most recent first (ongoing first, undated last)
   residenceAllowed: string[]; residenceTargets: string[]; // lower-case places: where the candidate is, and where they only want to work
-  focusRestrictions: Record<string, number[]>; // bullet id -> focus type ids it may be used under
   roleTerms: string[];                         // titles and companies of the verified roles: a reworded bullet may not swap or add one
 };
 
@@ -208,8 +203,6 @@ export function profileToPersona(p: Profile, now = new Date()): ProfilePersona {
     id: b.id, tags: b.tags, text: clean(b.text), status: "confirmed", employer: r.id, ventureOnly: !!r.ownVenture || b.tags.includes("venture-only"),
   })));
   const verifiedSkills = p.skills.filter((s) => s.status === "verified");
-  const archetypes: Archetype[] = p.focusTypes.filter((f) => f.status === "verified").sort((a, b) => a.id - b.id)
-    .map((f) => ({ id: f.id, name: f.name, headline: f.headline, tags: f.leadTags }));
   const skills = {
     allowed: verifiedSkills.map((s) => s.name),
     removed: p.doNotUse.filter((d) => d.kind === "skill").map((d) => d.text),
@@ -226,7 +219,6 @@ export function profileToPersona(p: Profile, now = new Date()): ProfilePersona {
   if (edu.length) lines.push("", "## Education", ...edu.map((x) => `- ${clean(x.text)}`));
   const xl = extraLines(p.extras);
   for (const [h, list] of [["Languages", xl.languages], ["Certifications", xl.certifications], ["Projects", xl.projects]] as const) if (list.length) lines.push("", `## ${h}`, ...list.map((x) => `- ${clean(x)}`));
-  if (archetypes.length) lines.push("", "## Focus types", ...archetypes.map((a) => `${a.id}. ${a.headline} (lead tags: ${a.tags.join(", ")})`));
   const ru = p.rules, floor = ru.salaryFloor;
   lines.push("", "## Rules",
     `- Salary floor: ${floor ? `${floor.currency} ${floor.amount.toLocaleString("en-GB")}` : "none set"}`,
@@ -239,13 +231,12 @@ export function profileToPersona(p: Profile, now = new Date()): ProfilePersona {
   const stories = roles.filter((r) => r.story?.status === "verified").map((r) => `${r.title}, ${r.company}: ${clean(r.story!.text)}`).join("\n\n");
   return {
     text, hash: createHash("sha256").update(text).digest("hex").slice(0, 16), files: {},
-    bullets, skills, archetypes,
+    bullets, skills,
     numbers: new Set(bullets.flatMap((b) => numberTokens(b.text))), // verified bullets only: no dates, no Rules, no drafts
     forbiddenPhrases: p.doNotUse.filter((d) => d.kind === "phrase").map((d) => d.text),
     maxClaimedYears: claimedYearsMax(p, now), stories,
-    roleOrder: roles.slice().sort((a, b) => endKey(b) - endKey(a) || startKey(b) - startKey(a)).map((r) => r.id), // by how recently each role ended (ongoing first), then by start
+    roleOrder: recentFirst(p).map((r) => r.id), // by how recently each role ended (ongoing first), then by start
     roleTerms: [...new Set(roles.flatMap((r) => [r.title, r.company]).filter((x) => x.trim().length > 1))],
     residenceAllowed: residence(p).allowed, residenceTargets: residence(p).targets,
-    focusRestrictions: Object.fromEntries(roles.flatMap((r) => r.bullets.filter((b) => b.status === "verified" && b.onlyForFocus?.length).map((b) => [b.id, b.onlyForFocus!]))),
   };
 }

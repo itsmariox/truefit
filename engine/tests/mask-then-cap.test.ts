@@ -22,9 +22,9 @@ const rewrites = [{ id: "b1", original: filler(100) + " " + LONG, reworded: LONG
 const specs = {
   importer: await importerPrompt({ skillsDir, cvText: inside, mask }),
   analyst: await analystPrompt({ skillsDir, ctx: ctx0, adText: inside, mask }),
-  writerAd: await writerPrompt({ skillsDir, ctx: ctx0, profile: priya, adText: inside, analysisJson: "{}", focus: null, mask }),
-  writerAnalysis: await writerPrompt({ skillsDir, ctx: ctx0, profile: priya, adText: "x", analysisJson: inside, focus: null, mask }),
-  writerRetry: await writerPrompt({ skillsDir, ctx: ctx0, profile: priya, adText: "x", analysisJson: "{}", focus: null, problemsJson: inside, mask }),
+  writerAd: await writerPrompt({ skillsDir, ctx: ctx0, profile: priya, adText: inside, analysisJson: "{}", mask }),
+  writerAnalysis: await writerPrompt({ skillsDir, ctx: ctx0, profile: priya, adText: "x", analysisJson: inside, mask }),
+  writerRetry: await writerPrompt({ skillsDir, ctx: ctx0, profile: priya, adText: "x", analysisJson: "{}", problemsJson: inside, mask }),
   checkerSummary: await checkerPrompt({ skillsDir, ctx: ctx0, summary: inside, cvText: "cv", mask }),
   checkerCv: await checkerPrompt({ skillsDir, ctx: ctx0, summary: "s", cvText: inside, mask }),
   checkerRewrites: await checkerPrompt({ skillsDir, ctx: ctx0, summary: "s", cvText: "cv", rewrites: [{ id: "b1", original: inside, reworded: inside }], mask }),

@@ -1,7 +1,7 @@
 // The CV as HTML (phase 1 step 4): one Oxford-style, one-column, ATS-safe page built from a Profile and a validated CvSelection.
 // Pure function, no files, no network. Text is escaped for HTML; bullets are copied word for word from the profile; contact details come
 // from the identity block here in code (no model ever sees them). Only VERIFIED bullets of VERIFIED roles can be rendered.
-import { cleanText, extraLines, profileToPersona } from "../profile.ts";
+import { cleanText, cvHeadline, extraLines, profileToPersona } from "../profile.ts";
 import type { Profile, Role, YearMonth } from "../profile.ts";
 import { authorisedLine } from "../profile-countries.ts";
 import type { CvSelection } from "./selection.ts";
@@ -21,7 +21,7 @@ const unsupported = (text: string, covers: (cp: number) => boolean) => [...new S
 // For the profile editor: which characters in this profile the CV font cannot print, and where.
 export function unsupportedInProfile(p: Profile, covers: (cp: number) => boolean): { where: string; chars: string[] }[] {
   const fields: [string, string][] = [["your name", p.identity.name], ["your city", p.identity.city], ...p.roles.filter((r) => r.status === "verified").flatMap((r): [string, string][] => [[`role ${r.id} title`, r.title], [`role ${r.id} company`, r.company], [`role ${r.id} location`, r.location], ...r.bullets.filter((b) => b.status === "verified").map((b): [string, string] => [`bullet ${b.id}`, b.text])]),
-    ...p.skills.filter((s) => s.status === "verified").map((s): [string, string] => [`skill ${s.name}`, s.name]), ...p.education.filter((e) => e.status === "verified").map((e): [string, string] => [`education ${e.id}`, e.text]), ...Object.entries(extraLines(p.extras)).flatMap(([k, ls]): [string, string][] => ls.map((t, i) => [`${k} ${i + 1}`, t])), ...p.focusTypes.filter((f) => f.status === "verified").map((f): [string, string] => [`headline ${f.id}`, f.headline])];
+    ...p.skills.filter((s) => s.status === "verified").map((s): [string, string] => [`skill ${s.name}`, s.name]), ...p.education.filter((e) => e.status === "verified").map((e): [string, string] => [`education ${e.id}`, e.text]), ...Object.entries(extraLines(p.extras)).flatMap(([k, ls]): [string, string][] => ls.map((t, i) => [`${k} ${i + 1}`, t])), [`headline`, cvHeadline(p)]];
   return fields.map(([where, text]) => ({ where, chars: unsupported(text, covers) })).filter((x) => x.chars.length);
 }
 
@@ -55,10 +55,7 @@ export function renderCvHtml(profile: Profile, sel: CvSelection, opts: CvHtmlOpt
   const textOf = (id: string) => { const t = bulletById.get(id); if (t === undefined) throw new Error(`bullet "${id}" is not a verified bullet of a verified role; it cannot be on a CV`); return t; };
 
   const id = profile.identity, rules = profile.rules;
-  const focus = sel.focus_id === null ? null : profile.focusTypes.find((f) => f.id === sel.focus_id && f.status === "verified");
-  if (sel.focus_id !== null && !focus) throw new Error(`focus type ${sel.focus_id} is not a verified focus type`);
-  const firstRole = roleById.get(sel.roles[0]?.role ?? "");
-  const headline = focus?.headline ?? firstRole?.title ?? "";
+  const headline = cvHeadline(profile); // by code: the most recent verified role's title (a saved selection from v0.0.1 may carry a focus_id: it is ignored)
   const contact = [
     id.email ? `<a href="mailto:${esc(id.email)}">${esc(id.email)}</a>` : "",
     id.linkedin ? `<a href="${esc(url(id.linkedin))}">${esc(id.linkedin.replace(/^https?:\/\//i, ""))}</a>` : "",

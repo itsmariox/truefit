@@ -41,7 +41,6 @@ function profileToReadable(p: Profile): string {
   L.push("", "## Roles");
   for (const r of p.roles) { L.push("", `### ${r.title} at ${r.company} (${ym(r.start)} to ${ym(r.end)})`); for (const b of r.bullets) L.push(`- [${b.status}] ${b.text}${b.tags.length ? ` (${b.tags.join(", ")})` : ""}`); }
   L.push("", "## Skills", ...p.skills.map((s) => `- [${s.status}] ${s.name}${s.group ? ` (${s.group})` : ""}`), "", "## Education", ...p.education.map((e) => `- [${e.status}] ${e.text}`));
-  L.push("", "## Focus types", ...p.focusTypes.map((f) => `- ${f.name}: ${f.headline} (${f.status})`));
   L.push("", "## Rules", `- Salary floor: ${p.rules.salaryFloor ? `${p.rules.salaryFloor.amount} ${p.rules.salaryFloor.currency}` : "none"}`, `- Based in: ${p.rules.location.current}; wants: ${p.rules.location.targets.join(", ")}; work modes: ${p.rules.location.workModes.join(", ")}`, `- Can work without sponsorship in: ${p.rules.sponsorshipEverywhere ? "nowhere (needs sponsorship in every country)" : p.rules.workAuthorisedCountries.map(countryName).join(", ") || "not set"}`);
   if (p.rules.seniority.levels.length) L.push(`- Levels I'd take: ${p.rules.seniority.levels.join(", ")}`);
   if (p.rules.availability) L.push(`- Availability: ${p.rules.availability}`);

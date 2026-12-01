@@ -29,10 +29,10 @@ const NOW = new Date("2026-11-16T12:00:00Z");
 const priya = load("profile-priya.json"), sam = load("profile-sam.json");
 const fonts = await loadFonts(), renderer = new ChromeCliRenderer();
 const render = (p: P, s: ReturnType<typeof buildSelection>, mutate: (h: string) => string = (h) => h) => renderer.renderPdf(mutate(renderCvHtml(p, s, { fonts })));
-const sel = (p: P, focus: number | null = 1) => buildSelection(profileToPersona(p, NOW), focus, SUMMARY);
+const sel = (p: P, focus: number | null = 1) => buildSelection(profileToPersona(p, NOW), SUMMARY);
 const has = (errs: string[], re: RegExp) => errs.some((e) => re.test(e));
-const minimal = clone(sam); minimal.roles = [minimal.roles[0]]; minimal.skills = []; minimal.focusTypes = [];
-const full = fullProfile(priya), fullSel = buildMaxSelection(profileToPersona(full, NOW), 1, SUMMARY);
+const minimal = clone(sam); minimal.roles = [minimal.roles[0]]; minimal.skills = [];
+const full = fullProfile(priya), fullSel = buildMaxSelection(profileToPersona(full, NOW), SUMMARY);
 const specialSel = sel(priya); specialSel.roles = [{ role: "northfield", bullets: ["pn1", "pn2", "pn3", "pn4"] }, { role: "brightside", bullets: ["pb1", "pb2", "pb3"] }]; specialSel.achievements = [];
 const goods: [string, P, ReturnType<typeof sel>][] = [["priya", priya, sel(priya)], ["sam", sam, sel(sam)], ["minimal", minimal, sel(minimal, null)], ["full", full, fullSel], ["special", priya, specialSel]];
 
@@ -106,14 +106,14 @@ ok("fonts: a Type 3 font is refused (a product decision: TrueType only), while a
 
 // ---- 4. the page-count override is the ONLY override
 const wordy = fullProfile(priya, FILLER.repeat(2)), // about 44 words per bullet: a full selection runs to 2 pages
-   wordySel = buildMaxSelection(profileToPersona(wordy, NOW), 1, SUMMARY);
+   wordySel = buildMaxSelection(profileToPersona(wordy, NOW), SUMMARY);
 const wordyPdf = await readPdf(await render(wordy, wordySel));
 ok("override: a wordy full CV runs to 2 pages; the page rule alone fails it", wordyPdf.pages === 2 && has(atsCheck(wordyPdf, expectationsFor(wordy, wordySel)).errors, /2 pages/));
 const ov = atsCheck(wordyPdf, expectationsFor(wordy, wordySel, { allowMultiPage: true }));
 ok("override: 'deliver anyway' turns exactly the 2-page error into a warning and nothing else", ov.ok && ov.overflow && has(ov.warnings, /2 pages/));
 ok("override: it never covers 3 pages, or any other failure (ligature, font, image, order)", has(atsCheck({ ...wordyPdf, pages: 3 }, expectationsFor(wordy, wordySel, { allowMultiPage: true })).errors, /3 pages/) && !atsCheck({ ...wordyPdf, text: wordyPdf.text + "ﬁ" }, expectationsFor(wordy, wordySel, { allowMultiPage: true })).ok && !atsCheck({ ...wordyPdf, imageOps: 1 }, expectationsFor(wordy, wordySel, { allowMultiPage: true })).ok);
 
-const huge3 = fullProfile(priya, FILLER.repeat(6)), huge3Sel = buildMaxSelection(profileToPersona(huge3, NOW), 1, SUMMARY);
+const huge3 = fullProfile(priya, FILLER.repeat(6)), huge3Sel = buildMaxSelection(profileToPersona(huge3, NOW), SUMMARY);
 const m3 = await makeCv(huge3, huge3Sel, { renderer, fonts, allowMultiPage: true });
 ok("override (real PDF): even with 'deliver anyway' a CV of 3 or more pages is still refused", m3.report.pages >= 3 && !m3.report.ok && has(m3.report.errors, /pages; one page is the target/));
 
@@ -129,7 +129,7 @@ ok("fit: the exact order of removal is deterministic: the role with the most spa
   const want = ["a5", "b3", "a4", "c1", "b2", "a3"]; // hand-worked from roles a (6 bullets, floor 3), b (4, floor 2), c (2, floor 1): spare 3/2/1, then ties go to the older role
   return fit1.droppedBullets.length > 0 && fit1.droppedBullets.every((id, i) => id === want[i]);
 })());
-const huge = fullProfile(priya, FILLER.repeat(6)), hugeSel = buildMaxSelection(profileToPersona(huge, NOW), 1, SUMMARY);
+const huge = fullProfile(priya, FILLER.repeat(6)), hugeSel = buildMaxSelection(profileToPersona(huge, NOW), SUMMARY);
 const fit2 = await fitToOnePage(huge, hugeSel, { ...o, maxRenders: 60 });
 ok("fit: when it cannot fit at the normal minimums it says so plainly instead of delivering or looping", !fit2.ok && /normal minimums/.test(fit2.reason ?? "") && fit2.pages > 1);
 const fit3 = await fitToOnePage(huge, hugeSel, { ...o, shorter: true, maxRenders: 60 });

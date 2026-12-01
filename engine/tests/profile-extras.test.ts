@@ -16,14 +16,14 @@ const dir = path.dirname(fileURLToPath(import.meta.url)), clone = <T>(x: T): T =
 const priya: Profile = JSON.parse(readFileSync(path.join(dir, "fixtures", "profile-priya.json"), "utf8")), NOW = new Date("2026-11-16T12:00:00Z"), T0 = "2026-01-01T00:00:00.000Z", T1 = "2026-02-02T00:00:00.000Z";
 const withExtras = (): Profile => { const p = clone(priya); p.extras = { languages: [{ id: "l1", name: "Spanish", level: "fluent", status: "verified" }, { id: "l2", name: "German", level: "basic", status: "draft" }], certifications: [{ id: "c1", name: "Analytics certificate", issuer: "Example Academy", year: 2022, status: "verified" }], projects: [{ id: "j1", name: "Newsletter rebuild", text: "Rebuilt a weekly newsletter for 12,000 readers", status: "verified" }, { id: "j2", name: "Unchecked", text: "Not confirmed yet", status: "draft" }] }; return p; };
 const fonts = await loadFonts(); const body = (h: string) => h.slice(h.indexOf("<body>"));
-const render = (p: Profile) => body(renderCvHtml(p, buildSelection(profileToPersona(p, NOW), 1, SUMMARY), { fonts }));
+const render = (p: Profile) => body(renderCvHtml(p, buildSelection(profileToPersona(p, NOW), SUMMARY), { fonts }));
 
 { const p = withExtras(), h = render(p), plain = render(priya);
   ok("cv: Languages, Certifications and Projects are printed after Education, as their own headings, word for word", h.indexOf("<h2>Education</h2>") < h.indexOf("<h2>Languages</h2>") && h.indexOf("<h2>Languages</h2>") < h.indexOf("<h2>Certifications</h2>") && h.indexOf("<h2>Certifications</h2>") < h.indexOf("<h2>Projects</h2>") && h.includes("<p>Spanish (fluent)</p>") && h.includes("<p>Analytics certificate, Example Academy, 2022</p>") && h.includes("<p>Newsletter rebuild: Rebuilt a weekly newsletter for 12,000 readers</p>"));
   ok("cv: an item still waiting for a look is NOT printed, and a profile without extras prints no extra headings", !h.includes("German") && !h.includes("Unchecked") && !/<h2>(Languages|Certifications|Projects)/.test(plain)); }
 { const p = withExtras(); p.extras!.languages = [{ id: "l2", name: "German", level: "basic", status: "draft" }]; const h = render(p);
   ok("cv: a heading is not printed when every item under it is unconfirmed", !h.includes("<h2>Languages</h2>")); }
-{ const p = withExtras(), sel = buildSelection(profileToPersona(p, NOW), 1, SUMMARY), heads = expectationsFor(p, sel).headings, none = expectationsFor(priya, sel).headings;
+{ const p = withExtras(), sel = buildSelection(profileToPersona(p, NOW), SUMMARY), heads = expectationsFor(p, sel).headings, none = expectationsFor(priya, sel).headings;
   ok("ats: the expected headings include the extras that are printed, and only those", heads.includes("LANGUAGES") && heads.includes("CERTIFICATIONS") && heads.includes("PROJECTS") && !none.includes("LANGUAGES") && !none.includes("PROJECTS")); }
 { const p = withExtras(), t = profileToPersona(p, NOW).text;
   ok("persona: the text the models read lists the trusted extras and never the unconfirmed ones", t.includes("## Languages") && t.includes("Spanish (fluent)") && t.includes("Analytics certificate") && t.includes("Newsletter rebuild") && !t.includes("German") && !t.includes("Not confirmed yet"));

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { PERSONAL } from "./personal-terms.ts";
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const PL = await import("../src/pipeline.ts");
-const { profileToPersona } = await import("../src/profile.ts");
+const { profileToPersona, cvHeadline } = await import("../src/profile.ts");
 const { ChromeCliRenderer, findChrome, loadFonts } = await import("../src/cv/render.ts");
 const { EXIT } = await import("../src/agents/errors.ts");
 const { buildSelection, fullProfile, FILLER, SUMMARY } = await import("./helpers.ts");
@@ -34,7 +34,7 @@ const defaultAnalysis = (ctx: ReturnType<typeof profileToPersona>) => ({
   company: "Acme", role: "Marketing Executive", location: "Leeds", salary_text: "£30,000", seniority: "mid", years_required: 3, experience: { years: 3.6, basis: "Northfield 03/2021 to now" },
   requirements: [{ text: "reporting", priority: "must", rating: "strong", evidence_quote: quote(ctx), note: "" }],
   extracted: { countries: [], places: [], work_mode: "not_stated", work_mode_quote: "", remote_regions: [], salary: { stated: false, min: null, max: null, currency: "", period: "unknown", quote: "" }, level: "not_stated", level_quote: "", sponsorship: [] },
-  focus_id: ctx.archetypes[0]?.id ?? null, focus_note: "", strengths: [], gaps: [{ gap: "Paid social", requirement: "Paid social", handle: "say so" }], unverified_needed: ["HubSpot"], injection_suspected: false, summary: "",
+  strengths: [], gaps: [{ gap: "Paid social", requirement: "Paid social", handle: "say so" }], unverified_needed: ["HubSpot"], injection_suspected: false, summary: "",
 });
 const claims = (ctx: { bullets: { text: string }[] }, n = 4, extra: object[] = []) => ({ claims: [...Array.from({ length: n }, (_, i) => ({ claim: `claim ${i}`, evidence_quote: quote(ctx, i % 2), supported: true, problem: "" })), ...extra], rule_breaks: [], verdict: "pass" });
 function fake(profile: Prof, s: Scn) {
@@ -42,12 +42,12 @@ function fake(profile: Prof, s: Scn) {
   let writerTurn = 0, checkerN = 0, textN = 0;
   return async (jobDir: string, role: string, mode?: string) => {
     const label = mode ? `${role}:${mode}` : role; s.calls.push(label);
-    (s.seen ??= {})[label] ??= []; (s.seen[label] as unknown[]).push({ focusFile: existsSync(path.join(jobDir, "writer-focus.json")) ? JSON.parse(readFileSync(path.join(jobDir, "writer-focus.json"), "utf8")) : null, problems: existsSync(path.join(jobDir, "writer-problems.json")) ? JSON.parse(readFileSync(path.join(jobDir, "writer-problems.json"), "utf8")) : null, extraProblems: existsSync(path.join(jobDir, "extra-problems.json")) ? JSON.parse(readFileSync(path.join(jobDir, "extra-problems.json"), "utf8")) : null, checkText: existsSync(path.join(jobDir, "check-text.txt")) ? readFileSync(path.join(jobDir, "check-text.txt"), "utf8") : null });
+    (s.seen ??= {})[label] ??= []; (s.seen[label] as unknown[]).push({ problems: existsSync(path.join(jobDir, "writer-problems.json")) ? JSON.parse(readFileSync(path.join(jobDir, "writer-problems.json"), "utf8")) : null, extraProblems: existsSync(path.join(jobDir, "extra-problems.json")) ? JSON.parse(readFileSync(path.join(jobDir, "extra-problems.json"), "utf8")) : null, checkText: existsSync(path.join(jobDir, "check-text.txt")) ? readFileSync(path.join(jobDir, "check-text.txt"), "utf8") : null });
     const fo = s.failOnce?.findIndex((f) => f.role === role && (f.mode ?? mode) === mode) ?? -1;
     if (fo >= 0) { const f = s.failOnce!.splice(fo, 1)[0]; return { code: f.code, log: `simulated ${f.code}` }; }
     const w = (f: string, x: unknown) => writeFileSync(path.join(jobDir, f), JSON.stringify(x));
     if (role === "analyst") w("analysis.json", (s.analysis ?? defaultAnalysis)(ctx));
-    if (role === "writer") { writerTurn++; w("selection-raw.json", s.writer ? s.writer(writerTurn, ctx, jobDir) : buildSelection(ctx, ctx.archetypes[0]?.id ?? null, SUMMARY)); }
+    if (role === "writer") { writerTurn++; w("selection-raw.json", s.writer ? s.writer(writerTurn, ctx, jobDir) : buildSelection(ctx, SUMMARY)); }
     if (role === "checker" && mode === "text") { const v = (s.textVerdicts ?? [])[textN++] ?? "pass"; w("checker-text.json", v === "pass" ? claims(ctx) : claims(ctx, 4, [{ claim: "'she has led a team of 40 people'", evidence_quote: "", supported: false, problem: "no fact backs this" }])); }
     else if (role === "checker") { const v = (s.checkerVerdicts ?? [])[checkerN++] ?? "pass"; w("checker.json", v === "pass" ? claims(ctx) : { ...claims(ctx), verdict: "fail", rule_breaks: ["test problem"] }); }
     if (role === "coach") w(`coach-${mode}.json`, { message: s.coachText ? s.coachText(mode!, jobDir) : `coach says ${mode}` });
@@ -80,8 +80,7 @@ const ctxP = profileToPersona(priya, NOW);
   ok("analysis check: skills fit is computed by code AFTER the downgrades (one strong must + one downgraded must = (3 + 0.75) / 6)", r.analysis.scores.fit.percent === 63 && r.analysis.fit_percent === 63);
   ok("analysis check: code spots injection wording even if the model did not", r.analysis.injection_code.length >= 2 && r.notes.some((x) => /aimed at AI/.test(x)));
   ok("analysis check: no rated requirements -> unknown (null), never 0%", PL.checkAnalysis({ ...a(), requirements: [] }, ctxP, priya.rules, "").analysis.fit_percent === null);
-  const noFocus = clone(priya); noFocus.focusTypes = []; const cNo = profileToPersona(noFocus, NOW);
-  ok("analysis check: a focus type that does not exist falls back to the first one; a profile with no focus types gets null", PL.checkAnalysis({ ...a(), focus_id: 99 }, ctxP, priya.rules, "").analysis.focus_id === 1 && PL.checkAnalysis({ ...a(), focus_id: 99 }, cNo, priya.rules, "").analysis.focus_id === null && PL.checkAnalysis({ ...a(), focus_id: null }, ctxP, priya.rules, "").analysis.focus_id === 1);
+  ok("analysis check: a focus field from an analysis saved by v0.0.1 is dropped, and nothing else changes", (() => { const r = PL.checkAnalysis({ ...a(), focus_note: "close" }, ctxP, priya.rules, "").analysis; return !("focus_id" in r) && !("focus_note" in r) && r.company === a().company; })());
 }
 // ---------- the Checker's answer (ported) ----------
 {
@@ -91,7 +90,7 @@ const ctxP = profileToPersona(priya, NOW);
   const bullet = ctxP.bullets[0].text;
   ok("checker check: a complaint about text code itself puts on the CV (a headline, a verbatim bullet, a role title and company, a date place, an education line) is ignored", [`Headline 'Marketing Coordinator': not a job title`, `Bullet '${bullet.slice(0, 40)}': unclear`, "'Marketing Coordinator, Northfield Retail': not verified", "Education 'BA Business Management, University of Leeds, 2014 - 2017': check it"].every((c) => V(claims(ctxP, 12, [{ claim: c, evidence_quote: "", supported: false, problem: "p" }]), ctxP.text, G).pass));
   ok("checker check: a complaint about the free summary text still fails, even with the guaranteed text supplied", !V(claims(ctxP, 12, [{ claim: "Summary sentence 3: 'Learns new tools quickly'", evidence_quote: "", supported: false, problem: "no fact" }]), ctxP.text, G).pass);
-  ok("the guaranteed text is the headlines, verbatim bullets, skills, role titles, companies and places, education and the allowed location lines (and nothing else)", G.includes("Content and Email Marketer") && G.includes(bullet) && G.includes("Mailchimp") && G.includes("Northfield Retail") && G.includes("Bradford, UK") && G.includes("University of Leeds") && G.includes("Leeds, UK") && !/CANARY/.test(G) && !G.includes("priya.nair"));
+  ok("the guaranteed text is the headline (the latest role title), verbatim bullets, skills, role titles, companies and places, education and the allowed location lines (and nothing else)", G.includes(cvHeadline(priya)) && G.includes(bullet) && G.includes("Mailchimp") && G.includes("Northfield Retail") && G.includes("Bradford, UK") && G.includes("University of Leeds") && G.includes("Leeds, UK") && !/CANARY/.test(G) && !G.includes("priya.nair"));
 }
 
 // ---------- analyse, build, extras ----------
@@ -99,23 +98,23 @@ const ctxP = profileToPersona(priya, NOW);
   const s: Scn = { calls: [] }, r = rig(priya, s), job0 = await r.pl.createJob(AD, "text");
   const an = await r.pl.analyse(job0);
   ok("pipeline: analyse runs the Analyst, then the Coach (verdict); the folder gets a readable name and keeps a snapshot of the profile", s.calls.join() === "analyst,coach:verdict" && an.message === "coach says verdict" && path.basename(an.job.dir) === "acme-marketing-executive-2026-11-16" && existsSync(path.join(an.job.dir, "profile-snapshot.json")) && JSON.parse(readFileSync(path.join(an.job.dir, "profile-snapshot.json"), "utf8")).identity.name === "Priya Nair");
-  ok("pipeline: fit-analysis.md, team.json and the status are saved, and the kept progress is cleared when a step sequence finishes", readFileSync(path.join(an.job.dir, "fit-analysis.md"), "utf8").includes("focus type 1") && JSON.parse(readFileSync(path.join(an.job.dir, "status.json"), "utf8")).fit === 100 && Object.keys(JSON.parse(readFileSync(path.join(an.job.dir, "progress.json"), "utf8")).steps).length === 0);
+  ok("pipeline: fit-analysis.md, team.json and the status are saved, and the kept progress is cleared when a step sequence finishes", readFileSync(path.join(an.job.dir, "fit-analysis.md"), "utf8").includes("Skills fit") && JSON.parse(readFileSync(path.join(an.job.dir, "status.json"), "utf8")).fit === 100 && Object.keys(JSON.parse(readFileSync(path.join(an.job.dir, "progress.json"), "utf8")).steps).length === 0);
   s.calls.length = 0;
   const b1 = await r.pl.build(an.job);
   ok("pipeline: build = Writer, render and ATS checks, Checker, Coach (delivered); the CV is kept as cv.pdf and as a numbered version", s.calls.join() === "writer,checker,coach:delivered" && b1.status === "built" && existsSync(path.join(b1.job.dir, "cv.pdf")) && existsSync(path.join(b1.job.dir, "cv-v1.pdf")) && b1.message === "coach says delivered" && existsSync(path.join(b1.job.dir, "cv-text.txt")));
   const b1b = await r.pl.build(b1.job);
   ok("pipeline: a second build keeps every version (cv-v1.pdf and cv-v2.pdf), newest is cv.pdf", b1b.status === "built" && existsSync(path.join(b1.job.dir, "cv-v2.pdf")));
 
-  // Checker fails once: one fix round, the Writer is told the exact problems and (on the retry) the focus it chose
+  // Checker fails once: one fix round, the Writer is told the exact problems
   s.calls.length = 0; s.checkerVerdicts = ["fail", "pass"]; s.seen = {};
   const b2 = await r.pl.build(b1.job);
   const w2 = (s.seen!["writer"] as any[])[1];
   ok("pipeline: a Checker failure gets ONE fix round: Writer, Checker (fails), Writer, Checker (passes), Coach", s.calls.join() === "writer,checker,writer,checker,coach:delivered" && b2.status === "built");
-  ok("pipeline: the second Writer is told the Checker's exact problems and the limits' focus (the focus of the first selection)", w2.problems.source === "Checker" && w2.problems.problems.some((x: string) => /test problem/.test(x)) && w2.focusFile.focus === 1);
+  ok("pipeline: the second Writer is told the Checker's exact problems", w2.problems.source === "Checker" && w2.problems.problems.some((x: string) => /test problem/.test(x)));
 
   // a layout/word-rule slip in the fix gets one more try
   s.calls.length = 0; s.checkerVerdicts = ["fail", "pass"];
-  s.writer = (turn, ctx) => (turn === 2 ? { ...buildSelection(ctx, 1, SUMMARY), summary: "Too short." } : buildSelection(ctx, 1, SUMMARY));
+  s.writer = (turn, ctx) => (turn === 2 ? { ...buildSelection(ctx, SUMMARY), summary: "Too short." } : buildSelection(ctx, SUMMARY));
   const b3 = await r.pl.build(b2.job);
   ok("pipeline: a fix that breaks a rule (a summary that is too short) gets one more try instead of failing", b3.status === "built" && s.calls.join() === "writer,checker,writer,writer,checker,coach:delivered");
   // still failing after the fix: no CV is kept
@@ -129,7 +128,7 @@ const ctxP = profileToPersona(priya, NOW);
   s.writer = undefined;
 
   // a missing fact asks, and 'build without it' continues from the kept Writer step
-  s.calls.length = 0; s.writer = (t, ctx) => ({ ...buildSelection(ctx, 1, SUMMARY), questions: ["Do you have HubSpot experience?"] });
+  s.calls.length = 0; s.writer = (t, ctx) => ({ ...buildSelection(ctx, SUMMARY), questions: ["Do you have HubSpot experience?"] });
   const b6 = await r.pl.build(b5.job);
   ok("pipeline: a missing fact stops the build and asks (nothing is invented): Writer, Coach (question), status needs_input for a fact, no CV", b6.status === "needs_input" && b6.job.needs === "fact" && s.calls.join() === "writer,coach:question" && !existsSync(path.join(b6.job.dir, "cv.pdf")));
   s.calls.length = 0;
@@ -270,7 +269,7 @@ const ctxP = profileToPersona(priya, NOW);
   const real = PL.createPipeline({ jobsDir: r.jobsDir, profile: priya, config: { accent: "oxford", resumeProfile: "snapshot" }, renderer, fonts, now: () => NOW,
     runnerFor: (p) => createSdkRunner({ profile: p, tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), now: () => NOW, provider: { id: "fake", preflight: () => [], async run(call) {
       payloads.push(`${call.system}\n${call.prompt}`); const ctx = profileToPersona(p, NOW);
-      const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, ctx.archetypes[0]?.id ?? null, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
+      const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
       return { type: "finished" as const, usage: { inTokens: 1, outTokens: 1, costUsd: 0 }, answer }; } } }) });
   const pdf0 = Buffer.from("%PDF-finished-cv-bytes"), KINDS = ["cover-note", "interview-prep", "recruiter-message", "company-brief"] as const;
   const seed = async (held: boolean) => { // a job made by an older version: analysis, extras, finished CVs, and (held) an old snapshot with the placeholder bullet
@@ -323,7 +322,7 @@ const ctxP = profileToPersona(priya, NOW);
     runnerFor: (p) => createSdkRunner({ profile: p, alsoMask: loadHistory(db), tone: "friendly", config: cfg, skillsDir: path.join(dir, "..", "skills"), now: () => NOW, provider: { id: "fake", preflight: () => [], async run(call) {
       payloads.push(`${call.system}\n${call.prompt}`); const ctx = profileToPersona(p, NOW);
       if (failWriterOnce && call.role === "writer") { failWriterOnce = false; return { type: "finished" as const, usage: null, answer: null, failure: { msg: "not logged in", type: "authentication_failed", status: null, text: "not logged in" } }; }
-      const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, ctx.archetypes[0]?.id ?? null, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
+      const answer = call.role === "analyst" ? defaultAnalysis(ctx) : call.role === "writer" ? buildSelection(ctx, SUMMARY) : call.role.startsWith("checker") ? claims(ctx) : { message: `coach says ${call.role}` };
       return { type: "finished" as const, usage: { inTokens: 1, outTokens: 1, costUsd: 0 }, answer }; } } }) });
   const ad = "We are hiring a marketing lead in Leeds. A recruiter wrote: reach me at alex.old@example.org or alex.new@example.org. ".repeat(6), seen = () => payloads.join("\n"), none = () => !/alex\.(old|new|ancient)@example\.org/.test(seen());
   saveProfile(db, A, NOW); const pa = mk(A), j1 = await pa.createJob(ad, "text"), j2 = await pa.createJob(ad + " Two.", "text"), j3 = await pa.createJob(ad + " Three.", "text");
@@ -349,17 +348,19 @@ const ctxP = profileToPersona(priya, NOW);
   void recordFacts; void C;
 }
 
-// ---------- the Writer changes focus; the layout choice ----------
+// ---------- a job analysed by v0.0.1 (focus types existed) still builds ----------
 {
-  const rs = clone(priya); rs.roles[0].bullets[3].onlyForFocus = [2];
-  const s: Scn = { calls: [], seen: {} }, r = rig(rs, s), aj = await analysed(r);
-  s.writer = (turn, ctx) => turn === 1 ? { ...buildSelection(ctx, 1, SUMMARY), focus_id: 2, summary: "Too short." } : buildSelection(ctx, 2, SUMMARY);
+  const s: Scn = { calls: [] }, r = rig(priya, s), aj = await analysed(r);
+  const af = path.join(aj.dir, "analysis.json"), sf = path.join(aj.dir, "profile-snapshot.json");
+  writeFileSync(af, JSON.stringify({ ...JSON.parse(readFileSync(af, "utf8")), focus_id: 2, focus_note: "close call" }));
+  const snap = JSON.parse(readFileSync(sf, "utf8")); snap.focusTypes = [{ id: 2, name: "Old", headline: "Old focus headline", leadTags: ["x"], status: "verified" }]; snap.roles[0].bullets[3].onlyForFocus = [2]; writeFileSync(sf, JSON.stringify(snap));
   s.calls.length = 0;
   const b = await r.pl.build(aj);
-  ok("focus: when the Writer picks another focus type and its first answer is rejected, the retry's limits are recomputed for the focus it chose (written for the runner), and the second answer is judged against that focus", b.status === "built" && (s.seen!["writer"] as any[])[1].focusFile.focus === 2);
+  ok("old job: an analysis with focus_id and a snapshot with focus types and a focus-limited bullet still build; the old headline is not used and the limited bullet is an ordinary one", b.status === "built" && !readFileSync(path.join(b.job.dir, "cv-text.txt"), "utf8").includes("Old focus headline") && (s.seen!["writer"] as any[]).length >= 1);
 }
+// ---------- the layout choice ----------
 {
-  const wordy = fullProfile(priya, FILLER.repeat(3)), s: Scn = { calls: [], writer: (t, ctx) => buildSelection(ctx, 1, SUMMARY) }, r = rig(wordy, s), aj = await analysed(r); s.calls.length = 0;
+  const wordy = fullProfile(priya, FILLER.repeat(3)), s: Scn = { calls: [], writer: (t, ctx) => buildSelection(ctx, SUMMARY) }, r = rig(wordy, s), aj = await analysed(r); s.calls.length = 0;
   const b = await r.pl.build(aj);
   ok("layout: when the CV cannot fit one page even at the normal minimums, nothing is delivered or failed: the job asks the user (needs_input for a layout choice) with a plain message", b.status === "needs_input" && b.job.needs === "layout" && /does not fit on one page/.test(b.message) && /shorter version/.test(b.message) && !existsSync(path.join(b.job.dir, "cv.pdf")));
   s.calls.length = 0;
@@ -415,7 +416,7 @@ const ctxP = profileToPersona(priya, NOW);
     const { readdirSync: rd } = await import("node:fs");
     for (const boundary of ["marker saved, nothing else", "marker + old progress removed, old snapshot", "marker + NEW snapshot, old progress still there (the reviewer's repro)"]) {
       const sb: Scn = { calls: [] }, rb = rig(priya, sb), jb = await analysed(rb);
-      sb.writer = (_t, ctx) => ({ ...buildSelection(ctx, 1, SUMMARY), questions: ["Do you have HubSpot experience?"] });
+      sb.writer = (_t, ctx) => ({ ...buildSelection(ctx, SUMMARY), questions: ["Do you have HubSpot experience?"] });
       const asked = await rb.pl.build(jb); // needs_input: the Writer's selection is kept in progress.json
       const keptKeys = Object.keys(JSON.parse(readFileSync(path.join(asked.job.dir, "progress.json"), "utf8")).steps).filter((k) => k.startsWith("build:"));
       const changed2 = clone(priya); changed2.rules.availability = "Available in two weeks";
@@ -455,7 +456,7 @@ const ctxP = profileToPersona(priya, NOW);
   const { renameSync } = await import("node:fs");
   const s: Scn = { calls: [] }, r = rig(priya, s), j = await r.pl.createJob(AD, "text");
   const folder = "old-co-analyst-2026-11-16", dir2 = path.join(r.jobsDir, folder); renameSync(j.dir, dir2);
-  const legacy = { company: "Old Co", role: "Analyst", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", requirements: [{ text: "r", priority: "must", rating: "strong", evidence_quote: "x", note: "" }], constraint_checks: [{ rule: "right_to_work", status: "fail", note: "needs a visa" }], focus_id: 1, fit_percent: 62, verdict: "long_shot", strengths: [], gaps: [], code_notes: [] };
+  const legacy = { company: "Old Co", role: "Analyst", location: "Leeds", work_mode: "hybrid", salary_text: null, salary_min_gbp: null, seniority: "mid", requirements: [{ text: "r", priority: "must", rating: "strong", evidence_quote: "x", note: "" }], constraint_checks: [{ rule: "right_to_work", status: "fail", note: "needs a visa" }], fit_percent: 62, verdict: "long_shot", strengths: [], gaps: [], code_notes: [] };
   writeFileSync(path.join(dir2, "analysis.json"), JSON.stringify(legacy));
   writeFileSync(path.join(dir2, "progress.json"), JSON.stringify({ steps: { "analyse:analyst": true, "analyse:check": { folder, company: "Old Co", role: "Analyst", verdict: "long_shot", fit: 62 } } }));
   const st = JSON.parse(readFileSync(path.join(dir2, "status.json"), "utf8")); writeFileSync(path.join(dir2, "status.json"), JSON.stringify({ ...st, status: "interrupted", resumeAt: "analyse", note: "interrupted by a restart", company: "Old Co", role: "Analyst" }));

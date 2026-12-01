@@ -16,12 +16,12 @@ const priya = load("profile-priya.json"), sam = load("profile-sam.json");
 const NOW = new Date("2026-11-16T12:00:00Z");
 for (const [label, p] of [["priya", priya], ["sam", sam]] as const) {
   const persona = profileToPersona(p, NOW);
-  const everything = [persona.text, persona.stories, ...persona.bullets.map((b) => b.text), ...persona.skills.allowed, ...persona.archetypes.map((a) => a.headline), [...persona.numbers].join(" ")].join("\n");
+  const everything = [persona.text, persona.stories, ...persona.bullets.map((b) => b.text), ...persona.skills.allowed, [...persona.numbers].join(" ")].join("\n");
   ok(`${label}: the fixture is a valid profile`, validateProfile(p).length === 0);
   ok(`${label}: no draft, canary or unverified item reaches the model text, bullets, skills, headlines or numbers`, !/CANARY/.test(everything) && !persona.numbers.has("9137") && !persona.numbers.has("7741"));
   ok(`${label}: identity never reaches the model text (name, email, phone, LinkedIn)`, !/priya|nair|okafor|sam\b|@example\.com|07700|linkedin/i.test(persona.text + persona.stories));
   ok(`${label}: every verified bullet is a verbatim substring of the text, so evidence quotes can be checked`, p.roles.filter((r) => r.status === "verified").flatMap((r) => r.bullets).filter((b) => b.status === "verified").every((b) => persona.text.includes(b.text) && quoteExists(persona.text, b.text)));
-  ok(`${label}: the persona has the shape the old engine reads`, persona.bullets.every((b) => b.status === "confirmed" && typeof b.employer === "string") && persona.archetypes.every((a, i, all) => i === 0 || all[i - 1].id < a.id) && persona.files && persona.numbers instanceof Set);
+  ok(`${label}: the persona has the shape the old engine reads`, persona.bullets.every((b) => b.status === "confirmed" && typeof b.employer === "string") && persona.files && persona.numbers instanceof Set);
   ok(`${label}: the hash is stable`, profileToPersona(p, NOW).hash === persona.hash && persona.hash.length === 16);
 }
 
@@ -96,7 +96,7 @@ ok("a contact detail smuggled into a bullet is masked out of the model text and 
   // CV header: contact fields and the right-to-work line from the countries
   const { renderCvHtml } = await import("../src/cv/html.ts"), { expectationsFor } = await import("../src/cv/ats.ts"), { loadFonts } = await import("../src/cv/render.ts"), { buildSelection, SUMMARY } = await import("./helpers.ts");
   const fonts = await loadFonts(), hp = clone(priya); hp.identity.github = "github.com/priya-example"; hp.identity.website = "https://priya.example.org"; hp.rules.workAuthorisedCountries = ["GB", "EU/EEA"];
-  const sel = (p: P) => buildSelection(profileToPersona(p, NOW), 1, SUMMARY), page = (p: P) => { const h = renderCvHtml(p, sel(p), { fonts }); return h.slice(h.indexOf("<body>")); };
+  const sel = (p: P) => buildSelection(profileToPersona(p, NOW), SUMMARY), page = (p: P) => { const h = renderCvHtml(p, sel(p), { fonts }); return h.slice(h.indexOf("<body>")); };
   ok("CV: the right-to-work line is always printed from the countries; the GitHub and website links are in the header", page(hp).includes("Authorised to work in: United Kingdom, EU/EEA") && page(hp).includes("github.com/priya-example") && page(hp).includes("priya.example.org") && expectationsFor(hp, sel(hp)).rightToWork === "Authorised to work in: United Kingdom, EU/EEA");
   const none = clone(priya); none.rules.workAuthorisedCountries = []; none.rules.sponsorshipEverywhere = true;
   ok("CV: an empty list prints no right-to-work line at all, and the checker does not expect one", !page(none).includes("Authorised to work") && expectationsFor(none, sel(none)).rightToWork === undefined);

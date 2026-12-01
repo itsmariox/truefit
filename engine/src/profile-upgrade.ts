@@ -116,13 +116,22 @@ export function upgradeView(old: Loose, at = "1970-01-01T00:00:00.000Z"): { prof
 // ---------- any stored document -> format 3 ----------
 // The shape decides, not the number in the file (a v2 document has `locked` and `facts`; a v1 document has `identity` and `rules`): the format column of the database row and the
 // schemaVersion inside the document are both trusted only as far as the shape agrees.
+// Focus types (v0.0.1 "lenses") are gone. A stored document may still hold them: `lenses` and the bullets' `onlyForLenses` are dropped when the document is read, with no error and no note
+// (a bullet that was limited to a focus type is now an ordinary bullet). The stored row is rewritten without them the next time the profile is saved. This is the ONLY place that knows the old names.
+const hasFocusData = (d: Loose): boolean => "lenses" in d || arr(d.facts?.roles).some((r: Loose) => arr(r?.bullets).some((b: Loose) => b && "onlyForLenses" in b));
+const dropFocusData = <T extends Loose>(d: T): T => {
+  if (!hasFocusData(d)) return d;
+  const o = clone(d) as Loose; delete o.lenses;
+  for (const r of arr(o.facts?.roles)) for (const b of arr(r?.bullets)) if (b) delete b.onlyForLenses;
+  return o as T;
+};
 export function upgradeProfileDoc(doc: unknown, at: string): { profile: Profile2; upgraded: boolean } {
   const d = doc as Loose;
   if (!d || typeof d !== "object") throw new Error("the saved profile is not a profile");
   if (d.locked && d.facts) {
-    if (d.schemaVersion === PROFILE_V2_VERSION) return { profile: d as Profile2, upgraded: false };
+    if (d.schemaVersion === PROFILE_V2_VERSION) return { profile: dropFocusData(d) as Profile2, upgraded: false };
     if (d.schemaVersion !== 2) throw new Error(`the saved profile has format ${d.schemaVersion}, which this app does not know`);
-    const o = clone(d) as Loose, work = o.locked?.work ?? {};
+    const o = dropFocusData(clone(d) as Loose), work = o.locked?.work ?? {};
     const { rules, notes } = upgradeRules(o.preferences, { statement: str(work.rightToWork), needsSponsorship: !!work.needsSponsorship, visaNote: str(work.visaNote) || undefined }, at);
     if (o.locked) delete o.locked.work;
     o.preferences = rules; o.schemaVersion = PROFILE_V2_VERSION;
