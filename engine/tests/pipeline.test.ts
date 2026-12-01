@@ -427,7 +427,7 @@ const ctxP = profileToPersona(priya, NOW);
       sb.writer = undefined; sb.calls.length = 0;
       const res = await pb.build((await pb.listJobs())[0], { ignoreQuestions: true }) as any;
       const files = rd(dirb);
-      ok(`refresh boundary (${boundary}): "Build without it" re-analyses FIRST, runs the Writer again (the old selection is not reused), and builds from the NEW snapshot`, keptKeys.length > 0 && res.status === "built" && sb.calls.indexOf("analyst") === 0 && sb.calls.includes("writer") && sb.calls.indexOf("analyst") < sb.calls.indexOf("writer") && /two weeks/.test(readFileSync(path.join(dirb, "profile-snapshot.json"), "utf8")) && res.job.reanalyse === undefined && !files.some((f) => f.includes(".tmp-")), sb.calls.join());
+      ok(`refresh boundary (${boundary}): "Build without it" re-analyses FIRST, runs the Writer again (the old selection is not reused), and builds from the NEW snapshot`, keptKeys.length > 0 && res.status === "built" && sb.calls.indexOf("analyst") === 0 && sb.calls.includes("writer") && sb.calls.indexOf("analyst") < sb.calls.indexOf("writer") && /two weeks/.test(readFileSync(path.join(dirb, "profile-snapshot.json"), "utf8")) && res.job.reanalyse === undefined && !files.some((f) => f.includes(".tmp-")));
     }
     // failed refresh, then a successful "Analyse again": the marker is cleared by the analysis itself (scores come back, nothing stays pending)
     const sf: Scn = { calls: [] }, rf = rig(priya, sf), jf = await analysed(rf), ch = clone(priya); ch.rules.availability = "Available now";
