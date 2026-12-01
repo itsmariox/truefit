@@ -93,6 +93,11 @@ ok("a contact detail smuggled into a bullet is masked out of the model text and 
   const vp = clone(priya); vp.roles[0].ownVenture = true; vp.roles[1].bullets[0].tags.push("venture-only");
   const vb = profileToPersona(vp, NOW).bullets;
   ok("own venture: every bullet of an own-venture role is venture-only; a bullet tagged 'venture-only' in another role still is; others are not", vp.roles[0].bullets.filter((b) => b.status === "verified").every((b) => vb.find((x) => x.id === b.id)!.ventureOnly) && vb.find((x) => x.id === vp.roles[1].bullets[0].id)!.ventureOnly && !vb.find((x) => x.id === vp.roles[1].bullets[1].id)!.ventureOnly);
+  { // topic tags are not shown to the agents any more (task D, measured live); the own-venture cue still is, on exactly the venture bullets
+    const lines = profileToPersona(vp, NOW).text.split("\n").filter((l) => /^- \[/.test(l)), cue = (id: string) => lines.find((l) => l.startsWith(`- [${id}] `))!;
+    const venture = [...vp.roles[0].bullets.filter((b) => b.status === "verified").map((b) => b.id), vp.roles[1].bullets[0].id], plain = vp.roles[1].bullets[1].id;
+    ok("persona text: no topic tags in any bullet line; '[venture-only]' sits right after the id on every own-venture bullet and on a bullet marked venture-only in another role, and on no other bullet", lines.length > 0 && venture.every((id) => cue(id).startsWith(`- [${id}] [venture-only] `)) && !/^- \[[^\]]+\] \[(?!venture-only\])/.test(cue(plain)) && lines.every((l) => !/\[(email|growth|analytics|reporting|events|ops|content|social|customer)\]/.test(l)) && !cue(plain).includes("venture-only"));
+  }
   // CV header: contact fields and the right-to-work line from the countries
   const { renderCvHtml } = await import("../src/cv/html.ts"), { expectationsFor } = await import("../src/cv/ats.ts"), { loadFonts } = await import("../src/cv/render.ts"), { buildSelection, SUMMARY } = await import("./helpers.ts");
   const fonts = await loadFonts(), hp = clone(priya); hp.identity.github = "github.com/priya-example"; hp.identity.website = "https://priya.example.org"; hp.rules.workAuthorisedCountries = ["GB", "EU/EEA"];
