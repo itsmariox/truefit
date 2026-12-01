@@ -57,7 +57,6 @@ const has = (quote: string, value: string) => { const v = words(value).trim(); r
 const MODE_WORDS: Record<string, RegExp> = { remote: /\b(remote|work from home|wfh|home[- ]?based|fully distributed|anywhere)\b/i, hybrid: /\bhybrid\b/i, on_site: /\b(on[- ]?site|in[- ]?office|office[- ]?based|in[- ]?person|on location)\b/i };
 const LEVEL_WORDS: Record<string, RegExp> = { entry: /\b(entry|graduate|intern|internship|trainee|apprentice\w*)\b/i, junior: /\b(junior|jr)\b/i, mid: /\b(mid|intermediate|mid[- ]level)\b/i, senior: /\b(senior|sr)\b/i, lead: /\b(lead|principal|staff|head)\b/i, executive: /\b(executive|director|vp|vice president|chief|c[- ]level)\b/i };
 const SPONSOR_WORDS = /\b(sponsor\w*|visas?|right to work|work permits?|work authori[sz]ation|eligib\w*|citizen\w*|clearance|immigration|authori[sz]ed to work|legally)\b/i;
-const NEGATIVE = /\b(no|not|unable|cannot|can't|cant|don't|dont|do not|does not|doesn't|won't|without|unfortunately|unavailable|never)\b|n't\b/i;
 const RIGHT = /\b(right to work|work authori[sz]ation|authori[sz]ed to work|eligible to work|legally|permit|citizen\w*|clearance|already)\b/i;
 // every amount the quote shows, as plain numbers ("£55,000", "55k", "4.5k", "1.2m")
 const amounts = (q: string): number[] => [...q.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k|m)?\b/gi)].map((m) => Number(m[1].replace(/,/g, "")) * (m[2]?.toLowerCase() === "k" ? 1000 : m[2]?.toLowerCase() === "m" ? 1_000_000 : 1));
