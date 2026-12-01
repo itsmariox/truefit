@@ -12,11 +12,11 @@ import type { Extra, JobState, Pipeline } from "./pipeline.ts";
 import { radarFromJobs, radarMessage } from "./radar.ts";
 import type { Button, Telegram } from "./telegram.ts";
 
-const STATE = path.join(P.ENGINE_DIR, "state");
+export const STATE = path.join(P.ENGINE_DIR, "state");
 export const log = (line: string) => { const l = `[${new Date().toISOString().replace("T", " ").slice(0, 19)}] ${redact(line, 500)}`; console.log(l); };
 
 export const MIN_AD_CHARS = 300;
-const AWAIT_MS = 10 * 60_000;  // after "New job", the next message is taken as the ad for this long
+export const AWAIT_MS = 10 * 60_000;  // after "New job", the next message is taken as the ad for this long
 const EXTRA_LABEL: Record<Extra, string> = { "cover-note": "Cover note", "interview-prep": "Interview prep", "recruiter-message": "Recruiter message", "company-brief": "Company brief" };
 const EXTRA_CODE: Record<string, Extra> = { c: "cover-note", i: "interview-prep", m: "recruiter-message", b: "company-brief" };
 const CODE_OF = Object.fromEntries(Object.entries(EXTRA_CODE).map(([k, v]) => [v, k])) as Record<Extra, string>;
@@ -25,8 +25,8 @@ export const firstUrl = (text: string) => (text.match(/https?:\/\/[^\s<>"']+/i) 
 // Buttons only (a product decision, 2026-11-13). The menu pinned at the bottom of the chat; its labels are the only
 // typed texts the bot acts on, plus the ONE message that follows "New job" (the ad or its link). Nothing else runs.
 export const MENU = { newJob: "📝 New job", myJobs: "📂 My jobs", radar: "📡 Gap radar", status: "⚙️ Status" } as const;
-const MENU_ROWS = [[MENU.newJob, MENU.myJobs], [MENU.radar, MENU.status]];
-const WELCOME = [
+export const MENU_ROWS = [[MENU.newJob, MENU.myJobs], [MENU.radar, MENU.status]];
+export const WELCOME = [
   "Everything works with the buttons below.",
   "📝 New job: then paste the job description or a link. I check the fit, then you choose.",
   "📂 My jobs: open any earlier job for its CV, recruiter message, cover note, interview prep, company brief or gaps.",
