@@ -34,15 +34,18 @@ export const findChrome = (): string | null => process.env.CVAPP_CHROME ? (exist
 // Chrome can exit before the PDF is fully on disk (or visible) when the machine is loaded: wait for the file to exist and stop growing
 // and to end with the PDF trailer, instead of reading it once. Never accepts a partial file; gives up after `timeoutMs`.
 export async function waitForPdf(file: string, timeoutMs = 20_000, pollMs = 100): Promise<Buffer> {
-  const end = Date.now() + timeoutMs;
+  const end = Date.now() + timeoutMs, complete = (b: Buffer) => b.length >= 1000 && b.subarray(-1024).toString("latin1").includes("%%EOF");
   let last = -1, pdf: Buffer | null = null;
   for (;;) {
     try {
       pdf = await readFile(file);
-      if (pdf.length >= 1000 && pdf.length === last && pdf.subarray(-1024).toString("latin1").includes("%%EOF")) return pdf;
+      if (complete(pdf) && pdf.length === last) return pdf;
       last = pdf.length;
-    } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; last = -1; }
-    if (Date.now() >= end) { if (pdf) return pdf; throw new Error("the renderer produced no PDF file"); }
+    } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; last = -1; pdf = null; }
+    if (Date.now() >= end) {
+      if (pdf && complete(pdf)) return pdf; // the last read was a whole file; only the second confirming read ran out of time
+      throw new Error(pdf ? "the renderer's PDF was incomplete (no end marker)" : "the renderer produced no PDF file");
+    }
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }

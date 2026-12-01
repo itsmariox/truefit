@@ -61,6 +61,12 @@ ok("html: all eight section headings (the five, then Languages, Certifications, 
 
 // ---- PDF (needs a Chromium browser and poppler; the assertions live in pdf-suite.ts and take any PdfRenderer)
 const { pdfSuite, haveOracle } = await import("./pdf-suite.ts");
+// waitForPdf: a complete file is returned; a file that never gets its end marker is an error after the timeout, never a partial PDF
+{ const { waitForPdf } = await import("../src/cv/render.ts"); const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs"); const os = await import("node:os");
+  const d = mkdtempSync(path.join(os.tmpdir(), "cvapp-wfp-")), full = path.join(d, "a.pdf"), cut = path.join(d, "b.pdf"), none = path.join(d, "c.pdf");
+  writeFileSync(full, Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32), Buffer.from("\n%%EOF\n")])); writeFileSync(cut, Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32)]));
+  const got = await waitForPdf(full, 2000, 10), e1 = await waitForPdf(cut, 300, 10).then(() => null, (e: Error) => e), e2 = await waitForPdf(none, 300, 10).then(() => null, (e: Error) => e);
+  ok("waitForPdf: a complete PDF is returned; one that never gets %%EOF is an error after the timeout; a missing file is an error", got.length > 2000 && !!e1 && /incomplete/.test(e1.message) && !!e2 && /no PDF/.test(e2.message)); rmSync(d, { recursive: true, force: true }); }
 const REQUIRE = !!(process.env.CI || process.env.CVAPP_REQUIRE_RENDER); // on CI a skipped render suite is a failure, not a pass
 let skipped = 0;
 if (!findChrome() || !haveOracle()) {
