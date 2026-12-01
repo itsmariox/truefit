@@ -42,9 +42,9 @@ const db = openDb(":memory:"); migrate(db, MIGRATIONS);
 {
   const d7 = openDb(":memory:"); migrate(d7, MIGRATIONS.slice(0, 7));
   d7.run("INSERT INTO jobs(folder,status,source,company,role,verdict,fit,created,updated,id) VALUES ('a','built','text','A','r','apply',70,'x','y','ia'), ('b','analysed','text','B','r','skip',NULL,'x','y','ib'), ('c','analysing','text',NULL,NULL,NULL,NULL,'x','y','ic')");
-  const r = migrate(d7, MIGRATIONS);
+  const r = migrate(d7, MIGRATIONS.slice(0, 8)); // up to and including migration 8 only (later migrations are tested on their own)
   const rows = d7.all<{ folder: string; analysed: number; can_take: string | null; verdict: string | null }>("SELECT folder, analysed, can_take, verdict FROM jobs ORDER BY folder");
-  ok("migration 8 adds the analysed and can_take columns; an old row with a verdict (or a fit) counts as analysed, nothing is lost, and the old verdict column is left as raw data", r.ran.length === 1 && rows.map((x) => x.analysed).join() === "1,1,0" && rows.every((x) => x.can_take === null) && rows[0].verdict === "apply" && MIGRATIONS.length === 8);
+  ok("migration 8 adds the analysed and can_take columns; an old row with a verdict (or a fit) counts as analysed, nothing is lost, and the old verdict column is left as raw data", r.ran.length === 1 && rows.map((x) => x.analysed).join() === "1,1,0" && rows.every((x) => x.can_take === null) && rows[0].verdict === "apply" && MIGRATIONS[7].version === 8);
   d7.close();
 }
 
