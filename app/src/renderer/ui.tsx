@@ -30,8 +30,8 @@ const PATHS: Record<IconName, ReactNode> = {
 };
 export function Icon({ name }: { name: IconName }) { return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{PATHS[name]}</svg>; }
 
-export const Button = ({ kind = "secondary", ...p }: { kind?: "primary" | "secondary" | "danger"; children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; role?: "tab"; "data-testid"?: string; "aria-pressed"?: boolean; "aria-selected"?: boolean }) =>
-  <button type={p.type ?? "button"} role={p.role} className={`btn btn-${kind}`} onClick={p.onClick} disabled={p.disabled} data-testid={p["data-testid"]} aria-pressed={p["aria-pressed"]} aria-selected={p["aria-selected"]}>{p.children}</button>;
+export const Button = ({ kind = "secondary", ...p }: { kind?: "primary" | "secondary" | "danger"; children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; role?: "tab"; "data-testid"?: string; "aria-pressed"?: boolean; "aria-selected"?: boolean; "aria-label"?: string }) =>
+  <button type={p.type ?? "button"} aria-label={p["aria-label"]} role={p.role} className={`btn btn-${kind}`} onClick={p.onClick} disabled={p.disabled} data-testid={p["data-testid"]} aria-pressed={p["aria-pressed"]} aria-selected={p["aria-selected"]}>{p.children}</button>;
 
 // A message from the approved catalogue: icon and tone, title, text, its buttons, and the technical details behind an expander. Tone is shown by icon and word-free layout, never by colour alone.
 export function Banner({ message, onAction, handled, busy }: { message: UiMessage; onAction: (id: string) => void; handled: (id: string) => boolean; busy?: boolean }) {

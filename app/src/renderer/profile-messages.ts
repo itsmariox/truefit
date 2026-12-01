@@ -1,8 +1,25 @@
 // The words on My profile (phase 5). STATUS: DRAFT, written without the owner's approval (he asked for the build to continue; see ISSUES.md, WORDING). Plain UK English.
 import { branded } from "./service.ts";
 const PROFILE_RAW = {
+  see: {
+    experience: "Experience", skills: "Skills", studies: "Studies", languages: "Languages", certs: "Certificates", projects: "Projects", empty: "Nothing here yet.",
+    edit: "Edit", remove: "Remove", done: "Done", cancel: "Cancel", needsLook: "Needs a look", ownProject: "Own project", noDates: "No dates", untitled: "New role",
+    editAria: (what: string) => `Edit ${what}`, removeAria: (what: string) => `Remove ${what}`,
+    confirmRole: (n: number) => (n === 0 ? "Remove this role?" : `Removing this role also removes ${n} achievement${n === 1 ? "" : "s"}.`), confirmYes: "Remove the role", confirmNo: "Keep it",
+    addRole: "Add a role", addBullet: "Add an achievement", addSkill: "Add a skill", addStudy: "Add a study", addLanguage: "Add a language", addCert: "Add a certificate", addProject: "Add a project",
+    bullet: "Achievement", skill: "Skill", study: "Study", project: "Project", name: "Name", achievements: (n: number) => `${n} achievement${n === 1 ? "" : "s"}`,
+  },
   talk: {
-    voice: { deaf: "I can't hear anything yet. Check that the right microphone is chosen in System Settings, Sound, Input, and that Truefit is allowed to use it. Or press Stop and type instead.", listeningHint: "Listening. It stops by itself when you pause, or press Stop and send.", aloud: "Read replies aloud", speak: "Speak", stop: "Stop and send", working: "Listening back…", nothing: "Nothing was recorded. Try again.", blocked: "The microphone is blocked. Allow Truefit in System Settings, Privacy and Security, Microphone, then try again.", noMic: "No microphone could be started. Type instead.",
+    views: { label: "How to edit your profile", talk: "Talk", edit: "See and edit" },
+    title: "Tell me about your work", intro: "Say it, type it, or attach your CVs. I suggest changes to your jobs, achievements, skills and studies, and you decide. Nothing is saved until you press Save.",
+    privacy: "What you type or say, your earlier messages here, the facts already in your profile (jobs, achievements, skills, studies and the like, including any waiting for a look) and the text of files you attach are sent to the AI service you chose. Before sending, Truefit hides names and contact details it can recognise. Unrecognised details, including a personal website, may still be sent. Recordings stay on this Mac.",
+    note: "Your details (name, contact, what you want) are never changed here. Use the forms on this page for those.",
+    inputLabel: "Your message", placeholder: "For example: At Acme I cut report time in half.", send: "Send", sending: "Reading…", stop: "Stop", attach: "Attach files", attachHint: "PDF, Word, text or Markdown. You can attach several, or drop them here.", drop: "Drop your CVs here", remove: (n: string) => `Remove ${n}`,
+    empty: "Nothing here yet. Start by telling me about your latest job, or attach a CV.", you: "You", truefit: "Truefit", files: (n: number) => `${n} file${n === 1 ? "" : "s"}`,
+    card: { title: "Suggested changes", save: "Save", discard: "Not this", add: "Add", edit: "Change", remove: "Remove", before: "Before", after: "After", none: "(nothing)", goWith: (n: number) => `${n} achievement${n === 1 ? "" : "s"} go${n === 1 ? "es" : ""} with it:`, under: (n: number) => `${n} achievement${n === 1 ? "" : "s"} under it:`, needsLook: "Needs a look", from: (f: string) => `From ${f}`,
+      saved: "Saved", discarded: "Not this. Nothing was changed.", stale: "Your profile changed after this was suggested, so it was not saved. Ask again.", expired: "This suggestion is no longer available.", notes: "Things to know", saving: "Saving…", busy: "Wait for the reply first." },
+    refused: { busy: "I'm still reading your last message.", empty: "Type something or attach a file first.", cancelled: "Stopped. Nothing was changed.", file: "Those files could not be read.", claude: "I couldn't answer just now. Nothing was changed.", privacy: "Nothing was sent." },
+    unsaved: "Your form has changes that are not saved yet. They are saved first.",    voice: { deaf: "I can't hear anything yet. Check that the right microphone is chosen in System Settings, Sound, Input, and that Truefit is allowed to use it. Or press Stop and type instead.", listeningHint: "Listening. It stops by itself when you pause, or press Stop and send.", aloud: "Read replies aloud", speak: "Speak", stop: "Stop and send", working: "Listening back…", nothing: "Nothing was recorded. Try again.", blocked: "The microphone is blocked. Allow Truefit in System Settings, Privacy and Security, Microphone, then try again.", noMic: "No microphone could be started. Type instead.",
       problems: { too_short: "That was too short. Hold on a little longer and say it again.", too_long: "That was too long. Say it in pieces of about half a minute.", quiet: "I couldn't hear anything. Check your microphone and try again.", nothing_heard: "I couldn't make out any words. Try again, a little closer.", unavailable: "Speech to text isn't available right now. Type instead.", bad_audio: "That recording couldn't be read. Try again." } },
   },
   dna: {
@@ -30,7 +47,7 @@ const PROFILE_RAW = {
     salary: "The lowest yearly pay you'd accept", currency: "Currency", currencySearch: "Search for a currency", currencyNone: "No currency matches.", here: "Where you live now", targets: "Places you'd work", targetsHint: "Type a place, then press Enter or a comma to add it.", targetsPlaceholder: "For example, Leeds", targetsList: "Places added", removeTarget: (v: string) => `Remove ${v}`,
     modes: "How you'd work", onsite: "On site", hybrid: "Hybrid", remote: "Remote", levels: "Levels you'd take (pick at least one)", levelNames: { entry: "Entry", junior: "Junior", mid: "Mid", senior: "Senior", lead: "Lead", executive: "Executive" } as Record<string, string>, availability: "When you could start (optional)",
     workIn: "Countries where you can work without a visa or sponsorship", workInHint: "Anywhere else, you'd need sponsorship.", sponsorAll: "I need sponsorship in every country", sponsorAllNote: "Ticking this clears the list of countries.",
-    ownVenture: "This was my own venture",
+    ownVenture: "This was my own project",
   },
   pickers: { search: "Search by name or code, for example Spain, ES or España", none: "No country matches.", selected: "Countries you can work in", remove: (n: string) => `Remove ${n}`, add: (n: string) => `Add ${n}`, quickLabel: "Quick add", yourCountry: "your country", clear: "Clear", results: (n: number) => `${n} ${n === 1 ? "result" : "results"}. Use the up and down arrows, then Enter.` },
   setup: { title: "Set up your profile first", body: "Every job is compared with your profile, so none can be judged until the basics are there.", open: "Open My profile" },

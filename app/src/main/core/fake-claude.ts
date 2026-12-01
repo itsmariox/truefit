@@ -5,20 +5,26 @@ import { profileToPersona, type Profile } from "../../../../engine/src/profile.t
 import { selectionBudget } from "../../../../engine/src/cv/selection.ts";
 
 const SUMMARY = "Builds and runs practical programmes that teams adopt, using verified results from recent roles. Brings clear reporting and steady delivery to busy teams.";
-export type FakeControls = { questions: string[]; failChecker: boolean; importAnswer: unknown; seen: { role: string; prompt: string }[] };
+export type FakeControls = { questions: string[]; failChecker: boolean; importAnswer: unknown; interviewAnswer: unknown; seen: { role: string; prompt: string }[] };
 
 // The canned answer for one call, chosen by which skill the system prompt carries. Shared by the fake SDK stream (fakeQuery) and the fake provider (fake-provider.ts).
 export function fakeAnswer(profileOrPath: string | Profile, controls: Partial<FakeControls>, system: string, prompt: string): unknown {
   {
     const profile: Profile = typeof profileOrPath === "string" ? JSON.parse(readFileSync(profileOrPath, "utf8")) : profileOrPath, ctx = profileToPersona(profile, new Date());
     const quote = (i: number) => ctx.bullets[i].text.slice(0, 60);
-    const label = /# Job ad check/.test(system) ? "adcheck" : /# CV import/.test(system) ? "importer" : /# Fit analysis/.test(system) ? "analyst" : /# CV writing/.test(system) ? "writer" : /# Fact check/.test(system) ? "checker" : "coach";
+    const label = /# Job ad check/.test(system) ? "adcheck" : /# CV import/.test(system) ? "importer" : /# Profile interviewer/.test(system) ? "interviewer" : /# Fit analysis/.test(system) ? "analyst" : /# CV writing/.test(system) ? "writer" : /# Fact check/.test(system) ? "checker" : "coach";
     controls.seen?.push({ role: label, prompt });
     let answer: unknown = { message: `Looks like a good fit (test build). ${label}` };
     if (label === "coach" && /^mode: question/m.test(prompt)) answer = { message: `I need a fact that isn't in your profile: ${(controls.questions ?? []).join(" ")} Answer it, or build without it.` };
     // The pretend gate decides like a careful reader would, from the words: a vacancy talks about a role, duties or requirements; a question or a recipe does not. Only a clear "no" is high confidence.
     if (label === "adcheck") { const isAd = /\b(role|job|position|vacancy|responsibilit\w*|requirements?|experience|salary|apply|candidate)\b/i.test(prompt); answer = isAd ? { is_job_ad: true, confidence: "high", kind: "job_ad", reason: "It describes a role." } : { is_job_ad: false, confidence: "high", kind: "question_or_chat", reason: "It is not a vacancy." }; }
-    if (label === "importer") answer = controls.importAnswer ?? { roles: [], skills: [], education: [] };
+    if (label === "importer") answer = controls.importAnswer ?? readCv(prompt);
+    // The pretend Interviewer reads the person's message: "Kubernetes" adds a skill; "40%" corrects the first achievement listed in <facts>; anything else is only a question.
+    if (label === "interviewer") {
+      const msg = prompt.match(/<message>\n([\s\S]*?)\n<\/message>/)?.[1] ?? "", first = prompt.match(/^ {4}\[([^\]]+)\] (.+?)(?: \[needs a look\])?$/m), none = (t: string) => ({ reply: t, ops: [] as unknown[] });
+      answer = controls.interviewAnswer ?? (/kubernetes/i.test(msg) ? { reply: "Got it. I would add Kubernetes to your skills.", ops: [{ op: "addSkill", name: "Kubernetes", tags: [] }] }
+        : /40%/.test(msg) && first ? { reply: "Got it. Here is what I would change.", ops: [{ op: "editBullet", id: first[1], text: `${first[2].replace(/[.]$/, "")}, a 40% rise in sign-ups.`, tags: [] }] } : none("Tell me a little more about that."));
+    }
     if (label === "analyst") {
       // The pretend Analyst reads the ad's words (the same simple patterns every time), so a test can make a job blocked, unclear or fine by what the ad says. Every quote is a piece of the ad text, as the real one must give.
       const ad = /<job_ad>\n([\s\S]*?)\n<\/job_ad>/.exec(prompt)?.[1] ?? "", pick = (re: RegExp) => ad.match(re)?.[0] ?? "";
@@ -46,6 +52,18 @@ export function fakeAnswer(profileOrPath: string | Profile, controls: Partial<Fa
     if (label === "checker") { const fail = (controls.failChecker === true || (controls as { markerFail?: boolean }).markerFail === true) && !/<text_to_check>/.test(prompt); answer = { claims: [0, 1, 2, 3].map((i) => ({ claim: `claim ${i}`, evidence_quote: quote(i % 2), supported: true, problem: "" })), rule_breaks: fail ? ["a test failure"] : [], verdict: fail ? "fail" : "pass" }; }
     return answer;
   }
+}
+
+// A tiny reader for CVs written as "Title at Company 2019 - 2022", "- an achievement" lines and "Skills: a, b" (the pretend Importer of the test build and of the tests).
+function readCv(prompt: string): unknown {
+  const roles: Record<string, unknown>[] = [], skills: string[] = []; let cur = null as { bullets: { text: string; tags: string[] }[] } | null;
+  for (const line of (prompt.match(/<cv>\n([\s\S]*?)\n<\/cv>/)?.[1] ?? "").split("\n")) {
+    const m = line.replace(/^\(continued\) /, "").match(/^(.+?) at (.+?)\s+(\d{4}) - (\d{4}|Present)$/);
+    if (m) { cur = { title: m[1], company: m[2], location: "", start_year: +m[3], start_month: 1, end_year: m[4] === "Present" ? null : +m[4], end_month: null, current: m[4] === "Present", bullets: [] } as never; roles.push(cur as never); }
+    else if (line.startsWith("- ") && cur) cur.bullets.push({ text: line.slice(2), tags: [] });
+    else if (line.startsWith("Skills: ")) skills.push(...line.slice(8).split(", "));
+  }
+  return { roles, skills, education: [] };
 }
 
 export function fakeQuery(profileOrPath: string | Profile, controls: Partial<FakeControls> = {}) {

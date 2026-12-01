@@ -37,7 +37,7 @@ try {
       info: await b.invoke("app:info"),
     };
   });
-  check("the page has NO Node: no require, process, module, electron or ipcRenderer; the only thing it has is a frozen `cvapp` with `invoke` and `on`", probe.noRequire && probe.noProcess && probe.noModule && probe.noElectron && probe.bridgeKeys === "invoke,on" && probe.frozen);
+  check("the page has NO Node: no require, process, module, electron or ipcRenderer; the only thing it has is a frozen `cvapp` with `invoke`, `on` and `dropFiles` (the one way a dropped file reaches the app)", probe.noRequire && probe.noProcess && probe.noModule && probe.noElectron && probe.bridgeKeys === "dropFiles,invoke,on" && probe.frozen);
   check("through the bridge: an unknown channel is forbidden, a malformed request is refused, an unknown extra field is refused, a link to another site is NOT opened, and a real call answers", !probe.unknownChannel.ok && probe.unknownChannel.error.code === "forbidden" && probe.badRequest.error.code === "invalid_request" && probe.extraField.error.code === "invalid_request" && probe.evilLink.ok && probe.evilLink.data.opened === false && probe.info.ok && probe.info.data.name === "Truefit");
   // ---- the app core, started by the real main process (4d) ----
   const started0 = await app.evaluate(async () => { for (let i = 0; i < 100 && !(globalThis as any).__cvappCore; i++) await new Promise((r) => setTimeout(r, 100)); const c = (globalThis as any).__cvappCore; return c ? { ok: true, state: (await c.access.state()).kind, queue: c.queue.snapshot().entries.length } : { ok: false }; });

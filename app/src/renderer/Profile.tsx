@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CvAppBridge, ProfileGate, ProfileOverview, UiMessage } from "../shared/contract.ts";
 import { PROFILE as T } from "./profile-messages.ts";
 import { Dna } from "./ProfileDna.tsx";
+import { Talk } from "./Talk.tsx";
+import { PROFILE } from "./profile-messages.ts";
 import { Banner, Button, ChipChoices, Checkbox, Field, Input, TagInput, TextAreaField } from "./ui.tsx";
 import { CountryPicker, CurrencyPicker } from "./Pickers.tsx";
 import { countryFromText, currencyForCountry } from "../../../engine/src/profile-countries.ts";
@@ -24,14 +26,16 @@ export type P = {
 };
 export const emptyProfile = (): P => ({ schemaVersion: 3, identity: { name: "", city: "", country: "" }, roles: [], skills: [], education: [], focusTypes: [], doNotUse: [], rules: { salaryFloor: null, location: { current: "", targets: [], workModes: [], cvLocationLines: [] }, seniority: { levels: [] }, workAuthorisedCountries: [], sponsorshipEverywhere: false } });
 const withFocus = (x: P): P => ({ ...x, focusTypes: x.focusTypes ?? [] });
+// Blank means nothing a person can see: spaces, tabs and the invisible characters (zero-width space, joiners, word joiner, byte-order mark) count as nothing, in every kind of item.
+export const isBlank = (s: string | undefined | null): boolean => !(s ?? "").replace(/[\s\u200b-\u200d\u2060\ufeff]/g, "");
 export const uid = (p: string) => p + Math.random().toString(36).slice(2, 9);
 export const list = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 // The copy that goes to the server: no blank rows (a skill, study, language, certificate or project with nothing typed), no role without a title and a company, no achievement without text.
 // The page keeps its own blank rows until the user fills them or leaves them (see ProfileDna.tsx); stored data the page does not show (groups, focus types, never-say items) passes through untouched.
 export const forServer = (p: P): P => ({
-  ...p, roles: p.roles.filter((r) => r.title.trim() && r.company.trim()).map((r) => ({ ...r, bullets: r.bullets.filter((b) => b.text.trim()) })),
-  skills: p.skills.filter((s) => s.name.trim()), education: p.education.filter((e) => e.text.trim()),
-  ...(p.extras ? { extras: { languages: p.extras.languages.filter((x) => x.name.trim()), certifications: p.extras.certifications.filter((x) => x.name.trim()), projects: p.extras.projects.filter((x) => x.name.trim() && x.text.trim()) } } : {}),
+  ...p, roles: p.roles.filter((r) => !isBlank(r.title) && !isBlank(r.company)).map((r) => ({ ...r, bullets: r.bullets.filter((b) => !isBlank(b.text)) })),
+  skills: p.skills.filter((s) => !isBlank(s.name)), education: p.education.filter((e) => !isBlank(e.text)),
+  ...(p.extras ? { extras: { languages: p.extras.languages.filter((x) => !isBlank(x.name)), certifications: p.extras.certifications.filter((x) => !isBlank(x.name)), projects: p.extras.projects.filter((x) => !isBlank(x.name) && !isBlank(x.text)) } } : {}),
 });
 const sigOf = (o: P) => { const { extras, ...rest } = o; return JSON.stringify([rest, extras ?? { languages: [], certifications: [], projects: [] }]); }; // no extras and empty extras are the same thing
 const sig = (p: P) => sigOf(forServer(p));
@@ -90,16 +94,33 @@ export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; o
     const np = withFocus(r.data.profile as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); baseRef.current = r.data.updatedAt; setBase(r.data.updatedAt); setOverview(r.data.overview);
     void bridge.invoke("profile:get").then((g) => { if (g.ok) { setGate(g.data.gate); onGate?.(g.data.gate); } });
   };
+  // Talk or See and edit. A saved suggestion changed the STORED profile: the page takes it from there (its own copy, what it last sent and the saved time), so the next autosave is never refused as stale.
+  const [view, setView] = useState<"talk" | "edit">("talk");
+  const reloadStored = useCallback(async () => {
+    const g = await bridge.invoke("profile:get"); if (!g.ok) return;
+    const st = withFocus((g.data.profile as unknown as P) ?? emptyProfile()), cur = pRef.current;
+    let was: P | null = null; try { if (sentRef.current) { const [rest, extras] = JSON.parse(sentRef.current); was = { ...rest, extras } as P; } } catch { was = null; }
+    // The reply can arrive after the person has typed in the forms (hard facts, What I want). Whatever they changed since the last save is kept ON TOP of the stored profile and saved by the next autosave; the facts come from the store.
+    const next = structuredClone(st); let kept = false;
+    if (cur && was) { const pick = (a: object, b: object, out: object) => { for (const k of Object.keys(a)) if (JSON.stringify((a as Record<string, unknown>)[k]) !== JSON.stringify((b as Record<string, unknown>)[k])) { (out as Record<string, unknown>)[k] = (a as Record<string, unknown>)[k]; kept = true; } }; pick(cur.identity, was.identity, next.identity); pick(cur.rules, was.rules, next.rules); }
+    pRef.current = next; sentRef.current = sig(st); dirtyRef.current = kept; setP(next); baseRef.current = g.data.updatedAt; setBase(g.data.updatedAt); setGate(g.data.gate); onGate?.(g.data.gate);
+    if (kept) { if (timer.current) clearTimeout(timer.current); timer.current = setTimeout(() => { timer.current = null; void flushRef.current(); }, 800); }
+  }, [bridge, onGate]);
   if (problem && !p) return <p role="alert" className="problem" data-testid="problem">{problem}</p>;
   if (!p) return <p className="muted">Opening your profile…</p>;
-  const importSlot = <><ImportCv startOpen={autoImport} bridge={bridge} prepare={flush} onResult={(prof, note, updatedAt) => { const np = withFocus(prof as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); setStatus("saved"); baseRef.current = updatedAt; setBase(updatedAt); setImportNote(note); void bridge.invoke("profile:get").then((g) => { if (g.ok) { setGate(g.data.gate); onGate?.(g.data.gate); } }); }} /></>;
+  const importSlot = !autoImport ? null : <><ImportCv startOpen={autoImport} bridge={bridge} prepare={flush} onResult={(prof, note, updatedAt) => { const np = withFocus(prof as unknown as P); pRef.current = np; sentRef.current = sig(np); dirtyRef.current = false; setP(np); setStatus("saved"); baseRef.current = updatedAt; setBase(updatedAt); setImportNote(note); void bridge.invoke("profile:get").then((g) => { if (g.ok) { setGate(g.data.gate); onGate?.(g.data.gate); } }); }} /></>;
   return (
     <div className="profile" data-testid="profile">
       <header className="page-head"><h1 className="page-title">{T.title}</h1><div className="page-actions"><span className="muted small profile-status" role="status">{status === "saving" ? T.saving : status === "saved" ? T.saved : ""}</span></div></header>
       <p className="muted">{T.intro}</p>
       {gate && !gate.ok && <Banner message={{ id: "profile.gate", tone: "info", title: T.gateTitle, body: gate.missing.join("; ") + ".", actions: [], details: "" }} handled={() => false} onAction={() => undefined} />}
       {importNote && <div className="banner banner-info" role="status" data-testid="import-note"><div className="banner-text"><p>{importNote.text}</p>{importNote.check && <p><strong>{importNote.check}</strong></p>}<p className="muted small">{T.import.review}</p></div></div>}
-      <Dna p={p} edit={edit} overview={overview} onCard={(k, a) => void onCard(k, a)} importSlot={importSlot} />
+      <div className="view-switch" role="group" aria-label={PROFILE.talk.views.label}>
+        <Button kind={view === "talk" ? "primary" : "secondary"} onClick={() => setView("talk")} aria-pressed={view === "talk"} data-testid="view-talk">{PROFILE.talk.views.talk}</Button>
+        <Button kind={view === "edit" ? "primary" : "secondary"} onClick={() => setView("edit")} aria-pressed={view === "edit"} data-testid="view-edit">{PROFILE.talk.views.edit}</Button>
+      </div>
+      <Dna p={p} edit={edit} overview={overview} onCard={(k, a) => void onCard(k, a)} importSlot={importSlot} view={view} goEdit={() => setView("edit")}
+        talk={<Talk bridge={bridge} prepare={flush} onSaved={() => { void reloadStored(); refresh(); }} />} />
       {errors.length > 0 && <div role="alert" className="banner banner-error" data-testid="errors"><div className="banner-text"><h2>{T.errorsTitle}</h2><ul className="plain">{errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div></div>}
       {warnings.length > 0 && <div className="banner banner-warn" data-testid="warnings" role="status"><div className="banner-text"><ul className="plain">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div></div>}
       {problem && <p role="alert" className="problem" data-testid="problem">{problem}</p>}

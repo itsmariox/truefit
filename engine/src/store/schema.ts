@@ -108,4 +108,18 @@ export const MIGRATIONS: Migration[] = [
       db.run("UPDATE jobs SET analysed = CASE WHEN verdict IS NOT NULL OR fit IS NOT NULL THEN 1 ELSE 0 END");
     },
   },
+  {
+    // v0.0.2 "Talk": the saved conversation on My profile, and the suggestions (proposals) it made. A proposal waits here until the person presses Save or Not this; it holds the changes it would make
+    // (facts only, never a CV's full text) and the profile revision it was made against. Deleted with everything else; part of the export and the automatic backup (see talk-store.ts).
+    version: 9, name: "profile conversation",
+    up(db) {
+      db.exec(`
+        CREATE TABLE talk_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('user', 'assistant')), text TEXT NOT NULL, files TEXT NOT NULL DEFAULT '[]', proposal_id TEXT);
+        CREATE TABLE talk_proposals (
+          id TEXT PRIMARY KEY, at TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending', 'saved', 'discarded', 'stale', 'expired')),
+          base_revision TEXT NOT NULL, quote TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'said', ops TEXT, changes TEXT NOT NULL DEFAULT '[]', view TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '[]', files TEXT NOT NULL DEFAULT '[]', resolved_at TEXT
+        );
+      `);
+    },
+  },
 ];

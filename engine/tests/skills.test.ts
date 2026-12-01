@@ -14,13 +14,13 @@ const { SCOPE_WORDS } = await import("../src/cv/reword.ts");
 let failures = 0;
 const ok = (name: string, cond: boolean) => { if (!cond) failures++; console.log((cond ? "PASS " : "FAIL ") + name); };
 const SK = path.join(root, "skills");
-const names = ["fit-analysis", "cv-writing", "cv-writing-reword", "fact-check", "coach-reply", "company-brief", "cover-note", "interview-prep", "recruiter-message", "humanizer", "cv-import"];
+const names = ["fit-analysis", "cv-writing", "cv-writing-reword", "fact-check", "coach-reply", "company-brief", "cover-note", "interview-prep", "recruiter-message", "humanizer", "cv-import", "interviewer"];
 const read = (n: string) => readFileSync(path.join(SK, n, "SKILL.md"), "utf8");
 const own = names.filter((n) => n !== "humanizer"); // the humanizer is third-party prose, tested separately
 const NOW = new Date("2026-11-16T12:00:00Z");
 const priya = JSON.parse(readFileSync(path.join(dir, "fixtures", "profile-priya.json"), "utf8"));
 
-ok("the folder holds exactly the twelve expected skills (the Writer has one complete skill per mode)", JSON.stringify(readdirSync(SK).filter((f) => !f.includes(".")).sort()) === JSON.stringify([...names].sort()) && names.every((n) => existsSync(path.join(SK, n, "SKILL.md"))));
+ok("the folder holds exactly the thirteen expected skills (the Writer has one complete skill per mode)", JSON.stringify(readdirSync(SK).filter((f) => !f.includes(".")).sort()) === JSON.stringify([...names].sort()) && names.every((n) => existsSync(path.join(SK, n, "SKILL.md"))));
 ok("every skill has frontmatter whose name is its folder, plus a description (and an agent for ours)", names.every((n) => { const m = read(n).match(/^---\n([\s\S]*?)\n---\n/); if (!m) return false; const fm = m[1]; return new RegExp(`^name: ${n}$`, "m").test(fm) && /^description: ./m.test(fm) && (n === "humanizer" || /^agent: ./m.test(fm)); }));
 const PERSONAL = new RegExp(PERSONAL_BASE.source + "|telegram", "i");
 const allOwn = own.map(read).join("\n"), allFiles = names.map(read).join("\n") + readFileSync(path.join(SK, "README.md"), "utf8") + readFileSync(path.join(SK, "humanizer", "SOURCE.md"), "utf8");
@@ -32,7 +32,7 @@ ok("no skill still talks about the old engine (LaTeX, templates with fixed wordi
 
 // the contract with code: which blocks each skill may mention
 const ALLOWED: Record<string, string[]> = {
-  "cv-import": ["cv"],
+  "cv-import": ["cv"], "interviewer": ["facts", "review_items", "conversation", "message"],
   "fit-analysis": ["job_ad", "profile"], "cv-writing": ["job_ad", "analysis", "profile", "limits", "checker_problems"], "cv-writing-reword": ["job_ad", "analysis", "profile", "limits", "checker_problems"], "fact-check": ["summary_to_check", "cv_text", "profile", "text_to_check", "rewrites"],
   "coach-reply": ["tone", "team_results"], "cover-note": ["profile", "job_ad", "checker_problems"], "recruiter-message": ["profile", "job_ad", "checker_problems"], "interview-prep": ["profile", "stories", "job_ad", "checker_problems"], "company-brief": ["job_ad"],
 };

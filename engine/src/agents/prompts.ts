@@ -32,6 +32,13 @@ export async function importerPrompt(i: { skillsDir: string; cvText: string; mas
   return { system: await loadSkill(i.skillsDir, "cv-import"), schema: "importer", web: false, research: false, prompt: block("cv", clean(i.cvText, i.mask)) };
 }
 
+// Talk: the Interviewer gets the facts of the profile (never the hard facts), what is flagged for review, the last messages and the new message. Every block is masked whole and only then cut.
+export async function interviewerPrompt(i: { skillsDir: string; input: { facts: string; review: string; conversation: { role: string; text: string }[]; message: string }; mask?: Mask }): Promise<PromptSpec> {
+  const c = i.input.conversation.map((m) => `${m.role === "user" ? "Person" : "You"}: ${m.text}`).join("\n");
+  return { system: await loadSkill(i.skillsDir, "interviewer"), schema: "interviewer", web: false, research: false,
+    prompt: [block("facts", clean(i.input.facts, i.mask)), block("review_items", clean(i.input.review, i.mask)), block("conversation", clean(c || "(this is the start)", i.mask)), block("message", clean(i.input.message, i.mask)), "Reply to the message and propose the changes it supports, following your instructions."].join("\n\n") };
+}
+
 export async function analystPrompt(i: { skillsDir: string; ctx: ProfilePersona; adText: string; mask?: Mask }): Promise<PromptSpec> {
   return { system: await loadSkill(i.skillsDir, "fit-analysis"), schema: "analyst", web: false, research: false,
     prompt: `${block("job_ad", clean(i.adText, i.mask))}\n\n${i.ctx.text}\n\nAnalyse this ad for the candidate, following your instructions.` };

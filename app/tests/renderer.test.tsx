@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../src/renderer/App.tsx";
+import { Profile } from "../src/renderer/Profile.tsx";
 import { createMockBridge } from "../src/renderer/preview/mock-bridge.ts";
 import { branded, setService } from "../src/renderer/service.ts";
 import { ONBOARDING } from "../src/renderer/onboarding-messages.ts";
@@ -24,6 +25,8 @@ const text = () => document.body.textContent ?? "";
 
 
 // The drop-downs are custom (button + listbox): open one by its label and click an option by its words.
+const openProfile = async (bridge: CvAppBridge, view: "talk" | "edit" = "talk") => { render(<App bridge={bridge} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile"); if (view === "edit") fireEvent.click(screen.getByTestId("view-edit")); };
+const spyOn = (bridge: CvAppBridge, fn: (ch: string, req: any) => void | Promise<unknown>): CvAppBridge => ({ on: bridge.on, invoke: ((ch: string, req: any) => { const r = fn(ch, req); return r instanceof Promise ? r.then((x) => x ?? (bridge.invoke as any)(ch, req)) : (bridge.invoke as any)(ch, req); }) as never });
 const choose = (label: string, option: string) => { fireEvent.click(screen.getByLabelText(label)); fireEvent.click(screen.getByRole("option", { name: option })); };
 
 describe("start-up", () => {
@@ -234,11 +237,13 @@ describe("My profile", () => {
     fireEvent.click(screen.getByRole("button", { name: PROFILE.setup.open })); await screen.findByTestId("profile");
   });
   it("the page has one navigation over its sections; nothing is saved until something changes", async () => {
-    render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
+    await openProfile(createMockBridge("jobs"));
     const nav = screen.getByRole("navigation", { name: "Profile sections" });
-    for (const t of ["Hard facts", "Experience", "Skills", "Studies", "Languages & more", "What I want"]) expect(within(nav).getByRole("button", { name: t })).toBeTruthy();
-    for (const t of ["Focus", "Never say"]) { expect(within(nav).queryByRole("button", { name: t })).toBeNull(); expect(screen.queryByRole("heading", { name: t })).toBeNull(); } // those sections are gone, and so is the footnote under them
+    for (const t of ["Hard facts", "What I want"]) expect(within(nav).getByRole("button", { name: t })).toBeTruthy();
+    expect(within(nav).queryByRole("button", { name: "Experience" })).toBeNull(); // Talk is the default view: the facts are listed under "See and edit"
+    fireEvent.click(screen.getByTestId("view-edit"));
+    for (const t of ["Hard facts", "Experience", "Skills", "Studies", "Languages", "Certificates", "Projects", "What I want"]) expect(within(screen.getByRole("navigation", { name: "Profile sections" })).getByRole("button", { name: t })).toBeTruthy();
+    for (const t of ["Focus", "Never say"]) { expect(within(nav).queryByRole("button", { name: t })).toBeNull(); expect(screen.queryByRole("heading", { name: t })).toBeNull(); }
     expect(text()).not.toContain("never asks for your date of birth");
     expect(screen.queryAllByRole("tab").length).toBe(0);
     expect(screen.queryByTestId("save")).toBeNull(); expect(screen.queryByTestId("undo")).toBeNull(); expect(screen.getByRole("status", { name: "" }).textContent).toBe("");
@@ -253,13 +258,10 @@ describe("My profile", () => {
     await waitFor(() => expect(screen.getByText(PROFILE.saved)).toBeTruthy(), { timeout: 4000 });
   });
   it("there is no 'I confirm this is true' tick anywhere: what the user adds is saved as theirs (verified) at once", async () => {
-    const bridge = createMockBridge("jobs"); let saved: any = null;
-    const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    fireEvent.click(screen.getByRole("button", { name: PROFILE.roles.addBullet }));
+    let saved: any = null; await openProfile(spyOn(createMockBridge("jobs"), (ch, req) => { if (ch === "profile:save") saved = req.profile; }), "edit");
+    fireEvent.click(screen.getAllByTestId("add-bullet")[0]);
     expect(screen.queryAllByRole("checkbox", { name: PROFILE.roles.confirm }).length).toBe(0);
-    const fields = screen.getAllByPlaceholderText(PROFILE.roles.bulletHint); fireEvent.change(fields.at(-1)!, { target: { value: "Cut the weekly report time by half." } });
+    fireEvent.change(screen.getByPlaceholderText(PROFILE.roles.bulletHint), { target: { value: "Cut the weekly report time by half." } }); fireEvent.click(screen.getByRole("button", { name: PROFILE.see.done }));
     await waitFor(() => expect(saved).not.toBeNull(), { timeout: 4000 });
     expect(saved.roles[0].bullets.at(-1)).toMatchObject({ text: "Cut the weekly report time by half.", status: "verified" });
   });
@@ -267,13 +269,12 @@ describe("My profile", () => {
     const bridge = createMockBridge("jobs"); const sent: any[] = []; let release: (v: any) => void = () => undefined;
     const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch !== "profile:save") return (bridge.invoke as any)(ch, req); sent.push(JSON.parse(JSON.stringify(req.profile)));
       if (sent.length === 1) return new Promise((res) => { release = res; }); return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    fireEvent.click(screen.getByRole("button", { name: PROFILE.roles.addBullet }));
-    fireEvent.change(screen.getAllByPlaceholderText(PROFILE.roles.bulletHint).at(-1)!, { target: { value: "See my portfolio at [link]" } });
+    await openProfile(spy, "edit");
+    fireEvent.click(screen.getAllByTestId("add-bullet")[0]); fireEvent.change(screen.getByPlaceholderText(PROFILE.roles.bulletHint), { target: { value: "See my portfolio at [link]" } }); fireEvent.click(screen.getByRole("button", { name: PROFILE.see.done }));
     await waitFor(() => expect(sent.length).toBe(1), { timeout: 4000 });
     const id = sent[0].roles[0].bullets.at(-1).id;
-    fireEvent.change(screen.getAllByPlaceholderText(PROFILE.roles.bulletHint).at(-1)!, { target: { value: "Built a customer portfolio" } }); // a newer edit while the first save is still pending
+    fireEvent.click(screen.getByRole("button", { name: PROFILE.see.editAria("See my portfolio at [link]") })); // a newer edit while the first save is still pending
+    fireEvent.change(screen.getByPlaceholderText(PROFILE.roles.bulletHint), { target: { value: "Built a customer portfolio" } }); fireEvent.click(screen.getByRole("button", { name: PROFILE.see.done }));
     const stored = JSON.parse(JSON.stringify(sent[0])); stored.roles[0].bullets.find((b: any) => b.id === id).status = "draft"; // the engine held the old words back
     release({ ok: true, data: { ok: true, warnings: [], gate: { ok: true, missing: [] }, updatedAt: "2026-11-17T09:00:01.000Z", profile: stored } });
     await waitFor(() => expect(sent.length).toBe(2), { timeout: 6000 });
@@ -319,31 +320,26 @@ describe("My profile", () => {
     await waitFor(gone);
   });
   it("languages, certificates and projects can be added and are saved as the user's own (verified), with the level and year they chose", async () => {
-    const bridge = createMockBridge("jobs"); let saved: any = null;
-    const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    const X = PROFILE.dna.extras;
-    fireEvent.click(screen.getByRole("button", { name: X.addLanguage })); fireEvent.change(screen.getByLabelText(X.language), { target: { value: "Spanish" } }); choose(X.level, "Professional");
-    fireEvent.click(screen.getByRole("button", { name: X.addCert })); fireEvent.change(screen.getByLabelText(X.certName), { target: { value: "Analytics certificate" } }); fireEvent.change(screen.getByLabelText(X.year), { target: { value: "2022" } });
-    fireEvent.click(screen.getByRole("button", { name: X.addProject })); fireEvent.change(screen.getByLabelText(X.projectName), { target: { value: "Newsletter rebuild" } }); fireEvent.change(screen.getByLabelText(X.projectText), { target: { value: "Rebuilt a weekly newsletter" } });
-    await waitFor(() => expect(saved).not.toBeNull(), { timeout: 4000 });
+    let saved: any = null; await openProfile(spyOn(createMockBridge("jobs"), (ch, req) => { if (ch === "profile:save") saved = req.profile; }), "edit");
+    const X = PROFILE.dna.extras, done = () => fireEvent.click(screen.getByRole("button", { name: PROFILE.see.done }));
+    fireEvent.click(screen.getByRole("button", { name: PROFILE.see.addLanguage })); fireEvent.change(screen.getByLabelText(X.language), { target: { value: "Spanish" } }); choose(X.level, "Professional"); done();
+    fireEvent.click(screen.getByRole("button", { name: PROFILE.see.addCert })); fireEvent.change(screen.getByLabelText(X.certName), { target: { value: "Analytics certificate" } }); fireEvent.change(screen.getByLabelText(X.yearShort), { target: { value: "2022" } }); done();
+    fireEvent.click(screen.getByRole("button", { name: PROFILE.see.addProject })); fireEvent.change(screen.getByLabelText(X.projectName), { target: { value: "Newsletter rebuild" } }); fireEvent.change(screen.getByLabelText(X.projectText), { target: { value: "Rebuilt a weekly newsletter" } }); done();
+    await waitFor(() => expect(saved?.extras?.projects?.length).toBe(1), { timeout: 4000 });
     expect(saved.extras).toEqual({ languages: [{ id: expect.any(String), name: "Spanish", level: "professional", status: "verified" }], certifications: [{ id: expect.any(String), name: "Analytics certificate", year: 2022, status: "verified" }], projects: [{ id: expect.any(String), name: "Newsletter rebuild", text: "Rebuilt a weekly newsletter", status: "verified" }] });
-    fireEvent.click(within(screen.getByTestId("language")).getByRole("button", { name: X.remove })); expect(screen.queryAllByTestId("language").length).toBe(0);
+    fireEvent.click(within(screen.getByTestId("fact-language")).getByRole("button", { name: PROFILE.see.removeAria("Spanish") })); expect(screen.queryAllByTestId("fact-language").length).toBe(0);
   });
   it("a duplicate card offers Merge, and merging takes one of the two achievements away", async () => {
-    render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    const card = (await screen.findAllByTestId("review-card")).find((c) => c.getAttribute("data-kind") === "duplicate")!; const before = screen.getAllByTestId("bullet").length;
+    await openProfile(createMockBridge("jobs"), "edit");
+    const card = (await screen.findAllByTestId("review-card")).find((c) => c.getAttribute("data-kind") === "duplicate")!; const before = screen.getAllByTestId("fact-bullet").length;
     fireEvent.click(within(card).getByRole("button", { name: PROFILE.dna.merge }));
-    await waitFor(() => expect(screen.getAllByTestId("bullet").length).toBe(before - 1));
+    await waitFor(() => expect(screen.getAllByTestId("fact-bullet").length).toBe(before - 1));
     expect(screen.queryAllByTestId("review-card").some((c) => c.getAttribute("data-kind") === "duplicate")).toBe(false);
   });
   it("details the import filled in carry a 'check' mark and a card; 'These are right' clears both and keeps what was filled", async () => {
-    render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
+    render(<Profile bridge={createMockBridge("jobs")} autoImport />); await screen.findByTestId("profile");
     expect(screen.queryAllByTestId("check-mark").length).toBe(0);
-    fireEvent.click(await screen.findByTestId("import-open")); fireEvent.click(screen.getByRole("button", { name: "Choose a file…" })); await waitFor(() => expect((screen.getByLabelText("Paste the text of your CV") as HTMLTextAreaElement).value.length).toBeGreaterThan(20));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a file…" })); await waitFor(() => expect((screen.getByLabelText("Paste the text of your CV") as HTMLTextAreaElement).value.length).toBeGreaterThan(20));
     fireEvent.click(screen.getByRole("button", { name: "Find my jobs and skills" })); await screen.findByTestId("import-note");
     await waitFor(() => expect(screen.getAllByTestId("check-mark").length).toBe(1));
     expect((screen.getByLabelText(/^Phone/) as HTMLInputElement).value).toBe("07700 900456");
@@ -373,68 +369,42 @@ describe("My profile", () => {
     await waitFor(() => expect(screen.getByText(PROFILE.saved)).toBeTruthy(), { timeout: 4000 });
     expect(saves.length).toBe(1); expect(saves[0].identity.city).toBe("York");
   });
-  it("Add inserts one blank row and focuses it; pressing Add again only focuses that row, in every list (studies, skills, languages, certificates, projects, roles, achievements)", async () => {
-    render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    const X = PROFILE.dna.extras, count = (id: string) => screen.queryAllByTestId(id).length;
-    const lists: [string, string, string][] = [[PROFILE.education.add, "education", PROFILE.education.text], [PROFILE.skills.add, "skill", PROFILE.skills.name], [X.addLanguage, "language", X.language], [X.addCert, "certificate", X.certName], [X.addProject, "project", X.projectName], [PROFILE.roles.add, "role", PROFILE.roles.title], [PROFILE.roles.addBullet, "bullet", PROFILE.roles.bulletHint]];
-    for (const [add, id, first] of lists) {
-      const before = count(id), button = screen.getAllByRole("button", { name: add })[0];
-      fireEvent.click(button); expect(count(id)).toBe(before + 1);
-      await waitFor(() => expect((document.activeElement as HTMLElement | null)?.getAttribute("aria-label") ?? (document.activeElement as HTMLTextAreaElement | null)?.placeholder).toBe(first));
-      const field = document.activeElement as HTMLElement; fireEvent.blur(field, { relatedTarget: button }); expect(count(id)).toBe(before + 1); /* focus moving to the Add button keeps the blank row */ fireEvent.click(button); fireEvent.click(button); expect(count(id)).toBe(before + 1); // a second press only goes back to the blank row
-      await waitFor(() => expect(document.activeElement).toBe(field));
+  it("Add opens an inline editor for the new item; Cancel on a new, still blank item takes it away again, in every list", async () => {
+    await openProfile(createMockBridge("jobs"), "edit"); const S = PROFILE.see;
+    for (const [add, id] of [[S.addRole, "fact-role"], [S.addSkill, "fact-skill"], [S.addStudy, "fact-study"], [S.addLanguage, "fact-language"], [S.addCert, "fact-cert"], [S.addProject, "fact-project"]] as const) {
+      const before = screen.queryAllByTestId(id).length; fireEvent.click(screen.getByRole("button", { name: add })); expect(screen.queryAllByTestId(id).length).toBe(before + 1);
+      fireEvent.click(screen.getByRole("button", { name: S.cancel })); expect(screen.queryAllByTestId(id).length).toBe(before);
     }
-    // (the blank row of the list before is removed as focus moves on: leaving a blank row removes it)
-    fireEvent.click(screen.getByRole("button", { name: PROFILE.roles.add })); const roles = screen.getAllByTestId("role"); expect(roles.length).toBe(2);
-    expect(within(roles[1]).queryAllByTestId("bullet").length).toBe(0); // a new role is made with no achievements: "Add something you did" adds the first
+    fireEvent.click(screen.getAllByTestId("add-bullet")[0]); const n = screen.getAllByTestId("fact-bullet").length; fireEvent.click(screen.getByRole("button", { name: S.cancel })); expect(screen.getAllByTestId("fact-bullet").length).toBe(n - 1);
   });
-  it("a blank row survives the autosave wait while it has focus, is never shown as Saved, and removes itself when it is left empty", async () => {
-    const bridge = createMockBridge("jobs"); const saves: any[] = [];
-    const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save") saves.push(req.profile); return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    const X = PROFILE.dna.extras;
-    for (const [add, id, label] of [[X.addLanguage, "language", X.language], [X.addCert, "certificate", X.certName], [X.addProject, "project", X.projectName], [PROFILE.skills.add, "skill", PROFILE.skills.name], [PROFILE.education.add, "education", PROFILE.education.text]] as const) {
-      const before = screen.queryAllByTestId(id).length;
-      fireEvent.click(screen.getByRole("button", { name: add })); const box = screen.getAllByLabelText(label).find((e) => e.closest(`[data-testid="${id}"]`) && !(e as HTMLInputElement).value) as HTMLElement; box.focus();
-      await act(async () => { await new Promise((r) => setTimeout(r, 1200)); }); // longer than the 800 ms autosave wait
-      expect(screen.queryAllByTestId(id).length).toBe(before + 1); expect(document.activeElement).toBe(box); expect(screen.queryByText(PROFILE.saved)).toBeNull(); expect(saves.length).toBe(0);
-      fireEvent.blur(box); expect(screen.queryAllByTestId(id).length).toBe(before);
-    }
-    // moving from one box of a row to another box of the same row does not count as leaving it
-    fireEvent.click(screen.getByRole("button", { name: X.addCert })); const cert = screen.getByTestId("certificate"); const issuer = within(cert).getByLabelText(X.issuer);
-    fireEvent.blur(within(cert).getByLabelText(X.certName), { relatedTarget: issuer }); expect(screen.queryAllByTestId("certificate").length).toBe(1);
-    fireEvent.change(within(cert).getByLabelText(X.certName), { target: { value: "First aid" } }); fireEvent.blur(within(cert).getByLabelText(X.certName)); expect(screen.queryAllByTestId("certificate").length).toBe(1); // typed in: it stays
-    await waitFor(() => expect(saves.length).toBe(1), { timeout: 4000 });
+  it("Edit and Remove are on every item and show on hover or focus; Edit is inline, Done keeps the change and Cancel drops it", async () => {
+    const saves: any[] = []; await openProfile(spyOn(createMockBridge("jobs"), (ch, req) => { if (ch === "profile:save") saves.push(structuredClone(req.profile)); }), "edit"); const S = PROFILE.see;
+    const item = screen.getAllByTestId("fact-skill")[0]; expect(item.getAttribute("tabindex")).toBe("0"); // reachable by keyboard: focusing it reveals the buttons (the stylesheet shows them on :hover and :focus-within)
+    expect(within(item).getByRole("button", { name: S.editAria("Google Analytics") })).toBeTruthy(); expect(within(item).getByRole("button", { name: S.removeAria("Google Analytics") })).toBeTruthy();
+    fireEvent.click(within(item).getByRole("button", { name: S.editAria("Google Analytics") })); fireEvent.change(screen.getByLabelText(S.skill), { target: { value: "GA4" } }); fireEvent.click(screen.getByRole("button", { name: S.cancel }));
+    expect(screen.getAllByTestId("fact-skill")[0].textContent).toContain("Google Analytics"); await act(async () => { await new Promise((r) => setTimeout(r, 1100)); }); expect(saves.length).toBe(0); // Cancel changed nothing and saved nothing
+    fireEvent.click(within(screen.getAllByTestId("fact-skill")[0]).getByRole("button", { name: S.editAria("Google Analytics") })); fireEvent.change(screen.getByLabelText(S.skill), { target: { value: "GA4" } }); fireEvent.click(screen.getByRole("button", { name: S.done }));
+    await waitFor(() => expect(saves.length).toBe(1), { timeout: 4000 }); expect(saves[0].skills[0]).toMatchObject({ name: "GA4", status: "verified" });
   }, 30000);
-  it("nothing blank is ever sent in profile:save: no blank study, skill, language, certificate or project, no role without a title or company, no achievement without text", async () => {
-    const bridge = createMockBridge("jobs"); const saves: any[] = [];
-    const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save") saves.push(structuredClone(req.profile)); return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    const X = PROFILE.dna.extras;
-    for (const n of [PROFILE.education.add, PROFILE.skills.add, X.addLanguage, X.addCert, X.addProject, PROFILE.roles.add, PROFILE.roles.addBullet]) fireEvent.click(screen.getAllByRole("button", { name: n })[0]);
-    const newRole = screen.getAllByTestId("role").at(-1)!; fireEvent.change(within(newRole).getByLabelText(PROFILE.roles.title), { target: { value: "Only a title" } }); // no company yet
-    fireEvent.change(within(screen.getByTestId("language")).getByLabelText(X.language), { target: { value: "Welsh" } });
-    fireEvent.change(within(screen.getByTestId("project")).getByLabelText(X.projectName), { target: { value: "Half a project" } }); // no description yet
+  it("nothing blank is ever sent in profile:save: an item still being filled in is not saved until Done, and a role without a company never is", async () => {
+    const saves: any[] = []; await openProfile(spyOn(createMockBridge("jobs"), (ch, req) => { if (ch === "profile:save") saves.push(structuredClone(req.profile)); }), "edit"); const S = PROFILE.see, X = PROFILE.dna.extras;
+    fireEvent.click(screen.getByRole("button", { name: S.addRole })); fireEvent.change(screen.getByLabelText(PROFILE.roles.title), { target: { value: "Only a title" } });
+    expect((screen.getByRole("button", { name: S.done }) as HTMLButtonElement).disabled).toBe(true); // no company yet
+    fireEvent.click(screen.getByRole("button", { name: S.cancel }));
+    fireEvent.click(screen.getByRole("button", { name: S.addLanguage })); fireEvent.change(screen.getByLabelText(X.language), { target: { value: "Welsh" } }); fireEvent.click(screen.getByRole("button", { name: S.done }));
+    fireEvent.click(screen.getByRole("button", { name: S.addProject })); fireEvent.change(screen.getByLabelText(X.projectName), { target: { value: "Half a project" } });
+    expect((screen.getByRole("button", { name: S.done }) as HTMLButtonElement).disabled).toBe(true); // no description yet
     fireEvent.change(screen.getByLabelText("City"), { target: { value: "York" } });
     await waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 4000 });
-    for (const p of saves) {
-      expect(p.education.every((e: any) => e.text.trim())).toBe(true); expect(p.skills.every((x: any) => x.name.trim())).toBe(true);
-      expect(p.extras.languages.map((x: any) => x.name)).toEqual(["Welsh"]); expect(p.extras.certifications).toEqual([]); expect(p.extras.projects).toEqual([]);
-      expect(p.roles.every((r: any) => r.title.trim() && r.company.trim() && r.bullets.every((b: any) => b.text.trim()))).toBe(true); expect(p.roles.length).toBe(1); expect(p.roles[0].bullets.length).toBe(4);
-    }
-    expect(screen.getAllByTestId("role").length).toBe(2); expect(screen.getAllByTestId("bullet").length).toBe(5); // the page still shows every row the user has started
+    for (const p of saves) { expect(p.extras.languages.map((x: any) => x.name)).toEqual(["Welsh"]); expect(p.extras.projects).toEqual([]); expect(p.roles.length).toBe(1); expect(p.roles.every((r: any) => r.title.trim() && r.company.trim())).toBe(true); }
   });
-  it("Skills are a plain list of chips: no group box, no group headings and no number badge; a stored group stays in the data", async () => {
+  it("Skills are listed with Edit and Remove: no group box, no group headings and no number badge; a stored group stays in the data", async () => {
     const bridge = createMockBridge("jobs"); let saved: any = null;
     const spy: CvAppBridge = { on: bridge.on, invoke: (async (ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; if (ch === "profile:get") { const r: any = await (bridge.invoke as any)(ch, req); const pr = structuredClone(r.data.profile); pr.skills[0].group = "Tools"; return { ...r, data: { ...r.data, profile: pr } }; } return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    const chips = screen.getAllByTestId("skill"); expect(chips.length).toBe(2);
-    for (const c of chips) { expect(c.querySelectorAll("input").length).toBe(1); expect(c.querySelector(".chip-evidence")).toBeNull(); }
+    await openProfile(spy, "edit");
+    const chips = screen.getAllByTestId("fact-skill"); expect(chips.length).toBe(2);
     expect(screen.queryByText("Other skills")).toBeNull(); expect(screen.queryByLabelText(/^Group/)).toBeNull(); expect(screen.queryByText("Tools")).toBeNull();
+    expect(within(chips[1]).getByTestId("needs-look").textContent).toContain("Needs a look"); // Copywriting is waiting for a look
     fireEvent.change(screen.getByLabelText("City"), { target: { value: "York" } }); await waitFor(() => expect(saved).not.toBeNull(), { timeout: 4000 });
     expect(saved.skills[0].group).toBe("Tools");
   });
@@ -460,11 +430,8 @@ describe("My profile", () => {
     expect(saved.focusTypes.map((f: any) => f.id)).toEqual([7]); expect(saved.doNotUse.map((x: any) => x.text)).toEqual(["rockstar"]); expect(saved.roles[0].bullets[0].onlyForFocus).toEqual([7]);
   });
   it("a story the user writes is trusted at once and saved as theirs", async () => {
-    const bridge = createMockBridge("jobs"); let saved: any = null;
-    const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save") saved = req.profile; return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    fireEvent.click(screen.getAllByRole("button", { name: PROFILE.dna.addStory })[0]); fireEvent.change(screen.getAllByLabelText(PROFILE.roles.story)[0], { target: { value: "I turned the team around." } });
+    let saved: any = null; await openProfile(spyOn(createMockBridge("jobs"), (ch, req) => { if (ch === "profile:save") saved = req.profile; }), "edit");
+    fireEvent.click(within(screen.getAllByTestId("fact-role")[0]).getAllByRole("button", { name: PROFILE.see.editAria("Marketing Executive at Acme Retail") })[0]); fireEvent.change(screen.getByLabelText(PROFILE.roles.story), { target: { value: "I turned the team around." } }); fireEvent.click(screen.getByRole("button", { name: PROFILE.see.done }));
     await waitFor(() => expect(saved).not.toBeNull(), { timeout: 4000 });
     expect(saved.roles[0].story).toEqual({ text: "I turned the team around.", status: "verified" });
   });
@@ -649,12 +616,11 @@ describe("leaving My profile", () => {
 });
 
 describe("small profile and sign-in details", () => {
-  it("a role that ends before it starts is explained and is not saved; a bad month is explained", async () => {
-    render(<App bridge={createMockBridge("jobs")} />);
-    fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
+  it("a role that ends before it starts is explained and cannot be kept; a bad month is explained", async () => {
+    await openProfile(createMockBridge("jobs"), "edit");
+    fireEvent.click(within(screen.getAllByTestId("fact-role")[0]).getAllByRole("button", { name: PROFILE.see.editAria("Marketing Executive at Acme Retail") })[0]);
     fireEvent.click(screen.getByLabelText("I still work here")); fireEvent.change(screen.getByLabelText("End year"), { target: { value: "2010" } }); fireEvent.change(screen.getByLabelText("End month"), { target: { value: "1" } });
-    expect((await screen.findByTestId("date-problem")).textContent).toContain("ends before it starts");
-    expect((await screen.findByTestId("errors", {}, { timeout: 4000 })).textContent).toContain("ends before it starts");
+    expect((await screen.findByTestId("date-problem")).textContent).toContain("ends before it starts"); expect((screen.getByRole("button", { name: PROFILE.see.done }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("End year"), { target: { value: "2024" } }); fireEvent.change(screen.getByLabelText("End month"), { target: { value: "13" } });
     expect((await screen.findByTestId("date-problem")).textContent).toContain("1 to 12");
   });
@@ -686,7 +652,8 @@ describe("usage, delete jobs only, restore from a copy", () => {
 });
 
 describe("CV import", () => {
-  const openImport = async (scenario = "noprofile") => { render(<App bridge={createMockBridge(scenario)} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile"); fireEvent.click(await screen.findByTestId("import-open")); await screen.findByTestId("import-cv"); };
+  // The CV import is the first-run guide's: My profile no longer has a "Start from your CV" button, so the page is opened the way the guide opens it (import ready).
+  const openImport = async (scenario = "noprofile", bridge: CvAppBridge = createMockBridge(scenario)) => { render(<Profile bridge={bridge} autoImport />); await screen.findByTestId("profile"); await screen.findByTestId("import-cv"); };
   it("explains what is sent before anything is: the first-import caveat is shown, and the button stays off until there is text", async () => {
     await openImport(); expect(screen.getByTestId("import-cv").textContent).toContain("Before sending your CV text, Truefit hides names and contact details it can recognise. Unrecognised details, including a personal website, may still be sent");
     const go = screen.getByRole("button", { name: "Find my jobs and skills" }) as HTMLButtonElement; expect(go.disabled).toBe(true);
@@ -700,13 +667,13 @@ describe("CV import", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find my jobs and skills" }));
     const note = await screen.findByTestId("import-note"); expect(note.textContent).toContain("Added 1 job, 2 achievements, 1 skill and 0 education lines from your CV"); expect(note.textContent).toContain("Needs a look"); expect(note.textContent).toContain("1 item wasn't found word for word");
     expect(screen.queryByTestId("save")).toBeNull();
-    expect((await screen.findAllByTestId("review-card")).some((c) => /1 achievement waiting for a look/.test(c.textContent ?? ""))).toBe(true); expect(screen.getAllByTestId("bullet").length).toBeGreaterThan(1);
+    expect((await screen.findAllByTestId("review-card")).some((c) => /1 achievement waiting for a look/.test(c.textContent ?? ""))).toBe(true); fireEvent.click(screen.getByTestId("view-edit")); expect(screen.getAllByTestId("fact-bullet").length).toBeGreaterThan(1);
   });
   it("edits not saved yet are saved BEFORE the import runs, so the import can never overwrite them", async () => {
     const bridge = createMockBridge("jobs"); const order: string[] = [];
     const spy: CvAppBridge = { on: bridge.on, invoke: ((ch: string, req: any) => { if (ch === "profile:save" || ch === "profile:import") order.push(ch); return (bridge.invoke as any)(ch, req); }) as never };
-    render(<App bridge={spy} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile");
-    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Leeds, edited" } }); fireEvent.click(await screen.findByTestId("import-open"));
+    await openImport("jobs", spy);
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "Leeds, edited" } });
     fireEvent.click(screen.getByRole("button", { name: "Choose a file…" })); await waitFor(() => expect((screen.getByLabelText("Paste the text of your CV") as HTMLTextAreaElement).value.length).toBeGreaterThan(20));
     fireEvent.click(screen.getByRole("button", { name: "Find my jobs and skills" })); await screen.findByTestId("import-note");
     expect(order).toEqual(["profile:save", "profile:import"]);
@@ -715,9 +682,10 @@ describe("CV import", () => {
 
 describe("My profile page", () => {
   const openRaw = async (scenario = "jobs") => { render(<App bridge={createMockBridge(scenario)} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile"); };
-  it("opens on the page: what Claude can use at a glance, the editable fields, the role written as a sentence, and no persona view button", async () => {
-    await openRaw(); expect(screen.getByTestId("dna-stats").textContent).toMatch(/Verified, used for your jobs and CVs/); expect(screen.getByLabelText("Full name")).toBeTruthy(); expect(screen.getByTestId("role").textContent).toContain("I work as");
-    expect(screen.queryByTestId("edit-done")).toBeNull(); expect(screen.queryByText("Persona view")).toBeNull();
+  it("opens on the page: what Claude can use at a glance, the editable fields, Talk first, and no persona view button; See and edit lists the role", async () => {
+    await openRaw(); expect(screen.getByTestId("dna-stats").textContent).toMatch(/Verified, used for your jobs and CVs/); expect(screen.getByLabelText("Full name")).toBeTruthy(); expect(screen.getByTestId("talk")).toBeTruthy(); expect(screen.queryAllByTestId("fact-role").length).toBe(0);
+    fireEvent.click(screen.getByTestId("view-edit")); expect(screen.queryByTestId("talk")).toBeNull(); expect(screen.getByTestId("fact-role").textContent).toContain("Marketing Executive");
+    expect(screen.queryByTestId("edit-done")).toBeNull(); expect(screen.queryByText("Persona view")).toBeNull(); expect(screen.queryByTestId("import-open")).toBeNull(); // no "Start from your CV" button on My profile
   });
   it("a profile with no roles opens in the editor too", async () => {
     await openRaw("noprofile"); expect(screen.getByLabelText("Full name")).toBeTruthy();

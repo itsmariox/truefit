@@ -36,8 +36,9 @@ export { proposeName } from "./profile-import.ts";
 
 // ---------- the merge ----------
 const metaCv = (sourceId: string, trust: "trusted" | "review", now: string): Meta => ({ origin: "cv", trust, addedAt: now, sourceId });
-export function mergeImportV2(prev: Profile2, raw: Raw, rawCv: string, o: { label: string; now: string }): ImportResultV2 {
-  const L = IMPORT_LIMITS, out: Profile2 = JSON.parse(JSON.stringify(prev)), masked = maskForImport(rawCv), source = norm(masked);
+// `maskedText`: the masked CV text to match against and to fingerprint, when the caller already holds it (Talk masks the WHOLE CV, so facts past the first 60,000 characters are matched like the rest).
+export function mergeImportV2(prev: Profile2, raw: Raw, rawCv: string, o: { label: string; now: string; maskedText?: string }): ImportResultV2 {
+  const L = IMPORT_LIMITS, out: Profile2 = JSON.parse(JSON.stringify(prev)), masked = o.maskedText ?? maskForImport(rawCv), source = norm(masked);
   const textHash = createHash("sha256").update(masked).digest("hex");
   let src: Source | undefined = out.sources.find((s) => s.textHash === textHash); const duplicateSource = !!src;
   if (!src) { src = { id: `src-${textHash.slice(0, 8)}`, kind: "cv", label: o.label.slice(0, 80) || "CV", addedAt: o.now, textHash, text: masked }; out.sources.push(src); }

@@ -67,7 +67,10 @@ const personalHosts = (raw: string, name: string | null): string[] => {
   return [...hosts]; // personal evidence only: a host that carries the name. The work email's host is NOT personal (an employer's address in the experience stays)
 };
 // `before`: the privacy-list masker. It runs on the WHOLE text after the name and personal-site hints were read from the ORIGINAL text, and before the cut to the limit.
-export function maskForImport(raw: string, o: { header?: boolean; before?: (t: string) => string } = {}): string { // header: false for one fact on its own (it is not the top of a CV)
+export const maskForImport = (raw: string, o: { header?: boolean; before?: (t: string) => string } = {}): string => maskCvText(raw, o, IMPORT_LIMITS.chars);
+// The same masking with NO cut (Talk): the hints (name, personal sites) come from the COMPLETE original text, the whole of it is masked, and the caller then splits the masked text into sections.
+export const maskCvFull = (raw: string, o: { header?: boolean; before?: (t: string) => string } = {}): string => maskCvText(raw, o, Infinity);
+function maskCvText(raw: string, o: { header?: boolean; before?: (t: string) => string }, cap: number): string { // header: false for one fact on its own (it is not the top of a CV)
   let seen = 0, header = o.header ?? true;
   const text = String(raw).replace(/\r/g, ""), first = o.header !== false, found = first ? findName(text) : null, name = found?.name ?? null, hosts = first ? personalHosts(text, name) : [];
   let nameMasked = false; // only the guessed name LINE in the header block is masked: an unconfirmed guess never drives masking of its words elsewhere
@@ -76,7 +79,7 @@ export function maskForImport(raw: string, o: { header?: boolean; before?: (t: s
     if (header && (!t.trim() ? seen > 0 : SECTION.test(t))) header = false; // the header ends at the first blank line or the first section title
     if (header && t.trim() && ++seen <= HEADER_LINES && !ROLE_LINE.test(t)) t = t.replace(ADDRESS, "[link]");
     return t;
-  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().replace(/^[\s\S]*$/, (all) => (o.before ? o.before(all) : all).slice(0, IMPORT_LIMITS.chars));
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim().replace(/^[\s\S]*$/, (all) => (o.before ? o.before(all) : all).slice(0, cap));
 }
 
 type Raw = { roles?: unknown; skills?: unknown; education?: unknown };

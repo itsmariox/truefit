@@ -29,6 +29,7 @@ export const oneOf = <T extends string>(...values: T[]): Validator<T> => (x) => 
 export const jsonObject = (maxChars: number): Validator<Record<string, unknown>> => (x) => { if (!isRecord(x)) return INVALID; try { return JSON.stringify(x).length <= maxChars ? x : INVALID; } catch { return INVALID; } };
 export const optional = <T,>(v: Validator<T>): Validator<T | undefined> => (x) => (x === undefined ? undefined : v(x));
 export const boolean: Validator<boolean> = (x) => (typeof x === "boolean" ? x : INVALID);
+export const arrayOf = <T,>(v: Validator<T>, max: number): Validator<T[]> => (x) => { if (!Array.isArray(x) || x.length > max) return INVALID; const out: T[] = []; for (const y of x) { const r = v(y); if (r === INVALID) return INVALID; out.push(r as T); } return out; };
 
 // ---------- requests the page may make (page asks, main answers) ----------
 // What the page is shown. The main process builds the wording from the approved message catalogue; the page only displays it (a button is an id plus its label).
@@ -79,6 +80,15 @@ export type CreateJobOutcome =
   | { outcome: "created"; job: UiJobRow }
   | { outcome: "duplicate"; existing: UiJobRow; held?: boolean }
   | { outcome: "refused"; reason: "no_profile" | "profile_incomplete" | "too_long" | "empty" | "link_failed" | "not_ready" | "too_short" | "not_a_job"; missing: string[] };
+// ---- Talk (My profile) ----
+export type UiTalkChange = { action: "add" | "edit" | "remove"; what: string; where: string | null; before: string | null; after: string | null; affected: string[]; from: string | null; needsLook: boolean };
+export type UiTalkProposal = { id: string; status: "pending" | "saved" | "discarded" | "stale" | "expired"; changes: UiTalkChange[]; notes: string[]; files: string[] };
+export type UiTalkMessage = { id: number; role: "user" | "assistant"; text: string; files: string[]; proposal: UiTalkProposal | null };
+export type TalkView = { messages: UiTalkMessage[]; busy: boolean };
+export type TalkAttached = { token: string; name: string };
+export type TalkPick = { files: TalkAttached[]; refused: { name: string; reason: "too_big" | "unsupported" | "unreadable" | "empty" }[] };
+export type TalkSendResult = { status: "ok"; view: TalkView } | { status: "refused"; reason: "busy" | "empty" | "privacy" | "claude" | "cancelled" | "file"; message: UiMessage | null; view: TalkView };
+export type TalkSaveResult = { status: "saved"; already: boolean; saved: number; profile: Record<string, unknown> | null; updatedAt: string | null; view: TalkView } | { status: "refused"; reason: "stale" | "gone" | "refused"; message: string; view: TalkView };
 export type UiUpdate = { current: string; result: "none" | "up_to_date" | "available" | "failed"; checkedAt: string | null; latest: string | null };
 export type AppInfo = { name: string; version: string; platform: string; packaged: boolean };
 export const channels = {
@@ -127,6 +137,13 @@ export const channels = {
   "voice:mic": { request: none, description: "ask macOS for permission to use the microphone (it shows its own question the first time) and say what the answer is" },
   "voice:transcribe": { request: object({ audio: string(1_400_000, 4) }), description: "turn a recording (16 kHz mono, 16-bit, base64) into text on this Mac with the bundled speech model; the audio is never stored and never leaves the computer" },
   "profile:save": { request: object({ profile: jsonObject(400_000), baseUpdatedAt: optional(string(40)) }), description: "validate and save the whole profile (the engine's own checks run in the main process); refused when baseUpdatedAt is older than the stored profile (it changed in the meantime, for example by an import)" },
+  // ---- Talk (My profile) ----
+  "talk:get": { request: none, description: "the saved conversation on My profile, with each suggestion's card" },
+  "talk:pick": { request: none, description: "choose one or more CV files (PDF, Word, text, Markdown) in the open dialog; the page gets back a short-lived token and the file name for each, never a path" },
+  "talk:send": { request: object({ text: string(8000), tokens: arrayOf(string(80, 1), 6) }), description: "say something (typed or dictated) and/or attach the files the tokens stand for; files are read here, contact details removed, and nothing is saved: a suggestion comes back as a card" },
+  "talk:cancel": { request: none, description: "stop the message being read now; nothing is written" },
+  "talk:save": { request: object({ id: string(80, 1) }), description: "Save a suggestion: the profile revision is rechecked and the suggestion used up together with the profile write (applied once)" },
+  "talk:discard": { request: object({ id: string(80, 1) }), description: "Not this: empty a suggestion and any staged file data; the conversation stays" },
   // ---- updates ----
   "updates:status": { request: none, description: "what the last check for a newer version found (the check itself runs in the main process)" },
   "updates:open": { request: none, description: "open the download of the newer version found by the last check in the browser (the address never comes from the page)" },
@@ -150,6 +167,7 @@ export type ResponseMap = {
   "access:get": AccessView; "access:test": ActionResult;
   "history:search": UiHistory; "history:summary": UiSummary; "settings:get": UiSettings; "settings:set": SettingsSaveResult; "data:export": ExportResult; "data:saveText": SaveTextResult; "data:delete": { deleted: boolean; warnings: string[] }; "data:deleteJobs": { deleted: boolean; jobs: number }; "data:importPick": ImportPick; "data:importConfirm": { imported: boolean };
   "telegram:status": UiTelegram; "telegram:saveToken": { ok: boolean; botName: string | null; reason: string | null; status: UiTelegram }; "telegram:pair": UiTelegram; "telegram:cancelPair": UiTelegram; "telegram:disconnect": UiTelegram;
+  "talk:get": TalkView; "talk:pick": TalkPick; "talk:send": TalkSendResult; "talk:cancel": { cancelled: boolean }; "talk:save": TalkSaveResult; "talk:discard": { discarded: boolean; message: string | null; view: TalkView };
   "profile:get": ProfileView; "profile:overview": ProfileOverview; "profile:card": ProfileCardResult; "voice:mic": { access: "granted" | "denied" | "restricted" | "unknown" }; "voice:transcribe": VoiceResponse; "profile:save": ProfileSaveResult; "updates:status": UiUpdate; "updates:open": { opened: boolean }; "profile:import": ProfileImportResult; "profile:importFile": ImportFileResult;
   "jobs:list": UiJobRow[]; "jobs:get": UiJobDetail | null; "jobs:create": CreateJobOutcome; "jobs:analyse": { queued: boolean; reason: string | null; note?: string | null }; "jobs:resume": { queued: boolean; reason: string | null; note?: string | null }; "jobs:build": { queued: boolean; reason: string | null; note?: string | null }; "jobs:extra": { queued: boolean; reason: string | null; note?: string | null }; "jobs:openPdf": { opened: boolean }; "jobs:reveal": { shown: boolean }; "jobs:skip": { skipped: boolean };
   "access:signIn": { started: boolean }; "access:cancelSignIn": { cancelled: boolean }; "access:submitCode": { accepted: boolean }; "access:chooseProvider": AccessView; "access:signOut": { cleared: boolean; revoked: boolean };
@@ -173,4 +191,6 @@ export const EVENT_NAMES: EventName[] = ["app:visibility", "access:signin", "acc
 export interface CvAppBridge {
   invoke<C extends ChannelName>(channel: C, request?: RequestOf<C>): Promise<Result<ResponseOf<C>>>;
   on<E extends EventName>(event: E, listener: (payload: EventMap[E]) => void): () => void;
+  // Files dropped on the Talk box: the preload reads each File's real location with Electron's own call and hands it to the main process, which answers with tokens (never a path). Only a real File works.
+  dropFiles?(files: File[]): Promise<Result<TalkPick>>;
 }

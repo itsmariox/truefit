@@ -22,6 +22,9 @@ const data = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-")), claudeDir = mkdt
 const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkg", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_FAKE_CLAUDE: "1", CVAPP_CLAUDE_BINARY: path.join(appDir, "e2e", "fake-claude-cli.sh"), CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json") } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
 check("the test bundle holds the fake Claude and an UNPACKED Claude program; the release bundle (checked at build time) holds no test hooks", info.hasFake === true && info.claudeUnpacked === true);
 const saveDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-save-")); env.CVAPP_SAVE_DIR = saveDir; const cvDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-pkg-cv-")), cvFile = path.join(cvDir, "cv.txt"); writeFileSync(cvFile, "Marketing Executive, Acme Retail, 2020 to now. Ran weekly email campaigns and reported in Google Analytics. Skills: email marketing, analytics, paid search. BA Marketing, 2019. ".repeat(3)); env.CVAPP_CV_FILE = cvFile; // tests only: "Save as ..." writes here instead of opening a dialog (ignored by a release app)
+// Talk: two CVs the pretend file dialog hands over (the real dialog cannot be driven); the same layout the fake reader understands.
+const talkCv = (title: string, role2: string) => `Jane Exampleperson\njane@example.test | +44 7700 900111\n\nExperience\n${title} at Zeta Corp 2019 - 2022\n- Built the billing system for 40000 customers\n- Cut invoice errors by half\n${role2}\nSkills: Go, SQL\n`;
+const talkA = path.join(cvDir, "cv-one.txt"), talkB = path.join(cvDir, "cv-two.txt"); writeFileSync(talkA, talkCv("Senior Engineer", "Engineer at Yarrow Ltd 2016 - 2019\n- Wrote the first mobile app")); writeFileSync(talkB, talkCv("Lead Engineer", "Principal at Xenon 2023 - Present\n- Designed the event pipeline")); env.CVAPP_CV_FILES = `${talkA}|${talkB}`;
 const app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
 try {
   const page = await app.firstWindow();
@@ -88,6 +91,32 @@ try {
   await page.click('.set-nav-item:has-text("Your data")'); await page.waitForSelector('button:has-text("Delete everything now")');
   check('Your data: the boxes quote the exact phrases (Type "delete jobs", Type "delete everything") and both delete buttons are the shared danger button, the same height as the others', (await page.locator('input[placeholder=\'Type "delete jobs"\']').count()) === 1 && (await page.locator('input[placeholder=\'Type "delete everything"\']').count()) === 1 && (await page.locator('button.btn.btn-danger').count()) >= 2);
   await shot(page, "05-settings-your-data");
+  const stored = async () => JSON.stringify((await page.evaluate(() => (window as any).cvapp.invoke("profile:get"))).data.profile);
+  // ---- My profile: Talk and See and edit (real window, real main process, fake Claude) ----
+  await page.click('button[aria-label="My profile"]'); await page.waitForSelector('[data-testid="talk"]', { timeout: 30000 });
+  check("My profile opens on Talk, says what is sent and that recordings stay on this Mac, and offers a mic, an attach button and a drop target", /Recordings stay on this Mac/.test(await page.textContent('[data-testid="talk-privacy"]') ?? "") && (await page.locator('[data-testid="talk-attach"]').count()) === 1 && (await page.locator('[data-testid="talk-input"]').count()) === 1);
+  await page.fill('[data-testid="talk-input"]', "At Acme I grew sign-ups by 40%."); await page.click('[data-testid="talk-send"]'); await page.waitForSelector('[data-testid="proposal-card"][data-status="pending"]', { timeout: 60000 });
+  const pcard = await page.textContent('[data-testid="proposal-card"]') ?? "";
+  check("a message gets a card with the exact before and after, and nothing is saved until Save", /Before/.test(pcard) && /After/.test(pcard) && /40% rise in sign-ups/.test(pcard) && !(await stored()).includes("40% rise"));
+  await shot(page, "10-talk-proposal-card");
+  await page.click('[data-testid="proposal-save"]'); await page.waitForSelector('[data-testid="proposal-card"][data-status="saved"]', { timeout: 30000 });
+  check("Save writes it once (the stored profile has the new words as the person's own) and the card says Saved", (await stored()).includes("40% rise"));
+  await page.click('[data-testid="talk-attach"]'); await page.waitForSelector('[data-testid="talk-file"]'); await page.click('[data-testid="talk-send"]');
+  await page.waitForSelector('[data-testid="proposal-card"][data-status="pending"]', { timeout: 60000 });
+  const files = await page.textContent('[data-testid="talk"]') ?? "";
+  check("two CVs attached at once are read as one suggestion: the file name is on each item, the CVs' disagreement is called out, and the profile is not changed until Save", /cv-one\.txt/.test(files) && /cv-two\.txt/.test(files) && /To look at after saving/.test(files) && !(await stored()).includes("Xenon"));
+  await shot(page, "11-talk-attached-cvs-card");
+  await page.click('[data-testid="proposal-discard"]'); await page.waitForSelector('[data-testid="proposal-card"][data-status="discarded"]');
+  await page.click('[data-testid="view-edit"]'); await page.waitForSelector('[data-testid="facts-view"]');
+  const row = page.locator('[data-testid="fact-bullet"]').first(); await row.hover(); await page.waitForTimeout(250);
+  check("See and edit: hovering an item shows Edit and Remove", (await row.locator(".fact-actions").evaluate((e: Element) => getComputedStyle(e).opacity)) === "1");
+  await shot(page, "12-see-and-edit-hover");
+  await page.mouse.move(0, 0); await page.locator('[data-testid="fact-skill"]').first().focus(); await page.waitForTimeout(250);
+  check("See and edit: keyboard focus on an item shows Edit and Remove too", (await page.locator('[data-testid="fact-skill"]').first().locator(".fact-actions").evaluate((e: Element) => getComputedStyle(e).opacity)) === "1");
+  await shot(page, "13-see-and-edit-focus");
+  await page.locator('[data-testid="fact-role"]').first().getByRole("button", { name: /^Remove/ }).first().click(); await page.waitForSelector('[data-testid="role-confirm"]');
+  check("removing a role first says how many achievements go with it", /also removes \d+ achievement/.test(await page.textContent('[data-testid="role-confirm"]') ?? ""));
+  await shot(page, "14-see-and-edit-remove-role"); await page.click('[data-testid="role-confirm"] >> text=Keep it');
   const hook = await app.evaluate(() => typeof (globalThis as any).__cvappCore);
   check("the development hook that exposes the core to tests does not exist in a packaged app", hook === "undefined");
   const exited = new Promise<number | null>((res) => { const p = app.process(); if (p.exitCode !== null) res(p.exitCode); else p.on("exit", (c) => res(c)); });

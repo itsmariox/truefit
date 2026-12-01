@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import axe from "axe-core";
 import { App } from "../src/renderer/App.tsx";
+import { Profile } from "../src/renderer/Profile.tsx";
+import { CvUpload } from "../src/renderer/CvUpload.tsx";
 import { createMockBridge } from "../src/renderer/preview/mock-bridge.ts";
 
 afterEach(cleanup);
@@ -35,9 +37,17 @@ describe("accessibility (axe)", () => {
     await go("History"); await screen.findByTestId("history"); await waitFor(() => expect(screen.getAllByTestId("history-row").length).toBeGreaterThan(0)); expect(await violations()).toEqual([]);
     await go("Settings"); await screen.findByTestId("settings"); await screen.findByLabelText("Bot token"); expect(await violations()).toEqual([]);
   });
-  it("My profile: the whole page, with the import open", async () => {
+  it("My profile: Talk, and See and edit with editors open", async () => {
     render(<App bridge={createMockBridge("jobs")} />); await go("My profile"); await screen.findByTestId("profile");
-    await screen.findAllByTestId("review-card"); expect(await violations()).toEqual([]); for (const n of ["Add a language", "Add a certificate", "Add a project"]) fireEvent.click(screen.getByRole("button", { name: n })); expect(await violations()).toEqual([]); fireEvent.click(await screen.findByTestId("import-open")); await screen.findByTestId("import-cv"); expect(await violations()).toEqual([]);
+    await screen.findAllByTestId("review-card"); expect(await violations()).toEqual([]); fireEvent.click(screen.getByTestId("view-edit")); expect(await violations()).toEqual([]); for (const n of ["Add a language", "Add a certificate", "Add a project"]) { fireEvent.click(screen.getByRole("button", { name: n })); expect(await violations()).toEqual([]); fireEvent.click(screen.getByRole("button", { name: "Cancel" })); }
+  });
+  it("the CV import the first-run guide uses: its own screen (file chooser and the privacy line) and the import box on My profile, open", async () => {
+    render(<CvUpload bridge={createMockBridge("noprofile")} onBusy={() => undefined} onDone={() => undefined} />); await screen.findByTestId("cv-upload"); expect(await violations()).toEqual([]); cleanup();
+    render(<Profile bridge={createMockBridge("noprofile")} autoImport />); await screen.findByTestId("import-cv"); expect(await violations()).toEqual([]);
+  });
+  it("Talk with a suggestion card, an attached file and the See and edit editors", async () => {
+    render(<App bridge={createMockBridge("talkdemo")} />); await go("My profile"); await screen.findByTestId("proposal-card"); fireEvent.click(screen.getByTestId("talk-attach")); await screen.findAllByTestId("talk-file"); expect(await violations()).toEqual([]);
+    fireEvent.click(screen.getByTestId("view-edit")); fireEvent.click(screen.getAllByRole("button", { name: /^Edit / })[0]); expect(await violations()).toEqual([]);
   });
   it("start-up problem screens", async () => {
     for (const s of ["damaged", "too-new", "upgrade-failed", "failed"]) { const { unmount } = render(<App bridge={createMockBridge(s)} />); await screen.findByTestId("startup-problem"); expect(await violations()).toEqual([]); unmount(); }

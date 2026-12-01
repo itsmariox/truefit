@@ -14,6 +14,7 @@ import { createCoreHandlers } from "./handlers.ts";
 import { createTelegramHandlers } from "./telegram-handlers.ts";
 import { createDataHandlers } from "./data-handlers.ts";
 import { createProfileHandlers } from "./profile-handlers.ts";
+import { createTalkHandlers } from "./talk-handlers.ts";
 import { createJobsHandlers, toRow } from "./jobs-handlers.ts";
 import { ElectronPdfRenderer } from "./core/electron-pdf.ts";
 import { fetchJobAd } from "../../../engine/src/fetchlink.ts";
@@ -99,6 +100,8 @@ const startCore = () => host.start();
 const updater = createUpdater({ current: app.getVersion(), fetch: (url, init) => fetch(url, init), log, openExternal: (u) => shell.openExternal(u), apiBase: TEST_BUILD ? process.env.CVAPP_UPDATE_API : undefined });
 const updatesOn = app.isPackaged && (!TEST_BUILD || !!process.env.CVAPP_UPDATE_API); // not while developing
 
+// Talk: files come from the open dialog or from a drop (see talk-handlers.ts); `CVAPP_CV_FILES` (tests only, ignored by a release app) names the files the dialog would return, separated by "|".
+const talkFiles = createTalkHandlers({ host, chooseCvFiles: async () => { if (OVERRIDES && process.env.CVAPP_CV_FILES) return process.env.CVAPP_CV_FILES.split("|").filter(Boolean); const r = await dialog.showOpenDialog(win ?? undefined as never, { title: "Choose your CVs", properties: ["openFile", "multiSelections"], filters: [{ name: "CV (PDF, Word, text or Markdown)", extensions: ["pdf", "docx", "txt", "md"] }] }); return r.canceled ? null : r.filePaths; } });
 const handlers: Handlers = {
   "updates:status": () => updater.status(),
   "updates:open": async () => ({ opened: await updater.open() }),
@@ -108,6 +111,7 @@ const handlers: Handlers = {
   ...createCoreHandlers({ host, push: { signin: (p) => push("access:signin", p), changed: (v) => push("access:changed", v) }, copy: (text) => clipboard.writeText(text) }),
   ...createVoiceHandlers({ micAccess: async () => { if (process.platform !== "darwin") return "granted"; let s = systemPreferences.getMediaAccessStatus("microphone"); if (s === "not-determined") { await systemPreferences.askForMediaAccess("microphone").catch(() => false); s = systemPreferences.getMediaAccessStatus("microphone"); } return s === "granted" ? "granted" : s === "denied" ? "denied" : s === "restricted" ? "restricted" : "unknown"; }, voice: createVoice({ onError: (e) => log(`speech to text failed: ${String((e as Error)?.message ?? e).slice(0, 300)}`), transcriber: whisperTranscriber(app.isPackaged ? path.join(process.resourcesPath, "voice", "models") : path.join(HERE, "../../voice/models")) }) }),
   ...createProfileHandlers({ host, chooseCvFile: async () => { if (OVERRIDES && process.env.CVAPP_CV_FILE) return process.env.CVAPP_CV_FILE; /* tests only: no dialog, a fixed file (ignored by a release app) */ const r = await dialog.showOpenDialog(win ?? undefined as never, { title: "Choose your CV", properties: ["openFile"], filters: [{ name: "CV (PDF, Word or text)", extensions: ["pdf", "docx", "txt", "md"] }] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; } }),
+  ...talkFiles.handlers,
   ...createTelegramHandlers({ host }),
   ...createDataHandlers({ host, version: app.getVersion(), setAppearance, jobsChanged: () => { void host.core()?.jobs.rows().then((js) => { push("jobs:changed", { rows: js.map((x) => toRow(x.job, x.sum)) }); }); },
     chooseImportFile: async () => { const r = await dialog.showOpenDialog(win ?? undefined as never, { title: "Choose an export to restore", properties: ["openFile"], filters: [{ name: "Zip file", extensions: ["zip"] }] }); return r.canceled || !r.filePaths[0] ? null : r.filePaths[0]; }, setLoginItem: (on) => { try { app.setLoginItemSettings({ openAtLogin: on }); } catch { /* not allowed in some sessions */ } }, afterDelete: () => void life.quit(),
@@ -136,6 +140,8 @@ if (life.ensureSingleInstance()) {
     s.setPermissionRequestHandler((_wc, permission, cb, details) => cb(permissionAllowed(permission, details as { mediaTypes?: string[] })));
     s.setPermissionCheckHandler((_wc, permission, _origin, details) => permissionAllowed(permission, details as { mediaType?: string }));
     s.webRequest.onHeadersReceived((details, cb) => cb({ responseHeaders: { ...details.responseHeaders, "Content-Security-Policy": [csp({ dev: !!DEV_URL, devOrigin: DEV_URL ? new URL(DEV_URL).origin : undefined })] } }));
+    // The drop channel is NOT in the page's contract: only the preload can reach it, and it only passes the real location of a File the person dropped (Electron's webUtils); the answer is tokens.
+    ipcMain.handle("talk:dropped", (e, paths: unknown) => (win && trustedSender({ isMainFrame: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url ?? "", sameWindow: e.sender === win.webContents }, APP_URL) ? { ok: true, data: talkFiles.registerDropped(paths) } : { ok: false, error: { code: "forbidden", message: "This request was not accepted." } }));
     registerIpc({ ipcMain, handlers, log, isTrusted: (e) => !!win && trustedSender({ isMainFrame: e.senderFrame === e.sender.mainFrame, url: e.senderFrame?.url ?? "", sameWindow: e.sender === win.webContents }, APP_URL) });
     createWindow(); createTray();
     void startCore();

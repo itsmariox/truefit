@@ -4,7 +4,7 @@
 import { appendFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { maskThenCap, redact } from "../checks.ts";
-import { compileMaskerCached, ownFactsOf, type OwnFacts } from "../persona.ts";
+import { compileMaskerCached, maskContacts, ownFactsOf, type OwnFacts } from "../persona.ts";
 import { profileToPersona } from "../profile.ts";
 import type { Profile, ProfilePersona } from "../profile.ts";
 import { EXIT, exitCodeFor } from "./errors.ts";
@@ -17,7 +17,7 @@ import type { ClaudeCall } from "./options.ts";
 import { createClaudeProvider } from "./claude-provider.ts";
 import { withOwnFactsMasking } from "./provider.ts";
 import type { ModelProvider, ProviderOutcome } from "./provider.ts";
-import { analystPrompt, checkerPrompt, checkerTextPrompt, coachPrompt, importerPrompt, writerPrompt } from "./prompts.ts";
+import { analystPrompt, checkerPrompt, checkerTextPrompt, coachPrompt, importerPrompt, interviewerPrompt, writerPrompt } from "./prompts.ts";
 import type { CoachMode, PromptSpec, Tone } from "./prompts.ts";
 
 // `error` (only on a failed call) tells the access layer what the Claude call said: the error type, the HTTP status, a redacted message, the credential source and, for a limit, the reset time.
@@ -40,7 +40,7 @@ export type RunnerDeps = {
 
 const read = (dir: string, f: string) => readFile(path.join(dir, f), "utf8");
 const readOpt = (dir: string, f: string) => read(dir, f).catch(() => null);
-const OUT: Record<string, (mode?: string) => string> = { analyst: () => "analysis.json", writer: () => "selection-raw.json", checker: (m) => (m === "text" ? "checker-text.json" : "checker.json"), coach: (m) => `coach-${m}.json`, importer: () => "import.json" };
+const OUT: Record<string, (mode?: string) => string> = { analyst: () => "analysis.json", writer: () => "selection-raw.json", checker: (m) => (m === "text" ? "checker-text.json" : "checker.json"), coach: (m) => `coach-${m}.json`, importer: () => "import.json", interviewer: () => "interview.json" };
 const NEEDS_AD: CoachMode[] = ["cover-note", "interview-prep", "recruiter-message", "company-brief"];
 const WITH_PROBLEMS: CoachMode[] = ["cover-note", "recruiter-message", "interview-prep"];
 
@@ -74,6 +74,7 @@ export function createSdkRunner(d: RunnerDeps): AgentRunner {
     // Every prompt builder gets the masker: each value is masked WHOLE and only then cut (maskThenCap), whatever field it fills. The files are read as they are (originals stay for local checks).
     const mask = M, ad = async () => await read(dir, "ad.md"), capAd = (t: string) => maskThenCap(t, d.config.maxAdChars, M);
     if (role === "importer") return importerPrompt({ skillsDir, cvText: await read(dir, "cv-source.txt"), mask });
+    if (role === "interviewer") return interviewerPrompt({ skillsDir, input: JSON.parse(await read(dir, "talk-input.json")), mask: (t) => maskContacts(M(t)) /* EVERY block: the person\'s details (history included) AND any email, phone or LinkedIn link, wherever it sits: a role\'s company, a review message, an earlier reply */ });
     if (role === "analyst") { await rm(path.join(dir, "ad-as-sent.txt"), { force: true }); sentAd = null; return analystPrompt({ skillsDir, ctx, adText: capAd(await ad()), mask }); }
     if (role === "writer") {
       const analysisRaw = await read(dir, "analysis.json"), analysis = modelCopy(analysisRaw, "analysis"); /* refused first, in plain words, when unreadable */

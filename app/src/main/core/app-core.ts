@@ -46,6 +46,7 @@ import { EXIT } from "../../../../engine/src/agents/errors.ts";
 import { maskForImport } from "../../../../engine/src/profile-import.ts";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
+import { createTalk } from "./talk.ts";
 import { createQueue, type QueueSnapshot, type TaskOutcome } from "./queue.ts";
 
 export type CoreDeps = {
@@ -204,7 +205,11 @@ async function createCore(d: CoreDeps, db: Db) {
   const telegram = createTelegramService({ secrets: d.secrets, settings: { get: () => getSettings(db).settings, set: (p) => setSettings(db, p as never, now()) }, pipeline: () => (pipeline ? viaQueue(pipeline) : null), stateDir: path.join(d.dataDir, "telegram"), log, fetchImpl: d.fetchImpl });
   void telegram.start().catch(() => undefined);
 
+  // Talk (My profile): the saved conversation, the Interviewer and attached CVs. A saved proposal reloads the stored profile and the live pipeline.
+  const talk = createTalk({ db, runtime, now, tmpDir: d.tmpDir, currentProfile: () => profile, covers: d.fonts?.covers, afterSave: () => installStored(), log });
+
   const core = {
+    talk,
     telegram, telegramPipeline: () => (pipeline ? viaQueue(pipeline) : null),
     db, dataDir: d.dataDir, jobsDir,
     needsAttention: () => needsAttention.slice(),

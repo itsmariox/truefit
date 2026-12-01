@@ -6,10 +6,11 @@ import path from "node:path";
 import type { Db } from "./db.ts";
 import { SETTINGS } from "./settings-store.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile } from "./profile-store.ts";
-import { validateProfile2 } from "../profile-v2.ts";
+import { validateStoredProfile2 } from "../profile-v2.ts";
 import { upgradeProfileDoc } from "../profile-upgrade.ts";
 import { exportHistory, incomingProfileProblems, recordFactsStrict, validateHistory, writeRows, type HistoryRow } from "./identity-history.ts";
 import type { Profile2 } from "../profile-v2.ts";
+import { exportTalk, restoreTalk, LIMITS as TALK_LIMITS, type TalkExport } from "./talk-store.ts";
 
 export const BACKUP_FORMAT = 1;
 export const KEEP_BACKUPS = 3;        // the newest three regular backups (daily, pre-update, pre-migration) ...
@@ -18,7 +19,7 @@ export const CHANGE_AFTER_MS = 3600_000, DAILY_AFTER_MS = 86400_000;
 export const MAX_BACKUP_BYTES = 5_000_000; // a profile is a few tens of KB; a backup over this is refused as a sign that something is wrong
 export type BackupReason = "daily" | "change" | "pre-update" | "pre-migration" | "pre-import";
 type SettingRow = { key: string; value: string; updated_at: string };
-type Payload = { profile: { doc: string; profile_format: number; updated_at: string } | null; settings: SettingRow[]; identity?: HistoryRow[] };
+type Payload = { profile: { doc: string; profile_format: number; updated_at: string } | null; settings: SettingRow[]; identity?: HistoryRow[]; talk?: TalkExport /* the profile conversation (no file text), bounded; absent in older backups */ };
 type BackupFile = { backupFormat: number; createdAt: string; reason: BackupReason; sha256: string; payload: Payload };
 export type BackupInfo = { file: string; createdAt: string | null; reason: BackupReason | null; valid: boolean; problem?: string; sha256?: string; newer?: boolean }; // newer: made by a newer version of the app (not usable here, never deleted here)
 
@@ -27,10 +28,12 @@ const stamp = (d: Date) => d.toISOString().replace(/[:.]/g, "-");
 
 export async function createBackup(db: Db, dir: string, o: { reason: BackupReason; now: Date }): Promise<{ ok: true; file: string } | { ok: false; error: string } | { ok: true; skipped: "nothing to back up" | "unchanged" | "profile unreadable" }> {
   let identity: HistoryRow[]; try { identity = exportHistory(db); } catch { return { ok: false, error: "the privacy list could not be read, so no backup was made" }; } // a backup without it would restore without the masking protection
+  let talk: TalkExport; try { talk = exportTalk(db, { maxChars: TALK_LIMITS.backupChars }); } catch { return { ok: false, error: "the saved conversation could not be read, so no backup was made" }; } // never swallowed: a backup that quietly lacks the conversation is worse than none
   const payload: Payload = {
     profile: db.get<{ doc: string; profile_format: number; updated_at: string }>("SELECT doc, profile_format, updated_at FROM profile WHERE id = 1") ?? null,
     settings: db.all<SettingRow>("SELECT key, value, updated_at FROM settings ORDER BY key"),
     identity, // every hard fact ever saved: a restore keeps the masking protection
+    ...(talk.messages.length ? { talk } : {}),
   };
   if (!payload.profile && !payload.settings.length) return { ok: true, skipped: "nothing to back up" };
   // A profile that does not load (damaged, or from a newer app) is NEVER backed up: the backup would pass its own checksum yet be useless, and it would push the last good one out.
@@ -114,7 +117,7 @@ export async function restoreBackup(db: Db, dir: string, name: string): Promise<
     if (payload.profile.profile_format > PROFILE_FORMAT_LATEST) return { ok: false, error: "the profile in this backup was written by a newer version of the app: update the app" };
     let p: any; try { p = JSON.parse(payload.profile.doc); } catch { return { ok: false, error: "the profile in this backup cannot be read" }; }
     try { p = upgradeProfileDoc(p, payload.profile.updated_at).profile; } catch (e) { return { ok: false, error: `the profile in this backup is not valid: ${(e as Error).message}` }; } // a v0.0.1 backup (format 1 or 2) is upgraded as it is put back
-    const errs = validateProfile2(p, { requireDates: false });
+    const errs = validateStoredProfile2(p, { requireDates: false }); // a profile Talk started (no name yet) is a valid thing to restore
     if (errs.length) return { ok: false, error: `the profile in this backup is not valid: ${errs[0]}` };
     const big = incomingProfileProblems(p); if (big.length) return { ok: false, error: `${big[0]}: nothing was restored` }; // an incoming profile whose hard fact the privacy list cannot hold is refused BEFORE anything changes
     profileDoc = JSON.stringify(p);
@@ -127,6 +130,7 @@ export async function restoreBackup(db: Db, dir: string, name: string): Promise<
       if (payload.profile) db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", profileDoc, PROFILE_FORMAT_LATEST, payload.profile.updated_at);
       for (const s of settings) db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", s.key, s.value, s.updated_at);
       writeRows(db, hist.rows);
+      if (payload.talk) restoreTalk(db, payload.talk); else db.exec("UPDATE talk_proposals SET status = 'expired', ops = NULL, changes = '[]', view = '[]' WHERE status = 'pending'"); // an older backup holds no conversation: keep the one here, but a waiting suggestion was made for a profile that is gone
       if (payload.profile) { const pp = JSON.parse(profileDoc) as Profile2; recordFactsStrict(db, { name: pp.locked.identity.name, email: pp.locked.contact.email, phone: pp.locked.contact.phone, linkedin: pp.locked.contact.linkedin, github: pp.locked.contact.github, website: pp.locked.contact.website, links: pp.locked.contact.links }, new Date()); }
     });
   } catch (e) { return { ok: false, error: `could not restore the backup (${(e as Error).message.slice(0, 80)}): nothing was changed` }; }

@@ -38,6 +38,16 @@ export const SCHEMAS = {
     roles: arr(S({ title: str, company: str, location: str, start_year: nullable("integer"), start_month: nullable("integer"), end_year: nullable("integer"), end_month: nullable("integer"), current: bool, bullets: arr(S({ text: str, tags: arr(str) })) })),
     skills: arr(str), education: arr(str),
   }),
+  // Talk (My profile): a short reply and the changes the Interviewer proposes. Every operation field a kind does not use is null. Code checks every operation (talk-interviewer.ts); the model never writes trust.
+  interviewer: S({
+    reply: str,
+    ops: arr(S({
+      op: en("addRole", "editRole", "removeRole", "addBullet", "editBullet", "removeBullet", "addSkill", "editSkill", "removeSkill", "addEducation", "editEducation", "removeEducation", "addLanguage", "editLanguage", "removeLanguage", "addCertification", "editCertification", "removeCertification", "addProject", "editProject", "removeProject"),
+      id: nullable("string"), ref: nullable("string"), role_id: nullable("string"), title: nullable("string"), company: nullable("string"), location: nullable("string"), text: nullable("string"), name: nullable("string"), new_name: nullable("string"),
+      group: nullable("string"), level: nullable("string"), issuer: nullable("string"), year: nullable("integer"), start_year: nullable("integer"), start_month: nullable("integer"), end_year: nullable("integer"), end_month: nullable("integer"),
+      current: nullable("boolean"), own_venture: nullable("boolean"), tags: arr(str),
+    })),
+  }),
   coach: S({ message: str }),
   // The gate in front of New job: is the pasted text a job ad at all? Only a confident "no" ever blocks anything (see access/adgate.ts).
   adcheck: S({ is_job_ad: bool, confidence: en("high", "low"), kind: en("job_ad", "question_or_chat", "other_document", "gibberish", "too_vague"), reason: str }),

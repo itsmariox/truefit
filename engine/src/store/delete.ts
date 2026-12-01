@@ -8,6 +8,7 @@ import { lstat, readdir, rm, rmdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Db } from "./db.ts";
+import { clearTalk } from "./talk-store.ts";
 import { removeJob } from "./jobs-index.ts";
 import { loadState } from "../pipeline.ts";
 import { LEGACY_SECRET_NAMES, SECRET_NAMES, type SecretStore } from "./secrets.ts";
@@ -79,6 +80,7 @@ export async function deleteEverything(o: { dataDir: string; db: Db; secrets: Se
     try { if (await o.secrets.delete(name)) secretsRemoved.push(name); }
     catch { return { ok: false, error: `could not remove "${name}" from the Keychain; no data was deleted from the folder${secretsRemoved.length ? ` (already removed from the Keychain: ${secretsRemoved.join(", ")})` : ""}: try again` }; }
   }
+  try { clearTalk(o.db); } catch { /* the database file is removed below anyway */ } // the profile conversations and any waiting suggestions
   o.db.close();
   const mine = (n: string) => n === DB_FILE || n === DB_FILE + "-wal" || n === DB_FILE + "-shm" || n.startsWith(DB_FILE + ".damaged-") || n === BACKUPS_DIR || n === SECRETS_DIR || n === TELEGRAM_DIR || n === "notices.json" || n === JOBS_DIR || n.startsWith(JOBS_DIR + ".import-") || n.startsWith(JOBS_DIR + ".replaced-");
   const removed: string[] = [], left: string[] = [];

@@ -11,7 +11,7 @@ import type { DoNotUse, Extras, Profile, Rules, Status, YearMonth } from "./prof
 export const PROFILE_V2_VERSION = 3;
 export type Trust = "trusted" | "review";
 export type Origin = "cv" | "said" | "typed" | "inferred" | "legacy";
-export type Meta = { origin: Origin; trust: Trust; addedAt: string; sourceId?: string; quote?: string; confirmedIn?: "conversation"; acceptedAt?: string; acceptedBy?: "user" };
+export type Meta = { origin: Origin; trust: Trust; addedAt: string; sourceId?: string; quote?: string; confirmedIn?: "conversation"; acceptedAt?: string; acceptedBy?: "user"; section?: string /* which part of an attached file a fact came from */ };
 export type Bullet2 = { id: string; text: string; tags: string[]; metrics?: string[]; onlyForLenses?: number[]; meta: Meta };
 export type RoleClaim = { sourceId: string; title: string; start: YearMonth | null; end: YearMonth | "present" | null }; // what one source said about the role (the contradiction detector compares them)
 export type Role2 = { id: string; title: string; company: string; location: string; start: YearMonth | null; end: YearMonth | "present" | null; bullets: Bullet2[]; story?: { text: string; meta: Meta }; claims?: RoleClaim[]; ownVenture?: boolean; meta: Meta };
@@ -185,6 +185,10 @@ export function validateProfile2(p: Profile2, o: { requireDates?: boolean } = {}
   if (!Array.isArray(p.review.dismissed)) e.push("review.dismissed must be a list");
   return e;
 }
+
+// A profile Talk built from nothing has no name yet: that is unfinished (the job start gate still asks for it), not invalid. Every place that CHECKS a stored, saved, backed-up or exported profile uses this.
+export const EMPTY_NAME = "identity.name is empty";
+export const validateStoredProfile2 = (p: Profile2, o: { requireDates?: boolean } = {}): string[] => validateProfile2(p, o).filter((e) => e !== EMPTY_NAME);
 
 // ---------- the placeholder rule ----------
 // A fact whose text still holds a redaction placeholder ([link], [email], [phone], [linkedin]) is NEVER trusted: its trust is put back to "review" here, on every save and every load, so no path

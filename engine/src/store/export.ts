@@ -14,16 +14,17 @@ import { exportHistory, incomingProfileProblems, recordFactsStrict, validateHist
 import { countryName } from "../profile-countries.ts";
 import type { Profile } from "../profile.ts";
 import { PROFILE_FORMAT_LATEST, loadProfile, loadProfileV2 } from "./profile-store.ts";
-import { toV1View, validateProfile2, type Profile2 } from "../profile-v2.ts";
+import { toV1View, validateStoredProfile2, type Profile2 } from "../profile-v2.ts";
 import { getSettings, SETTINGS } from "./settings-store.ts";
 import { allJobs, historyCsv, rebuildIndex } from "./jobs-index.ts";
 import { createBackup } from "./backup.ts";
 import { jobFolders, runningJobs } from "./delete.ts";
+import { exportTalk, restoreTalk } from "./talk-store.ts";
 
 export const EXPORT_FORMAT = 1;
 export const LIMITS = { entries: 20_000, fileBytes: 50_000_000, totalBytes: 500_000_000, nameLen: 120 };
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
-const FIXED = new Set(["profile.json", "profile.md", "settings.json", "history.csv", "identity-history.json"]);
+const FIXED = new Set(["profile.json", "profile.md", "settings.json", "history.csv", "identity-history.json", "talk.json"]);
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 const stamp = (d: Date) => d.toISOString().replace(/[:.]/g, "-");
 // The Telegram pairing and the way THIS Mac connects to Claude (mode, notice) describe this Mac, not the user's data: never exported, never imported.
@@ -58,6 +59,7 @@ export async function exportAll(db: Db, jobsDir: string, outFile: string, o: { n
   const settings = Object.fromEntries(Object.entries(getSettings(db).settings).filter(([k]) => exportable(k)));
   files.set("settings.json", strToU8(JSON.stringify(settings, null, 2)));
   let hist: HistoryRow[]; try { hist = exportHistory(db); } catch { return { ok: false, error: "the privacy list could not be read, so no export was made" }; }
+  { let t; try { t = exportTalk(db); } catch { return { ok: false, error: "the saved conversation could not be read, so no export was made" }; } if (t.messages.length) files.set("talk.json", strToU8(JSON.stringify(t, null, 2))); } // the profile conversation: what was said and the saved cards; never the text of an attached file
   files.set("identity-history.json", strToU8(JSON.stringify(hist, null, 2))); // every hard fact ever saved (the export already holds the current ones in profile.json): a restore keeps the masking protection
   // The History table is built from the job folders themselves (the folders are the truth), not from the index.
   const scratch = openDb(":memory:"); migrate(scratch, MIGRATIONS);
@@ -102,7 +104,7 @@ export async function exportAll(db: Db, jobsDir: string, outFile: string, o: { n
 }
 
 // ---------- reading and checking an export ----------
-type Read = { ok: true; manifest: Manifest; files: Files; profile: Profile2 | null; settings: Record<string, unknown>; history: HistoryRow[] } | { ok: false; problems: string[] };
+type Read = { ok: true; manifest: Manifest; files: Files; profile: Profile2 | null; settings: Record<string, unknown>; history: HistoryRow[]; talk: unknown } | { ok: false; problems: string[] };
 export async function readExport(zipFile: string, limits = LIMITS): Promise<Read> {
   let raw: Uint8Array;
   try { raw = new Uint8Array(await readFile(zipFile)); } catch { return { ok: false, problems: ["the file cannot be read"] }; }
@@ -138,7 +140,7 @@ export async function readExport(zipFile: string, limits = LIMITS): Promise<Read
   if (files.has("profile.json")) {
     let raw: unknown; try { raw = JSON.parse(strFromU8(files.get("profile.json")!)); } catch { return { ok: false, problems: ["profile.json cannot be read"] }; }
     try { profile = upgradeProfileDoc(raw, m.createdAt).profile; } catch (e) { return { ok: false, problems: [`the profile in the export is not valid: ${(e as Error).message}`] }; } // an export from v0.0.1 (format 1 or 2) is upgraded here
-    const errs = validateProfile2(profile, { requireDates: false });
+    const errs = validateStoredProfile2(profile, { requireDates: false }); // an unfinished profile (no name yet) is a valid thing to import
     if (errs.length) return { ok: false, problems: [`the profile in the export is not valid: ${errs[0]}`] };
     const big = incomingProfileProblems(profile); if (big.length) return { ok: false, problems: [`${big[0]}: nothing was imported`] };
   }
@@ -152,7 +154,8 @@ export async function readExport(zipFile: string, limits = LIMITS): Promise<Read
   }
   let history: HistoryRow[] = []; // the privacy list is checked (shape and sizes) BEFORE anything is imported
   if (files.has("identity-history.json")) { let hj: unknown; try { hj = JSON.parse(strFromU8(files.get("identity-history.json")!)); } catch { return { ok: false, problems: ["identity-history.json cannot be read"] }; } const hv = validateHistory(hj, new Date(m.createdAt) as Date); if (!hv.ok) return { ok: false, problems: [`${hv.reason} in the export`] }; history = hv.rows; }
-  return { ok: true, manifest: m, files, profile, settings, history };
+  let talk: unknown = null; if (files.has("talk.json")) { try { talk = JSON.parse(strFromU8(files.get("talk.json")!)); } catch { return { ok: false, problems: ["talk.json cannot be read"] }; } }
+  return { ok: true, manifest: m, files, profile, settings, history, talk };
 }
 
 export async function inspectExport(zipFile: string, limits = LIMITS) {
@@ -192,6 +195,7 @@ export async function importExport(o: { zipFile: string; db: Db; jobsDir: string
       o.db.exec("DELETE FROM profile; DELETE FROM settings WHERE key NOT LIKE 'telegram.%' AND key NOT LIKE 'claude.%' AND key NOT LIKE 'ai.%' AND key NOT LIKE 'openai.%';");
       if (r.profile) o.db.run("INSERT INTO profile(id, doc, profile_format, updated_at) VALUES (1, ?, ?, ?)", JSON.stringify(r.profile), PROFILE_FORMAT_LATEST, o.now.toISOString());
       if (r.profile) { const c = r.profile.locked.contact; recordFactsStrict(o.db, { name: r.profile.locked.identity.name, email: c.email, phone: c.phone, linkedin: c.linkedin, github: c.github, website: c.website, links: c.links }, o.now); }
+      restoreTalk(o.db, r.talk); // "Replace everything": the conversation of the export (none, for an older export) replaces the one here
       writeRows(o.db, r.history); // inside the same transaction: a failure rolls the profile and settings back too
       for (const [k, v] of settings) o.db.run("INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)", k, JSON.stringify(v), o.now.toISOString());
     });
