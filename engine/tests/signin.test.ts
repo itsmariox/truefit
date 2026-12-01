@@ -24,6 +24,8 @@ const run = async (binary: string, o: Partial<Parameters<typeof createSignIn>[0]
   const h = s.start((e) => ev.push(e)); act?.(h, ev); const r = await h.done; return { r, ev, signedIn, s };
 };
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// a killed process can take a moment to disappear when the machine is loaded: wait (up to 5 s) for it to be really gone, never for it to stay alive
+const goneWithin = async (...pids: number[]) => { for (let t = 0; t < 100 && pids.some(alive); t++) await new Promise((r) => setTimeout(r, 50)); return !pids.some(alive); };
 
 // ---------- the happy path, like the real program ----------
 {
@@ -51,12 +53,14 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
   const pidf = path.join(root, "pid.txt"), helperf = path.join(root, "helper.txt"), hang = prog("hang.sh", `echo $$ > ${pidf}; sleep 30 & echo $! > ${helperf}; echo "${LINK}"; wait\n`);
   const t0 = Date.now(); const { r, ev, signedIn } = await run(hang, {}, (h, evs) => { const tick = setInterval(() => { if (evs.some((e) => e.type === "link")) { clearInterval(tick); h.cancel(); } }, 20); });
   const pid = Number(readFileSync(pidf, "utf8").trim()), helper = Number(readFileSync(helperf, "utf8").trim());
-  ok("cancel while waiting for the browser ends the program (really gone, AND any helper process it started: the whole process group), reports 'cancelled', does not call onSignedIn and does not wait for the program's 30 seconds", !r.ok && (r as { reason: string }).reason === "cancelled" && !alive(pid) && !alive(helper) && signedIn === 0 && Date.now() - t0 < 5000 && ev.some((e) => e.type === "link"));
+  const gone = await goneWithin(pid, helper);
+  ok("cancel while waiting for the browser ends the program (really gone, AND any helper process it started: the whole process group), reports 'cancelled', does not call onSignedIn and does not wait for the program's 30 seconds", !r.ok && (r as { reason: string }).reason === "cancelled" && gone && signedIn === 0 && Date.now() - t0 < 5000 && ev.some((e) => e.type === "link"));
   const t1 = Date.now(); const to = await run(prog("hang2.sh", `echo "${LINK}"; sleep 30\n`), { timeoutMs: 400 });
   ok("a sign-in nobody approves times out (a short limit here; 5 minutes by default), the program is killed, and the result is 'timeout'", !to.r.ok && (to.r as { reason: string }).reason === "timeout" && Date.now() - t1 < 6000);
   const stubborn = prog("stubborn.sh", `trap '' TERM; echo $$ > ${path.join(root, "pid2.txt")}; echo "${LINK}"; while true; do sleep 1; done\n`);
   const sb = await run(stubborn, {}, (h, evs) => { const tick = setInterval(() => { if (evs.some((e) => e.type === "link")) { clearInterval(tick); h.cancel(); } }, 20); });
-  ok("a program that ignores the polite stop is killed hard after a short grace period", !sb.r.ok && !alive(Number(readFileSync(path.join(root, "pid2.txt"), "utf8").trim())));
+  const sbGone = await goneWithin(Number(readFileSync(path.join(root, "pid2.txt"), "utf8").trim()));
+  ok("a program that ignores the polite stop is killed hard after a short grace period", !sb.r.ok && sbGone);
   const done = createSignIn({ binary: prog("quick.sh", `echo "${LINK}"; exit 0\n`), env, confirm: loggedIn }).start(); const res = await done.done; done.cancel();
   ok("cancel after the flow has finished does nothing", res.ok);
 }

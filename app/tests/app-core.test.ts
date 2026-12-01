@@ -61,8 +61,10 @@ try {
 
   // 12. backups
   const bdir = path.join(root, "data", BACKUPS_DIR), nBefore = () => (existsSync(bdir) ? readdirSync(bdir).length : 0), b0 = nBefore();
-  core.backup.start(); await settle(); const b1 = nBefore();
-  await R.ft.advance(3_600_000); const b2 = nBefore(); core.backup.onWake(); await settle(); const b3 = nBefore();
+  // the backup is asynchronous and the job queue is not involved: wait for the file itself (up to 10 s), then for the folder to stop changing
+  const backupsSettled = async (atLeast: number) => { for (let t = 0, same = 0, last = -1; t < 1000 && (nBefore() < atLeast || same < 10); t++) { const n = nBefore(); same = n === last ? same + 1 : 0; last = n; await new Promise((r) => setTimeout(r, 10)); } return nBefore(); };
+  core.backup.start(); await settle(); const b1 = await backupsSettled(b0 + 1);
+  await R.ft.advance(3_600_000); const b2 = await backupsSettled(b1); core.backup.onWake(); await settle(); const b3 = await backupsSettled(b2);
   ok("12. a backup is taken at launch; the hourly timer and a wake-from-sleep ask again (and the schedule rules decide whether a new file is due)", b1 >= b0 + 1 && b2 >= b1 && b3 >= b2 && R.ft.q.length === 1);
   await core.shutdown(); await core.shutdown();
   ok("13. shutdown stops the timer and can be called twice", R.ft.q.length === 0);

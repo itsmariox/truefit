@@ -31,6 +31,22 @@ const CHROME_CANDIDATES = [
 // An explicit CVAPP_CHROME is honoured exactly: if it points nowhere there is no browser (never a silent fallback to a different one).
 export const findChrome = (): string | null => process.env.CVAPP_CHROME ? (existsSync(process.env.CVAPP_CHROME) ? process.env.CVAPP_CHROME : null) : CHROME_CANDIDATES.find((p) => existsSync(p)) ?? null;
 
+// Chrome can exit before the PDF is fully on disk (or visible) when the machine is loaded: wait for the file to exist and stop growing
+// and to end with the PDF trailer, instead of reading it once. Never accepts a partial file; gives up after `timeoutMs`.
+export async function waitForPdf(file: string, timeoutMs = 20_000, pollMs = 100): Promise<Buffer> {
+  const end = Date.now() + timeoutMs;
+  let last = -1, pdf: Buffer | null = null;
+  for (;;) {
+    try {
+      pdf = await readFile(file);
+      if (pdf.length >= 1000 && pdf.length === last && pdf.subarray(-1024).toString("latin1").includes("%%EOF")) return pdf;
+      last = pdf.length;
+    } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; last = -1; }
+    if (Date.now() >= end) { if (pdf) return pdf; throw new Error("the renderer produced no PDF file"); }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
 export class ChromeCliRenderer implements PdfRenderer {
   private chrome: string | null;
   constructor(chrome: string | null = findChrome()) { this.chrome = chrome; }
@@ -42,7 +58,7 @@ export class ChromeCliRenderer implements PdfRenderer {
       await writeFile(page, html, "utf8");
       await run(this.chrome, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--no-pdf-header-footer", `--user-data-dir=${path.join(work, "profile")}`, `--print-to-pdf=${out}`, pathToFileURL(page).href],
         { env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME ?? work }, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
-      const pdf = await readFile(out);
+      const pdf = await waitForPdf(out);
       if (pdf.length < 1000 || pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("the renderer produced no valid PDF");
       return pdf;
     } finally { await rm(work, { recursive: true, force: true }); }

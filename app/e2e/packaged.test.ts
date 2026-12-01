@@ -84,9 +84,11 @@ try {
   await page.click('.set-nav-item:has-text("Your CVs")'); await page.waitForSelector('[data-testid="choice-tone"]');
   check("Your CVs shows a sample message for each tone and a small CV header for each colour BEFORE choosing", (await page.locator('[data-testid="choice-tone"] .choice-preview').count()) === 3 && (await page.locator('[data-testid="choice-accent"] .cv-swatch').count()) === 5);
   await shot(page, "04-settings-your-cvs-previews"); await page.locator('[data-testid="choice-accent"]').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await shot(page, "04b-settings-your-cvs-colours"); await page.evaluate(() => document.querySelector(".main")!.scrollTo(0, 0)); await page.waitForTimeout(200);
-  const y0 = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h0 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
-  await page.click('[data-testid="choice-tone"] label:nth-child(3)'); await page.waitForSelector('[data-testid="settings-msg"]'); await page.waitForTimeout(250);
-  const y1 = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h1 = await page.evaluate(() => document.querySelector(".main")!.scrollHeight);
+  // layout can still be settling after a click, a scroll or a Mac wake: measure only once two samples 150 ms apart agree (up to 10 s)
+  const measure = async () => { let prev = "", cur = ""; for (let i = 0; i < 70; i++) { const y = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h = await page.evaluate(() => document.querySelector(".main")!.scrollHeight); cur = `${y}|${h}`; if (cur === prev) break; prev = cur; await page.waitForTimeout(150); } const [y, h] = cur.split("|").map(Number); return { y, h }; };
+  const { y: y0, h: h0 } = await measure();
+  await page.click('[data-testid="choice-tone"] label:nth-child(3)'); await page.waitForSelector('[data-testid="settings-msg"]');
+  const { y: y1, h: h1 } = await measure();
   check('choosing a tone shows "Saved." WITHOUT moving anything: the choices and the page height stay put (within 1 px)', Math.abs(y1 - y0) <= 1 && Math.abs(h1 - h0) <= 1, `choice ${y0} -> ${y1}, page ${h0} -> ${h1}`);
   await page.click('.set-nav-item:has-text("Your data")'); await page.waitForSelector('button:has-text("Delete everything now")');
   check('Your data: the boxes quote the exact phrases (Type "delete jobs", Type "delete everything") and both delete buttons are the shared danger button, the same height as the others', (await page.locator('input[placeholder=\'Type "delete jobs"\']').count()) === 1 && (await page.locator('input[placeholder=\'Type "delete everything"\']').count()) === 1 && (await page.locator('button.btn.btn-danger').count()) >= 2);
