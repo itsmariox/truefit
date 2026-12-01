@@ -8,7 +8,7 @@ import { recordUsage } from "./ledger.ts";
 import { isAccessError, stateFromError, type LastError, type Mode } from "./state.ts";
 import type { TestResult } from "./connect.ts";
 
-export const OPENAI_VALIDATION_MODEL = "gpt-6-luna"; // the cheapest model in OpenAI's list; whether a ChatGPT plan can use it is unverified until a real run (docs/OPENAI-BUILD-ISSUES.md)
+export const OPENAI_VALIDATION_MODEL = "gpt-6-luna"; // the cheapest model in OpenAI's list; whether a ChatGPT plan can use it is unverified until a real run
 export type OpenAITestDeps = { provider: ModelProvider; mode: Mode; db?: Db; now?: () => Date; model?: string; timeoutMs?: number };
 
 export async function testOpenAIConnection(d: OpenAITestDeps): Promise<TestResult> {

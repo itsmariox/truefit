@@ -71,7 +71,7 @@ const ca = profileToPersona(abroad, NOW);
 ok("summary: for someone living abroad, claiming the UK or a UK nation is refused, and the UK names are not allowed", has(sumErr(S2 + " UK-based.", ca), /UK/) && has(sumErr(S2 + " Based in England.", ca), /England/) && sumErr(S2 + " Based in Lisbon.", ca).length === 0 && ca.residenceTargets.includes("uk"));
 
 // 6. No personal literals in the new modules
-const src = readFileSync(path.join(dir, "..", "src", "cv", "selection.ts"), "utf8") + readFileSync(path.join(dir, "..", "src", "profile.ts"), "utf8") + readFileSync(path.join(dir, "..", "src", "profile-md.ts"), "utf8");
+const src = readFileSync(path.join(dir, "..", "src", "cv", "selection.ts"), "utf8") + readFileSync(path.join(dir, "..", "src", "profile.ts"), "utf8");
 ok("the new modules contain no employer, person or place names", !PERSONAL.test(src));
 
 console.log(failures === 0 ? "\nall selection tests passed" : `\n${failures} selection test(s) FAILED`);

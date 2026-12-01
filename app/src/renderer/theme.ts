@@ -3,7 +3,7 @@
 // (no flash of light for someone who chose dark). If storage is unavailable, the page simply starts light until the setting arrives.
 export type Appearance = "light" | "dark" | "system";
 const KEY = "truefit.appearance";
-export const isAppearance = (v: unknown): v is Appearance => v === "light" || v === "dark" || v === "system";
+const isAppearance = (v: unknown): v is Appearance => v === "light" || v === "dark" || v === "system";
 export function applyAppearance(v: string) {
   const mode: Appearance = isAppearance(v) ? v : "light", root = document.documentElement;
   if (mode === "system") delete root.dataset.theme; else root.dataset.theme = mode;

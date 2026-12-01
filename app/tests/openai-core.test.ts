@@ -1,5 +1,5 @@
 // "Connect ChatGPT" and the OpenAI API key, through the REAL app core and the real IPC handlers (the same functions the window calls), on a pretend OpenAI service on localhost. The Claude
-// query is wired to count calls: choosing OpenAI must never touch it. What this cannot show: how the real OpenAI service behaves (see docs/OPENAI-BUILD-ISSUES.md).
+// query is wired to count calls: choosing OpenAI must never touch it. What this cannot show: how the real OpenAI service behaves.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";

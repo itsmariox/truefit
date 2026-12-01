@@ -35,9 +35,6 @@ kbd { display: inline-block; margin: 0 2px; padding: 0 5px; border: 1px solid va
 /* ---------- spacing primitives: every gap in the app comes from these ---------- */
 .stack { display: flex; flex-direction: column; gap: var(--sp-16); }
 .stack-4 { gap: var(--sp-4); } .stack-8 { gap: var(--sp-8); } .stack-12 { gap: var(--sp-12); } .stack-16 { gap: var(--sp-16); } .stack-24 { gap: var(--sp-24); } .stack-32 { gap: var(--sp-32); }
-.inline { display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; }
-.inline-4 { gap: var(--sp-4); } .inline-8 { gap: var(--sp-8); } .inline-12 { gap: var(--sp-12); } .inline-16 { gap: var(--sp-16); } .inline-24 { gap: var(--sp-24); }
-.inline-end { justify-content: flex-end; } .inline-between { justify-content: space-between; } .inline-top { align-items: flex-start; } .inline-bottom { align-items: flex-end; } .inline-nowrap { flex-wrap: nowrap; }
 
 /* ---------- type ---------- */
 .t-display { font-size: var(--t-display-size); font-weight: var(--t-display-weight); letter-spacing: -.02em; line-height: 1.15; }
@@ -371,8 +368,7 @@ input[type="checkbox"][role="switch"]:checked { background: var(--c-send); } inp
 .timeline::before { content: ""; position: absolute; left: 4px; top: 12px; bottom: 12px; width: 2px; border-radius: 1px; background: var(--c-line2); }
 .tl-item { position: relative; } .tl-dot { position: absolute; left: calc(var(--sp-24) * -1); top: 20px; width: 10px; height: 10px; border-radius: 50%; background: var(--c-main); border: 2px solid var(--c-text); }
 .tl-card { padding: var(--sp-16) var(--sp-24) var(--sp-24); border-radius: var(--r-lg); background: var(--c-card); display: flex; flex-direction: column; gap: var(--sp-12); }
-.tl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); } .tl-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.tl-title .q:first-child .quiet { font-size: var(--t-heading-size); font-weight: 600; } .tl-title .q > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.tl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-12); }
 .tl-when { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-8) var(--sp-16); }
 .mark-review { display: inline-flex; align-items: center; gap: var(--sp-4); flex: none; height: 24px; padding: 0 var(--sp-8); border: 1px dashed var(--c-field-edge); border-radius: var(--r-pill); color: var(--c-muted); font-size: var(--t-caption-size); font-weight: 500; white-space: nowrap; } .mark-review .icon { width: 12px; height: 12px; }
 .ach-list { display: flex; flex-direction: column; gap: var(--sp-8); }
@@ -416,7 +412,6 @@ input[type="checkbox"][role="switch"]:checked { background: var(--c-send); } inp
 
 .sentence { font-size: var(--t-heading-size); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-8); } .sentence .field { width: auto; min-width: 12ch; font-weight: 600; }
 
-.sentence-sm { font-size: var(--t-body-size); } .sentence-sm .field { font-weight: 500; } .sentence-sm .check-mark { margin-left: 0; }
 
 /* ---------- one card recipe: white, a hairline, a soft shadow (the same as .card) for the profile and the settings pages ---------- */
 .dna-card, .facts-card, .tl-card { border: 1px solid var(--c-line); box-shadow: var(--sh-card); }

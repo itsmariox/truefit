@@ -114,12 +114,10 @@ export function WorkingRing({ size = 40 }: { size?: number }) {
   );
 }
 
-// ---------- the primitives: every screen builds from these, and spacing comes only from Stack and Inline (see styles.css) ----------
+// ---------- the primitives: every screen builds from these, and spacing comes from Stack (see styles.css) ----------
 type Gap = 4 | 8 | 12 | 16 | 24 | 32;
 const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
 export const Stack = ({ gap = 16, className, children }: { gap?: Gap; className?: string; children: ReactNode }) => <div className={cx("stack", `stack-${gap}`, className)}>{children}</div>;
-export const Inline = ({ gap = 8, end, between, top, bottom, nowrap, className, children }: { gap?: 4 | 8 | 12 | 16 | 24; end?: boolean; between?: boolean; top?: boolean; bottom?: boolean; nowrap?: boolean; className?: string; children: ReactNode }) =>
-  <div className={cx("inline", `inline-${gap}`, end && "inline-end", between && "inline-between", top && "inline-top", bottom && "inline-bottom", nowrap && "inline-nowrap", className)}>{children}</div>;
 
 // A text box with its label above and an optional hint or error below. The label is tied to the box, so the accessible name never changes.
 export function Field({ id, label, value, onChange, type = "text", hint, error, narrow, placeholder, autoComplete = "off", spellCheck, min, max, disabled, srOnlyLabel }: { id: string; label: string; value: string | number; onChange: (v: string) => void; type?: string; hint?: string; error?: string | null; narrow?: boolean; srOnlyLabel?: boolean; placeholder?: string; autoComplete?: string; spellCheck?: boolean; min?: number; max?: number; disabled?: boolean }) {
@@ -206,15 +204,12 @@ export function ChipChoices({ legend, options, selected, onChange, idPrefix }: {
 // A yes/no setting as a toggle switch (still a real checkbox underneath, with the switch role).
 export const Switch = ({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) =>
   <label className="check set-row" htmlFor={id}><span className="set-text"><span className="set-title">{label}</span></span><input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} /></label>;
-// A grey rounded surface. Use `Card` for a block of content and `SettingsCard` (rows with hairlines between them) for settings.
-export const Card = ({ title, children, testId, label, className }: { title?: string; children: ReactNode; testId?: string; label?: string; className?: string }) =>
-  <section className={cx("card", className)} data-testid={testId} aria-label={label}>{title && <h2>{title}</h2>}{children}</section>;
+// A grey rounded surface: a `<section className="card">` for a block of content, and `SettingsCard` (rows with hairlines between them) for settings.
 export const SettingsCard = ({ children }: { children: ReactNode }) => <div className="set-card">{children}</div>;
 // One setting: its name and a note on the left, its control on the right.
 export const SettingRow = ({ id, title, note, stack, children }: { id?: string; title: string; note?: string; stack?: boolean; children: ReactNode }) => (
   <div className={cx("set-row", stack && "set-stack")}><div className="set-text">{id ? <label className="set-title" htmlFor={id}>{title}</label> : <h3 className="set-title">{title}</h3>}{note && <span className="muted small">{note}</span>}</div><div className="set-control">{children}</div></div>
 );
-export const PageHeader = ({ title, children }: { title: string; children?: ReactNode }) => <header className="page-head"><h1 className="page-title">{title}</h1>{children && <div className="page-actions">{children}</div>}</header>;
 
 // The bare controls, for places where the label already sits somewhere else (a settings row, a month and year pair, a typed-phrase box): they only draw the box.
 export function Input({ id, value, onChange, type = "text", narrow, placeholder, min, max, ariaLabel, autoComplete = "off" }: { id?: string; value: string | number; onChange: (v: string) => void; type?: string; narrow?: boolean; placeholder?: string; min?: number; max?: number; ariaLabel?: string; autoComplete?: string }) {

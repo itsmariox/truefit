@@ -5,7 +5,7 @@ import path from "node:path";
 import { redact } from "./checks.ts";
 
 export type Button = { text: string; data: string };
-export const NOTIFY_ENV = path.join(os.homedir(), ".config", "careers-agent", "notify.env");
+const NOTIFY_ENV = path.join(os.homedir(), ".config", "careers-agent", "notify.env");
 
 export async function readBotToken(file = NOTIFY_ENV): Promise<string> {
   const text = await readFile(file, "utf8");

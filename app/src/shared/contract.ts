@@ -177,7 +177,6 @@ export const CHANNEL_NAMES = Object.keys(channels) as ChannelName[];
 
 // ---------- messages the main process pushes to the page ----------
 export type EventMap = {
-  "app:visibility": { visible: boolean };   // the window was hidden or shown (menu bar app: the app keeps running when the window closes)
   "access:signin": SignInProgress;          // progress of the sign-in; `running: false` carries the final message
   "jobs:step": { jobId: string; scope: string; name: string; phase: "start" | "done" }; // which step of a run has begun or ended (the page shows the agents at work)
   "jobs:changed": { rows: UiJobRow[] };      // any job or the queue changed: the page re-reads what it shows
@@ -185,7 +184,7 @@ export type EventMap = {
   "updates:changed": UiUpdate;              // a check for a newer version finished
 };
 export type EventName = keyof EventMap;
-export const EVENT_NAMES: EventName[] = ["app:visibility", "access:signin", "access:changed", "jobs:changed", "jobs:step", "updates:changed"];
+export const EVENT_NAMES: EventName[] = ["access:signin", "access:changed", "jobs:changed", "jobs:step", "updates:changed"];
 
 // What the preload script puts on `window.cvapp`.
 export interface CvAppBridge {

@@ -3,8 +3,8 @@
 import { closeSync, existsSync, openSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-export type Row = Record<string, unknown>;
-export type Param = string | number | bigint | null | Uint8Array;
+type Row = Record<string, unknown>;
+type Param = string | number | bigint | null | Uint8Array;
 export interface Db {
   exec(sql: string): void;
   run(sql: string, ...params: Param[]): { changes: number; lastId: number };

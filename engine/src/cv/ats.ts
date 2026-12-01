@@ -8,7 +8,7 @@ import { authorisedLine } from "../profile-countries.ts";
 import type { CvSelection } from "./selection.ts";
 import { CV_HEADINGS, roleSpan } from "./html.ts";
 
-export type PdfFont = { name: string; embedded: boolean; type3: boolean; kind: string }; // kind: how the font is stored in the PDF ("Type 3", "TrueType", "CIDFontType0" ...). Recorded as information; see PHASE1.md (font type decision)
+type PdfFont = { name: string; embedded: boolean; type3: boolean; kind: string }; // kind: how the font is stored in the PDF ("Type 3", "TrueType", "CIDFontType0" ...). Recorded as information; see PHASE1.md (font type decision)
 export type ParsedPdf = {
   pages: number; title: string | null; tagged: boolean;
   text: string;        // visual reading order: lines top to bottom, items left to right, one line per row

@@ -11,7 +11,7 @@ import { SCHEMAS } from "./schemas.ts";
 export type ClaudeCall = { role: string; model: string; system: string; prompt: string; schema: SchemaName; web: boolean; timeoutSeconds: number };
 
 // Every built-in tool we know of; the ones not explicitly allowed are also named in `disallowedTools` as belt and braces on top of `tools`.
-export const BUILTIN_TOOLS = ["Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Task", "Agent", "TodoWrite", "Skill", "SlashCommand", "ExitPlanMode", "EnterPlanMode", "AskUserQuestion", "ToolSearch", "Monitor", "CronCreate", "CronDelete", "CronList", "SendMessage", "TaskStop"];
+const BUILTIN_TOOLS = ["Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Task", "Agent", "TodoWrite", "Skill", "SlashCommand", "ExitPlanMode", "EnterPlanMode", "AskUserQuestion", "ToolSearch", "Monitor", "CronCreate", "CronDelete", "CronList", "SendMessage", "TaskStop"];
 // Environment variables the Claude program may keep: where to find the user's login and settings home, locale and temp folder, and network
 // plumbing (proxies, certificates). Everything else, notably every ANTHROPIC_* and CLAUDE_CODE_* variable, is dropped.
 const KEEP = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "TERM", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "no_proxy", "all_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR"];

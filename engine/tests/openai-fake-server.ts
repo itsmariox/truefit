@@ -1,5 +1,5 @@
 // A pretend OpenAI service on 127.0.0.1 for tests (never the real one). Written from OpenAI's published docs (Responses streaming, Sign in with ChatGPT), so it can only be as right as
-// those docs; the first real run is what proves it (see docs/OPENAI-BUILD-ISSUES.md). Each test gives it a handler for POST /v1/responses.
+// those docs; the first real run is what proves it. Each test gives it a handler for POST /v1/responses.
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 

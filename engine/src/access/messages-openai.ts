@@ -1,6 +1,6 @@
 // The words the user reads about OpenAI access (the ChatGPT plan). The same shape and rules as messages.ts, which stays the approved Claude catalogue: a short
 // title, one or two plain sentences, the buttons that make sense, and a Details text for the technical part. The user never sees a raw error, an error code, a token, a key or an
-// account detail. UK English. DRAFT wording: like the Claude catalogue it is the owner's to approve (see docs/OPENAI-BUILD-ISSUES.md).
+// account detail. UK English. DRAFT wording: like the Claude catalogue it is the owner's to approve.
 import { redact } from "../checks.ts";
 import { ACTION_LABELS, type ActionId, type Message, type PauseKind, type Tone } from "./messages.ts";
 import type { AccessState, Mode } from "./state.ts";

@@ -12,10 +12,10 @@ import { exportHistory, incomingProfileProblems, recordFactsStrict, validateHist
 import type { Profile2 } from "../profile-v2.ts";
 import { exportTalk, restoreTalk, LIMITS as TALK_LIMITS, type TalkExport } from "./talk-store.ts";
 
-export const BACKUP_FORMAT = 1;
+const BACKUP_FORMAT = 1;
 export const KEEP_BACKUPS = 3;        // the newest three regular backups (daily, pre-update, pre-migration) ...
-export const KEEP_CHANGE_BACKUPS = 1; // ... plus the newest one made because the data changed since the last backup
-export const CHANGE_AFTER_MS = 3600_000, DAILY_AFTER_MS = 86400_000;
+const KEEP_CHANGE_BACKUPS = 1; // ... plus the newest one made because the data changed since the last backup
+const CHANGE_AFTER_MS = 3600_000, DAILY_AFTER_MS = 86400_000;
 export const MAX_BACKUP_BYTES = 5_000_000; // a profile is a few tens of KB; a backup over this is refused as a sign that something is wrong
 export type BackupReason = "daily" | "change" | "pre-update" | "pre-migration" | "pre-import";
 type SettingRow = { key: string; value: string; updated_at: string };

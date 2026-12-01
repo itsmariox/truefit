@@ -5,7 +5,8 @@ import path from "node:path";
 
 export type Transcriber = (pcm: Float32Array) => Promise<string>;
 export type VoiceResult = { status: "ok"; text: string } | { status: "refused"; reason: "too_short" | "too_long" | "quiet" | "nothing_heard" | "unavailable" | "bad_audio" };
-export const SAMPLE_RATE = 16_000, MIN_SECONDS = 0.5, MAX_SECONDS = 30, MIN_RMS = 0.006;
+const SAMPLE_RATE = 16_000, MIN_SECONDS = 0.5, MIN_RMS = 0.006;
+export const MAX_SECONDS = 30;
 // What Whisper tends to say about silence or noise. Matched on the WHOLE result, so a real sentence containing "you" is never dropped.
 const PHANTOM = /^(you|thank you|thanks|thanks for watching|thank you for watching|bye|okay|ok|\.+|um|uh|hmm|mm)[.!? ]*$/i;
 
@@ -13,7 +14,7 @@ export function decodePcm16(base64: string): Float32Array | null {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return null; const buf = Buffer.from(base64, "base64"); if (buf.length < 2 || buf.length % 2 !== 0) return null;
   const out = new Float32Array(buf.length / 2); for (let i = 0; i < out.length; i++) out[i] = buf.readInt16LE(i * 2) / 32768; return out;
 }
-export const rms = (a: Float32Array) => { let s = 0; for (const v of a) s += v * v; return a.length ? Math.sqrt(s / a.length) : 0; };
+const rms = (a: Float32Array) => { let s = 0; for (const v of a) s += v * v; return a.length ? Math.sqrt(s / a.length) : 0; };
 
 export function createVoice(d: { transcriber: Transcriber; onError?: (e: unknown) => void }) {
   let chain: Promise<unknown> = Promise.resolve(); // recordings are worked out ONE AT A TIME, in the order they arrive (a live caption in progress never makes the final words fail)

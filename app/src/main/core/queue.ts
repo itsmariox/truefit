@@ -4,7 +4,7 @@
 export type TaskOutcome = { status: "done" } | { status: "paused"; kind: string } | { status: "needs_input" } | { status: "failed"; reason: string };
 export type QueueTask = { id: string; label: string; run: () => Promise<TaskOutcome> };
 export type EntryState = "queued" | "running" | "paused" | "needs_input" | "done" | "failed" | "skipped" | "cancelled";
-export type QueueEntry = { id: string; label: string; state: EntryState; position: number | null; kind?: string; reason?: string };
+type QueueEntry = { id: string; label: string; state: EntryState; position: number | null; kind?: string; reason?: string };
 export type QueueSnapshot = { entries: QueueEntry[]; blocked: boolean; running: number; concurrency: number };
 
 export function createQueue(o: { concurrency?: number; onChange?: (s: QueueSnapshot) => void; onError?: (e: unknown) => void } = {}) {

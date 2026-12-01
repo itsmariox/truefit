@@ -15,7 +15,7 @@ import { LEGACY_SECRET_NAMES, SECRET_NAMES, type SecretStore } from "./secrets.t
 import { BACKUPS_DIR, DB_FILE, JOBS_DIR, MARKER, SECRETS_DIR, TELEGRAM_DIR } from "./open.ts";
 
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
-export const RUNNING = new Set(["analysing", "building"]);
+const RUNNING = new Set(["analysing", "building"]);
 export type DeleteResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
 async function isLink(p: string) { try { return (await lstat(p)).isSymbolicLink(); } catch { return false; } }
@@ -34,7 +34,7 @@ export async function jobFolders(jobsDir: string): Promise<{ jobs: { folder: str
 export const runningJobs = (jobs: { folder: string; status: string }[]) => jobs.filter((j) => RUNNING.has(j.status)).map((j) => j.folder);
 
 // Temporary files this app leaves in the system temp folder if it was killed mid-job (agent working folders, the PDF renderer's scratch folders).
-export async function sweepTemp(tmpDir = os.tmpdir()): Promise<number> {
+async function sweepTemp(tmpDir = os.tmpdir()): Promise<number> {
   let n = 0;
   for (const f of await readdir(tmpDir).catch(() => [] as string[])) if (/^cvapp-(agent|render|pdf|live-gate)-/.test(f)) { await rm(path.join(tmpDir, f), { recursive: true, force: true }); n++; }
   return n;

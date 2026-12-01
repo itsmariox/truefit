@@ -12,7 +12,7 @@ Truefit includes or depends on the following. Each keeps its own licence; this l
 | fflate | zip export and import | MIT |
 | Crimson Text (font, `engine/assets/fonts`) | the CV typeface | SIL Open Font License 1.1 (`OFL.txt` is next to the font) |
 | Vite, electron-vite, Vitest, Playwright, @electron/packager, @electron/fuses, axe-core | build and test only (not shipped) | MIT, Apache-2.0 and MPL-2.0 (axe-core) |
-| OpenAI API and Sign in with ChatGPT | talking to OpenAI | OpenAI's terms. No OpenAI code or program is bundled (plain HTTPS from the app). Using a ChatGPT plan is subject to OpenAI's Sign in with ChatGPT terms, which have not been read yet (see docs/OPENAI-BUILD-ISSUES.md). |
+| OpenAI API and Sign in with ChatGPT | talking to OpenAI | OpenAI's terms. No OpenAI code or program is bundled (plain HTTPS from the app). Using a ChatGPT plan is subject to OpenAI's Sign in with ChatGPT terms, which have not been read yet. |
 
 OpenAI logo: the "Continue with ChatGPT" button is plain text and carries no OpenAI logo. OpenAI's page https://developers.openai.com/siwc/website points to SVG files for web sign-in buttons but states no licence or usage terms for them and says only to "use approved OpenAI branding and assets", so none is bundled. Add the logo only once OpenAI provides terms that allow it, and record the source and licence here.
 

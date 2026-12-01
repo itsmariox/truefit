@@ -33,7 +33,7 @@ const INJECTION_PATTERNS: [string, RegExp][] = [
 export const scanForInjection = (text: string): string[] => INJECTION_PATTERNS.filter(([, re]) => re.test(text)).map(([n]) => n);
 
 // Any of our own prompt tags inside outside text is neutralised, so it cannot close a block early. Length capped.
-export const OUR_TAGS = ["job_ad", "persona", "profile", "limits", "tone", "rewrites", "file", "analysis", "selection", "checker_problems", "cv_text", "team_results", "stories", "skill", "instructions", "approved_template_wording", "summary_to_check", "text_to_check"];
+const OUR_TAGS = ["job_ad", "persona", "profile", "limits", "tone", "rewrites", "file", "analysis", "selection", "checker_problems", "cv_text", "team_results", "stories", "skill", "instructions", "approved_template_wording", "summary_to_check", "text_to_check"];
 export function sanitise(text: string, maxChars: number): { text: string; truncated: boolean; removedTags: number } {
   let removedTags = 0;
   const re = new RegExp(`<\\s*\\/?\\s*(${OUR_TAGS.join("|")})\\b[^>]*>`, "gi");

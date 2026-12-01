@@ -70,4 +70,3 @@ export function createTelegramService(d: TelegramDeps) {
     async disconnect() { await stopLoop(); await d.secrets.delete(SECRET_NAMES.telegramBotToken).catch(() => undefined); d.settings.set({ "telegram.chatId": null, "telegram.enabled": false }); state = "off"; botName = null; code = null; },
   };
 }
-export type TelegramService = ReturnType<typeof createTelegramService>;

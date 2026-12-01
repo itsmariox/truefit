@@ -7,9 +7,9 @@ function rig(lock = true) {
   const app: AppLike & { quits: number } = { quits: 0, requestSingleInstanceLock: () => lock, quit() { this.quits++; events.push("quit"); }, on: (e, l) => { handlers.set(e, l); } };
   let visible = true, minimized = false, closeHandler: ((e: { preventDefault(): void }) => void) | null = null;
   const win: WindowLike = { show: () => { visible = true; events.push("show"); }, hide: () => { visible = false; events.push("hide"); }, focus: () => events.push("focus"), isVisible: () => visible, isMinimized: () => minimized, restore: () => { minimized = false; events.push("restore"); }, on: (_e, l) => { closeHandler = l; } };
-  const vis: boolean[] = [], logs: string[] = [];
-  const life = createLifecycle({ app, getWindow: () => win, log: (l) => logs.push(l), cleanupTimeoutMs: 80, onVisibility: (v) => vis.push(v) });
-  return { app, handlers, events, win, life, vis, logs, close: () => { let prevented = false; closeHandler!({ preventDefault: () => { prevented = true; } }); return prevented; }, setMin: (m: boolean) => { minimized = m; }, isVisible: () => visible };
+  const logs: string[] = [];
+  const life = createLifecycle({ app, getWindow: () => win, log: (l) => logs.push(l), cleanupTimeoutMs: 80 });
+  return { app, handlers, events, win, life, logs, close: () => { let prevented = false; closeHandler!({ preventDefault: () => { prevented = true; } }); return prevented; }, setMin: (m: boolean) => { minimized = m; }, isVisible: () => visible };
 }
 {
   const r = rig(false);
@@ -19,9 +19,9 @@ function rig(lock = true) {
 }
 {
   const r = rig(); r.life.attachWindow(r.win); const prevented = r.close();
-  check("closing the window HIDES it and keeps the app running (the close is cancelled, no quit)", prevented && !r.isVisible() && r.app.quits === 0 && r.vis.join() === "false");
+  check("closing the window HIDES it and keeps the app running (the close is cancelled, no quit)", prevented && !r.isVisible() && r.app.quits === 0);
   r.life.wire(); r.handlers.get("window-all-closed")!(); r.handlers.get("activate")!();
-  check("'all windows closed' never quits a menu-bar app, and a click on the Dock icon brings the window back", r.app.quits === 0 && r.isVisible() && r.vis.join() === "false,true");
+  check("'all windows closed' never quits a menu-bar app, and a click on the Dock icon brings the window back", r.app.quits === 0 && r.isVisible());
   const menu = r.life.trayMenu();
   check("the menu-bar item offers Open and Quit; Open shows the window", menu.map((m) => m.label).join() === "Open,Quit" && (r.win.hide(), menu[0].click(), r.isVisible()));
 }

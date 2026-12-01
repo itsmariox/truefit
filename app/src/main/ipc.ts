@@ -4,7 +4,7 @@
 import { CHANNEL_NAMES, INVALID, channels, fail, ok, type ChannelName, type RequestOf, type Result, type ResponseOf } from "../shared/contract.ts";
 
 export type Handlers = { [C in ChannelName]: (request: RequestOf<C>) => Promise<ResponseOf<C>> | ResponseOf<C> };
-export type IpcMainLike = { handle(channel: string, listener: (event: any, payload: unknown) => unknown): void };
+type IpcMainLike = { handle(channel: string, listener: (event: any, payload: unknown) => unknown): void };
 export type IpcDeps = { ipcMain: IpcMainLike; handlers: Handlers; isTrusted: (event: any) => boolean; log?: (line: string) => void };
 
 export function registerIpc(d: IpcDeps): void {

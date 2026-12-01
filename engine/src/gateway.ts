@@ -1,7 +1,6 @@
 // The gateway (SPEC 1, piece 1): plain code on the Mac, no AI. It talks to Telegram, obeys only the user's paired
 // chat, runs one job at a time, and turns button presses into pipeline steps. It never reads ad text itself and
 // never holds the Claude token; the agents run in their container (pipeline.ts).
-//   node src/gateway.ts        (normally started by launchd: bin/cv-bot install)
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -12,13 +11,12 @@ import { jobScores, scoreLine } from "./job-view.ts";
 import type { Extra, JobState, Pipeline } from "./pipeline.ts";
 import { radarFromJobs, radarMessage } from "./radar.ts";
 import type { Button, Telegram } from "./telegram.ts";
-import { createTelegram, readBotToken } from "./telegram.ts";
 
-export const STATE = path.join(P.ENGINE_DIR, "state");
+const STATE = path.join(P.ENGINE_DIR, "state");
 export const log = (line: string) => { const l = `[${new Date().toISOString().replace("T", " ").slice(0, 19)}] ${redact(line, 500)}`; console.log(l); };
 
 export const MIN_AD_CHARS = 300;
-export const AWAIT_MS = 10 * 60_000;  // after "New job", the next message is taken as the ad for this long
+const AWAIT_MS = 10 * 60_000;  // after "New job", the next message is taken as the ad for this long
 const EXTRA_LABEL: Record<Extra, string> = { "cover-note": "Cover note", "interview-prep": "Interview prep", "recruiter-message": "Recruiter message", "company-brief": "Company brief" };
 const EXTRA_CODE: Record<string, Extra> = { c: "cover-note", i: "interview-prep", m: "recruiter-message", b: "company-brief" };
 const CODE_OF = Object.fromEntries(Object.entries(EXTRA_CODE).map(([k, v]) => [v, k])) as Record<Extra, string>;
@@ -27,8 +25,8 @@ export const firstUrl = (text: string) => (text.match(/https?:\/\/[^\s<>"']+/i) 
 // Buttons only (a product decision, 2026-11-13). The menu pinned at the bottom of the chat; its labels are the only
 // typed texts the bot acts on, plus the ONE message that follows "New job" (the ad or its link). Nothing else runs.
 export const MENU = { newJob: "📝 New job", myJobs: "📂 My jobs", radar: "📡 Gap radar", status: "⚙️ Status" } as const;
-export const MENU_ROWS = [[MENU.newJob, MENU.myJobs], [MENU.radar, MENU.status]];
-export const WELCOME = [
+const MENU_ROWS = [[MENU.newJob, MENU.myJobs], [MENU.radar, MENU.status]];
+const WELCOME = [
   "Everything works with the buttons below.",
   "📝 New job: then paste the job description or a link. I check the fit, then you choose.",
   "📂 My jobs: open any earlier job for its CV, recruiter message, cover note, interview prep, company brief or gaps.",
@@ -303,61 +301,3 @@ export function createBot(d: Deps) {
   }
   return { handle, queueLength: () => queue.length, busy: () => !!current, awaiting: () => awaitingUntil > now(), idle: async () => { while (pending || current || (queue.length && !paused())) await new Promise((r) => setTimeout(r, 20)); } };
 }
-
-// ---- main loop ----
-// The Telegram channel is wired into the app in the product build (phase 8). It receives the pipeline and its settings; it builds nothing itself.
-export async function startGateway(pl: Pipeline, cfg: { radarDay: string; radarTime: string }, candidateName?: string) {
-  await mkdir(STATE, { recursive: true });
-  const pairing = JSON.parse(await readFile(path.join(STATE, "telegram.json"), "utf8"));
-  if (typeof pairing.chat_id !== "number") throw new Error("state/telegram.json has no chat_id");
-  const tg = createTelegram(await readBotToken());
-  const bot = createBot({ tg, chatId: pairing.chat_id, userId: pairing.user_id ?? undefined, pipeline: pl, candidateName });
-  log(`CV bot started (pid ${process.pid})`);
-
-  // Jobs left half-done by a restart: they become "interrupted" (finished steps kept), and the user is told once, with Resume. Nothing resumes by itself.
-  for (const j of await pl.recoverInterrupted()) {
-    await tg.send(pairing.chat_id, `⚠️ I was restarted while ${j.resumeAt === "build" ? "building" : "analysing"} ${j.role ?? "a job"}${j.company ? " at " + j.company : ""}.`, [[{ text: "▶️ Resume", data: `r:${j.id}` }]]).catch(() => {});
-  }
-
-  let offset = Number(pairing.offset ?? 0);
-  if (!offset) {
-    // First start: anything waiting in Telegram is from the old system. Skip it once instead of acting on it.
-    const old = await tg.getUpdates(-1, 0).catch(() => [] as any[]);
-    if (old.length) { offset = old[old.length - 1].update_id + 1; log(`first start: skipped old Telegram updates up to ${offset - 1}`); }
-    await writeFile(path.join(STATE, "telegram.json"), JSON.stringify({ ...pairing, offset }, null, 2), { mode: 0o600 });
-  }
-  if (pairing.menu !== 1) {
-    await tg.sendMenu(pairing.chat_id, `🆕 The bot now works with buttons only.\n\n${WELCOME}`, MENU_ROWS).catch((e) => log(`could not send the menu: ${(e as Error).message}`));
-    pairing.menu = 1;
-    await writeFile(path.join(STATE, "telegram.json"), JSON.stringify({ ...pairing, offset }, null, 2), { mode: 0o600 });
-  }
-  let lastRadar = String(pairing.last_radar ?? "");
-  let failStreak = 0; // sleep cuts Telegram's long poll all the time; only a lasting run of failures is worth a log line
-  for (;;) {
-    try {
-      const now = new Date();
-      const day = now.toLocaleDateString("en-GB", { weekday: "short" }), hm = now.toTimeString().slice(0, 5), today = now.toISOString().slice(0, 10);
-      if (day === cfg.radarDay && hm >= cfg.radarTime && lastRadar !== today) {
-        lastRadar = today;
-        const r = await radarFromJobs(await pl.listJobs());
-        if (r.topGaps.some((g) => g.n >= 2)) await tg.send(pairing.chat_id, radarMessage(r)); // nothing repeats yet = nothing worth a Monday message
-        await writeFile(path.join(STATE, "telegram.json"), JSON.stringify({ ...pairing, offset, last_radar: lastRadar }, null, 2), { mode: 0o600 });
-      }
-      const updates = await tg.getUpdates(offset, 50);
-      if (failStreak >= 5) log(`Telegram reachable again after ${failStreak} failed polls`);
-      failStreak = 0;
-      for (const u of updates) {
-        offset = Math.max(offset, u.update_id + 1);
-        await writeFile(path.join(STATE, "telegram.json"), JSON.stringify({ ...pairing, offset, last_radar: lastRadar }, null, 2), { mode: 0o600 });
-        await bot.handle(u).catch((e) => log(`update failed: ${(e as Error).message}`));
-      }
-    } catch (e) {
-      failStreak++;
-      const msg = (e as Error).message, routine = /aborted due to timeout|fetch failed/.test(msg);
-      if (!routine || failStreak === 5) log(`poll problem${routine ? ` (${failStreak} in a row)` : ""}: ${msg}`);
-      await new Promise((r) => setTimeout(r, routine ? 2_000 : 10_000));
-    }
-  }
-}
-
-// (No auto-start: the gateway needs a pipeline, which the app builds. See startGateway.)

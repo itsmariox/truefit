@@ -7,4 +7,3 @@ try { parts = ((await import(spec)) as { parts: string[] }).parts; } catch { /* 
 export const HAS_PERSONAL_LIST = parts.length > 0;
 const source = parts.length ? parts.join("|") : "(?!)"; // "(?!)" never matches
 export const PERSONAL = new RegExp(source, "i");
-export const PERSONAL_G = new RegExp(source, "gi");

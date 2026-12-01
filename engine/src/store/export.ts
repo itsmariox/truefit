@@ -21,7 +21,7 @@ import { createBackup } from "./backup.ts";
 import { jobFolders, runningJobs } from "./delete.ts";
 import { exportTalk, restoreTalk } from "./talk-store.ts";
 
-export const EXPORT_FORMAT = 1;
+const EXPORT_FORMAT = 1;
 export const LIMITS = { entries: 20_000, fileBytes: 50_000_000, totalBytes: 500_000_000, nameLen: 120 };
 const NAME = /^[a-z0-9][a-z0-9._-]*$/i;
 const FIXED = new Set(["profile.json", "profile.md", "settings.json", "history.csv", "identity-history.json", "talk.json"]);
@@ -34,7 +34,7 @@ type Manifest = { exportFormat: number; createdAt: string; dbFormat: number; job
 type Files = Map<string, Uint8Array>;
 
 // ---------- a readable copy of the profile ----------
-export function profileToReadable(p: Profile): string {
+function profileToReadable(p: Profile): string {
   const L: string[] = ["# My profile", "", "A readable copy. The app reads profile.json, not this file.", "", "## About me", `- Name: ${p.identity.name}`, `- Based in: ${p.identity.city}, ${p.identity.country}`];
   if (p.identity.email) L.push(`- Email: ${p.identity.email}`); if (p.identity.phone) L.push(`- Phone: ${p.identity.phone}`); if (p.identity.linkedin) L.push(`- LinkedIn: ${p.identity.linkedin}`); if (p.identity.github) L.push(`- GitHub: ${p.identity.github}`); if (p.identity.website) L.push(`- Website: ${p.identity.website}`);
   const ym = (x: unknown) => { const v = x as { y?: number; m?: number } | string | undefined; return v && typeof v === "object" ? `${String(v.m).padStart(2, "0")}/${v.y}` : String(v ?? ""); };

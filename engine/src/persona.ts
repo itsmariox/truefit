@@ -149,30 +149,4 @@ export const maskOwnFacts = (text: string, f: OwnFacts | OwnFacts[], o: { contex
 // Links only (GitHub, website; or LinkedIn with mark "[linkedin]").
 export const maskOwnLinks = (text: string, links: (string | undefined)[], mark = "[link]"): string => compileMasker(links.map((l) => (mark === "[linkedin]" ? { linkedin: l } : { website: l }))).mask(text);
 
-export const unescapeMd = (s: string) => s.replace(/\\([$*_#&%])/g, "$1");
-export const BULLET_LINE = /^- \[([A-Za-z0-9_]+)\] \[([^\]]+)\] (.+) \[(confirmed|cv|unverified|retired)\](?: \(.*\))?$/;
-
-const splitList = (s: string, seps: RegExp) => s.replace(/\*\*/g, "").replace(/\.\s*$/, "").split(seps).map((x) => x.trim()).filter(Boolean);
-export function parseSkills(factsMd: string): Skills {
-  const line = (re: RegExp) => (factsMd.match(re) ?? [])[1]?.trim();
-  const allowed = line(/^Confirmed\/on CV:\s*(.+)$/m);
-  if (!allowed) throw new Error('the facts file has no "Confirmed/on CV:" skills line');
-  const gapsBlock = (factsMd.match(/^## Known gaps[^\n]*\n+([\s\S]*?)(?=\n## |\s*$)/m) ?? [])[1] ?? "";
-  return {
-    allowed: splitList(allowed, /[;,]/),
-    removed: splitList(line(/^\*\*Removed \(do not list\):\*\*\s*(.+)$/m) ?? "", /[,]/),
-    unverified: splitList(line(/^Unverified \(ask before use\):\s*(.+)$/m) ?? "", /[,]/),
-    knownGaps: splitList(gapsBlock.trim(), /[,/]/),
-  };
-}
-
-export function parseArchetypes(md: string): Archetype[] {
-  const out: Archetype[] = [];
-  for (const line of md.split("\n")) {
-    const c = line.split("|").map((x) => x.trim());
-    if (c.length >= 5 && /^\d+$/.test(c[1])) out.push({ id: Number(c[1]), name: c[2], headline: c[3], tags: c[4].split(",").map((t) => t.trim()).filter(Boolean) });
-  }
-  return out;
-}
-
 export const numberTokens = (s: string): string[] => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((t) => t.replace(/,/g, "").replace(/\.$/, ""));

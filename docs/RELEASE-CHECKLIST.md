@@ -1,6 +1,6 @@
 # Release checklist (nothing here has been done; each item needs the owner's go-ahead)
 
-Decide first: final name and bundle id; licence; signing identity (Apple Developer account) and notarisation; whether Claude-based CV import and `osascript` notifications are wanted (ISSUES I-07 to I-11); whether "Connect ChatGPT" ships before OpenAI confirms Truefit's eligibility and the Sign in with ChatGPT terms are read; approval of the OpenAI wording (docs/OPENAI-BUILD-ISSUES.md).
+Decide first: final name and bundle id; licence; signing identity (Apple Developer account) and notarisation; whether Claude-based CV import and `osascript` notifications are wanted (ISSUES I-07 to I-11); whether "Connect ChatGPT" ships before OpenAI confirms Truefit's eligibility and the Sign in with ChatGPT terms are read; approval of the OpenAI wording.
 
 Then, in order:
 1. Put the final name in `APP_NAME` (`app/src/shared/contract.ts`), `appBundleId` and the name in `app/scripts/package.ts`, the README, `docs/FIRST-RUN.md` and the window title.

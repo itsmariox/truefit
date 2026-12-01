@@ -15,7 +15,7 @@ import type { CoreDeps } from "./app-core.ts";
 
 // The SDK is told where the Claude program is (inside a packaged app the program is unpacked next to the archive; left to itself the SDK looks inside the archive and cannot run it).
 type QueryLike = (a: { prompt: unknown; options: Record<string, unknown> }) => unknown;
-export const withBinary = (q: QueryLike, binary: string | null): QueryLike => (binary ? (a) => q({ ...a, options: { ...a.options, pathToClaudeCodeExecutable: binary } }) : q);
+const withBinary = (q: QueryLike, binary: string | null): QueryLike => (binary ? (a) => q({ ...a, options: { ...a.options, pathToClaudeCodeExecutable: binary } }) : q);
 
 // Building the PDF arrives with the Build CV screens (phase 6, printToPDF in Electron). Until then a call fails with a plain sentence instead of pretending.
 const notYetRenderer: PdfRenderer = { async render() { throw new Error("Building the CV is not part of this version yet."); } } as never;

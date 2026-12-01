@@ -2,16 +2,15 @@
 // that runs registered cleanup tasks first (cancel an active sign-in, stop watchers, a last backup in 4d). Electron objects are passed in, so all of it is tested with fakes.
 export type WindowLike = { show(): void; hide(): void; focus(): void; isVisible(): boolean; isMinimized(): boolean; restore(): void; on(event: "close", l: (e: { preventDefault(): void }) => void): void };
 export type AppLike = { requestSingleInstanceLock(): boolean; quit(): void; on(event: string, l: (...a: any[]) => void): void };
-export type TrayLike = { setContextMenu(items: { label: string; click: () => void }[]): void };
 export type CleanupTask = { name: string; run: () => Promise<void> | void };
-export type LifecycleDeps = { app: AppLike; getWindow: () => WindowLike | null; log?: (line: string) => void; cleanupTimeoutMs?: number; onVisibility?: (visible: boolean) => void };
+export type LifecycleDeps = { app: AppLike; getWindow: () => WindowLike | null; log?: (line: string) => void; cleanupTimeoutMs?: number };
 
 export function createLifecycle(d: LifecycleDeps) {
   let quitting = false, cleanupDone = false;
   const tasks: CleanupTask[] = [], log = (s: string) => d.log?.(s);
 
-  const showWindow = () => { const w = d.getWindow(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); d.onVisibility?.(true); };
-  const hideWindow = () => { d.getWindow()?.hide(); d.onVisibility?.(false); };
+  const showWindow = () => { const w = d.getWindow(); if (!w) return; if (w.isMinimized()) w.restore(); w.show(); w.focus(); };
+  const hideWindow = () => { d.getWindow()?.hide(); };
 
   // Runs every task once, each with a time limit, and never lets one failure stop the others or the quit.
   async function runCleanup(): Promise<void> {

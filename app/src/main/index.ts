@@ -40,7 +40,7 @@ const setAppearance = (v: string) => { if (v === "light" || v === "dark" || v ==
 if (OVERRIDES && process.env.CVAPP_USER_DATA) app.setPath("userData", process.env.CVAPP_USER_DATA); // tests only: ignored in a packaged app
 const log = (line: string) => { if (!app.isPackaged) console.log(`[main] ${line}`); }; // never logs ad text, keys or paths; nothing is written to disk
 
-const life = createLifecycle({ app: app as never, getWindow: () => win as never, log, onVisibility: (visible) => push("app:visibility", { visible }) });
+const life = createLifecycle({ app: app as never, getWindow: () => win as never, log });
 function push<E extends EventName>(event: E, payload: EventMap[E]) { if (win && !win.isDestroyed()) win.webContents.send(event, payload); }
 
 function createWindow() {
