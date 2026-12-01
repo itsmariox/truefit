@@ -29,12 +29,28 @@ export type Extracted = {
 };
 export const emptyExtracted = (): Extracted => ({ countries: [], places: [], workMode: "unknown", remote: { restricted: false, countries: [], vague: false }, salary: null, level: null, sponsorship: [] });
 
-// A quote must be a VERBATIM, CONTIGUOUS span of the ad text that was sent (only runs of whitespace are made equal, and case is ignored). No "..." stitching of separate pieces, no fuzzy matching:
-// "sponsorship is available" never passes against "is not available", and "We do ... visa sponsorship." never passes against "We do not offer visa sponsorship.".
-const ws = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
-export function quoteInAd(ad: string, quote: unknown): boolean {
-  const q = ws(String(quote ?? "")); return q.length >= 3 && !/…|\.\.\./.test(q) && ws(ad).includes(q);
+// A quote must be a VERBATIM, CONTIGUOUS span of the ad text that was sent (only runs of whitespace are made equal, and case is ignored). No "..." stitching of separate pieces, no fuzzy matching.
+// And a span is only as good as its SURROUNDINGS: "offer visa sponsorship" is a verbatim part of "We do not offer visa sponsorship.". So the quote is LOCATED in the ad and the sentence around it is read:
+// a negation or a qualifier in the same sentence changes or voids what the span says, and then the field is unknown (see `locate` and `spanOk`).
+const NEG_WORD = /\b(no|not|never|cannot|can't|cant|unable|without|neither|nor|none|nobody|excluding|exclude|ineligible|unavailable)\b|n't\b/i;
+const QUALIFIER = /\b(only|unless|except|excluding|limited|subject to|depending|provided|but|however|although|if|case by case|in some cases|where possible)\b|n't\b|\b(no|not|never|cannot|unable|without)\b/i;
+export type Located = { before: string; inside: string; after: string };
+export function locate(ad: string, quote: unknown): Located[] | null {
+  const q = String(quote ?? "").replace(/\s+/g, " ").trim().toLowerCase(); if (q.length < 3 || /…|\.\.\./.test(q)) return null;
+  let text = ""; const nl = new Set<number>(); // the ad with runs of whitespace made single spaces, remembering where a line ended (a line end is a sentence end)
+  for (const m of ad.toLowerCase().matchAll(/\s+|\S+/g)) { if (/^\s/.test(m[0])) { if (!text) continue; if (/\n/.test(m[0])) nl.add(text.length); text += " "; } else text += m[0]; }
+  text = text.trimEnd();
+  const hits: Located[] = []; const bound = (i: number) => /[.!?;:]/.test(text[i] ?? "") || nl.has(i);
+  for (let i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + 1)) {
+    let st = i; while (st > 0 && !bound(st - 1)) st--;
+    let en = i + q.length; while (en < text.length && !bound(en)) en++;
+    hits.push({ before: text.slice(st, i), inside: q, after: text.slice(i + q.length, en) });
+  }
+  return hits.length ? hits : null;
 }
+export const quoteInAd = (ad: string, quote: unknown): boolean => locate(ad, quote) !== null;
+// A quote that is in the ad AND is not negated: no negation word before it in its sentence or inside it, at EVERY place it occurs (`after` too when asked: for "remote" a following "not available" voids it).
+const spanOk = (ad: string, quote: unknown, o: { after?: boolean } = {}): boolean => { const h = locate(ad, quote); return !!h && h.every((l) => !NEG_WORD.test(l.before) && !NEG_WORD.test(l.inside) && !(o.after && NEG_WORD.test(l.after))); };
 // ...and it must ESTABLISH the field it is given for (a quote about the UK does not support an extracted Ireland).
 const words = (t: string) => ` ${fold(t).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ")} `;
 const has = (quote: string, value: string) => { const v = words(value).trim(); return v.length >= 2 && words(quote).includes(` ${v} `); };
@@ -64,49 +80,72 @@ export function jobRegion(text: string): Region {
 
 const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : null);
 // The Analyst's raw answer -> checked facts. Every fact needs a quote that really is in `sentAd` (the text that was actually sent to the model); one that is not is dropped.
+// What a salary quote itself shows: the currencies and the periods it names. A currency or period the quote does not show is UNKNOWN, never filled in.
+const CUR_EVIDENCE: [RegExp, string][] = [[/£|\bgbp\b|\bpounds?\b|\bsterling\b/i, "GBP"], [/€|\beur\b|\beuros?\b/i, "EUR"], [/\busd\b|\bus dollars?\b|(^|[^a-z])\$|\bdollars?\b/i, "USD"], [/\bcad\b|\bcanadian dollars?\b/i, "CAD"], [/\baud\b|\baustralian dollars?\b/i, "AUD"], [/\bchf\b|\bswiss francs?\b/i, "CHF"], [/\binr\b|₹|\brupees?\b/i, "INR"], [/\bsek\b/i, "SEK"], [/\bnok\b/i, "NOK"], [/\bdkk\b/i, "DKK"], [/\bpln\b|\bzł\b/i, "PLN"], [/\bnzd\b/i, "NZD"], [/\bsgd\b/i, "SGD"], [/\bjpy\b/i, "JPY"]];
+const PERIOD_EVIDENCE: [RegExp, Period][] = [[/\b(per year|a year|per annum|annum|annual|annually|yearly|p\.?a\.?|per yr|a yr)\b|\/ ?(yr|year|annum)\b/i, "year"], [/\b(per month|a month|monthly|pcm|per mo)\b|\/ ?(month|mo)\b/i, "month"], [/\b(per week|a week|weekly|pw)\b|\/ ?(week|wk)\b/i, "week"], [/\b(per day|a day|daily|day rate|pd)\b|\/ ?day\b/i, "day"], [/\b(per hour|an hour|hourly|ph)\b|\/ ?(hour|hr|h)\b/i, "hour"]];
+export const currenciesShown = (q: string): string[] => CUR_EVIDENCE.filter(([re]) => re.test(q)).map(([, c]) => c);
+export const periodsShown = (q: string): Period[] => PERIOD_EVIDENCE.filter(([re]) => re.test(q)).map(([, p]) => p);
+
 export function normaliseExtraction(raw: any, sentAd: string): { extracted: Extracted; notes: string[] } {
   const e = emptyExtracted(), notes: string[] = [], ok = (q: unknown) => quoteInAd(sentAd, q);
   const drop = (what: string, why = "the quote is not a verbatim part of the ad") => notes.push(`${what}: ${why}, so it is treated as unknown`);
   const x = raw && typeof raw === "object" ? raw : {};
   const names = (v: unknown) => String(v ?? "").slice(0, 40);
-  // a quote must establish the country (or region) it supports: it has to name it
-  const names0 = (quote: string, text: string, codes: string[]) => (codes.length === 1 ? mentionsCountry(quote, codes[0]) || has(quote, text) : has(quote, text) || (/^(eu|european union|eea|european economic area|eu\/eea)$/i.test(text.trim()) && /\b(eu|european union|eea|european economic area)\b/i.test(quote)));
+  // a quote must establish the country (or region) it supports: it has to name it. EU and EEA are NOT interchangeable: an "EEA" region needs a quote that says EEA, an "EU" region one that says EU.
+  const group = (t: string): "eu" | "eea" | "euea" | null => { const f = fold(t).replace(/[^a-z/ ]/g, " ").replace(/\s+/g, " ").trim(); return /^(eu|european union)$/.test(f) ? "eu" : /^(eea|european economic area)$/.test(f) ? "eea" : /^(eu ?\/ ?eea|eu eea|eu or eea|eu and eea)$/.test(f) ? "euea" : null; };
+  const names0 = (quote: string, text: string, codes: string[]) => {
+    const g = group(text), q = fold(quote).replace(/[^a-z/ ]/g, " ");
+    if (g === "eu") return /\b(eu|european union)\b/.test(q) && !/\b(eea|european economic area)\b/.test(q);
+    if (g === "eea") return /\b(eea|european economic area)\b/.test(q);
+    if (g === "euea") return /\b(eu|european union)\b/.test(q) && /\b(eea|european economic area)\b/.test(q);
+    return codes.length === 1 ? mentionsCountry(quote, codes[0]) || has(quote, text) : has(quote, text);
+  };
+  const clean = (q: unknown, what: string, o: { after?: boolean } = {}) => { if (spanOk(sentAd, q, o)) return true; notes.push(`${what}: the sentence around the quote negates or limits it, so it is treated as unknown`); return false; };
   for (const c of Array.isArray(x.countries) ? x.countries : []) {
     if (!ok(c?.quote)) { drop(`country "${names(c?.name)}"`); continue; }
     const r = jobRegion(String(c?.name ?? ""));
-    if (r && "codes" in r) { if (names0(String(c.quote), String(c.name), r.codes)) e.countries.push(...r.codes); else drop(`country "${names(c?.name)}"`, "the quote does not name that country"); }
+    if (r && "codes" in r) { if (!names0(String(c.quote), String(c.name), r.codes)) drop(`country "${names(c?.name)}"`, "the quote does not name that country"); else if (clean(c.quote, `country "${names(c?.name)}"`)) e.countries.push(...r.codes); }
     else notes.push(`country "${names(c?.name)}" is too wide or not recognised, so it is treated as unknown`);
   }
   e.countries = [...new Set(e.countries)];
-  for (const p of Array.isArray(x.places) ? x.places : []) { const t = String(p?.text ?? "").trim().slice(0, 80); if (!t) continue; if (!ok(p?.quote)) { drop(`place "${t}"`); continue; } if (!has(String(p.quote), t)) { drop(`place "${t}"`, "the quote does not name that place"); continue; } e.places.push(t); }
+  for (const p of Array.isArray(x.places) ? x.places : []) { const t = String(p?.text ?? "").trim().slice(0, 80); if (!t) continue; if (!ok(p?.quote)) { drop(`place "${t}"`); continue; } if (!has(String(p.quote), t)) { drop(`place "${t}"`, "the quote does not name that place"); continue; } if (clean(p.quote, `place "${t}"`)) { // keep the place paired with ITS OWN country: when the text has none, the one country the quote names (among the checked ones) is added: "Cambridge" + "Cambridge, United States" -> "Cambridge, United States"
+      const own = t.split(",").some((c) => countryOf(c.trim()) !== null), named = e.countries.filter((c) => mentionsCountry(String(p.quote), c));
+      e.places.push(!own && named.length === 1 ? `${t}, ${countryName(named[0])}` : t); } }
   const modeRaw = String(x.work_mode ?? "");
-  if (["remote", "hybrid", "on_site"].includes(modeRaw)) { if (!ok(x.work_mode_quote)) drop("work mode"); else if (!MODE_WORDS[modeRaw].test(String(x.work_mode_quote))) drop("work mode", "the quote does not say that"); else e.workMode = modeRaw === "on_site" ? "onsite" : (modeRaw as WorkMode); }
+  if (["remote", "hybrid", "on_site"].includes(modeRaw)) { if (!ok(x.work_mode_quote)) drop("work mode"); else if (!MODE_WORDS[modeRaw].test(String(x.work_mode_quote))) drop("work mode", "the quote does not say that"); else if (clean(x.work_mode_quote, "work mode", { after: true })) e.workMode = modeRaw === "on_site" ? "onsite" : (modeRaw as WorkMode); }
   for (const r of Array.isArray(x.remote_regions) ? x.remote_regions : []) {
     if (!ok(r?.quote)) { drop(`remote region "${names(r?.text)}"`); continue; }
     const reg = jobRegion(String(r?.text ?? ""));
-    if (reg && "codes" in reg) { if (names0(String(r.quote), String(r.text), reg.codes)) { e.remote.restricted = true; e.remote.countries.push(...reg.codes); } else drop(`remote region "${names(r?.text)}"`, "the quote does not name that region"); }
+    if (reg && "codes" in reg) { if (!names0(String(r.quote), String(r.text), reg.codes)) drop(`remote region "${names(r?.text)}"`, "the quote does not name that region"); else if (clean(r.quote, `remote region "${names(r?.text)}"`)) { e.remote.restricted = true; e.remote.countries.push(...reg.codes); } }
     else e.remote.vague = true;
   }
   e.remote.countries = [...new Set(e.remote.countries)];
   const s = x.salary;
   if (s && s.stated === true) {
-    const min = num(s.min), max = num(s.max), cur = String(s.currency ?? "").toUpperCase(), period = ["year", "month", "week", "day", "hour"].includes(s.period) ? (s.period as Period) : "unknown";
-    const shown = amounts(String(s.quote ?? ""));
-    if (!ok(s.quote)) drop("pay");
+    const min = num(s.min), max = num(s.max), cur = String(s.currency ?? "").toUpperCase(), q = String(s.quote ?? ""), shown = amounts(q);
+    if (!ok(q)) drop("pay");
     else if (min === null && max === null) notes.push("pay: no amount was given, so it is treated as unknown");
     else if (min !== null && max !== null && min > max) notes.push("pay: the range is back to front, so it is treated as unknown");
     else if (![min, max].every((v) => v === null || shown.some((a) => Math.abs(a - v) < 0.5))) drop("pay", "the quote does not show those amounts");
-    else e.salary = { min, max, currency: isCurrencyCode(cur) ? cur : null, period, quote: String(s.quote).slice(0, 200) };
+    else if (clean(q, "pay")) {
+      // The currency and the period must be shown BY THE QUOTE; one it does not show (or shows differently) is unknown, never defaulted.
+      const asked = ["year", "month", "week", "day", "hour"].includes(s.period) ? (s.period as Period) : "unknown", currency = isCurrencyCode(cur) && currenciesShown(q).includes(cur) ? cur : null, period = asked !== "unknown" && periodsShown(q).includes(asked) ? asked : "unknown";
+      if (isCurrencyCode(cur) && !currency) notes.push(`pay: the quote does not show the currency ${cur}, so the currency is unknown`);
+      if (asked !== "unknown" && period === "unknown") notes.push("pay: the quote does not show that period, so the period is unknown");
+      e.salary = { min, max, currency, period, quote: q.slice(0, 200) };
+    }
   }
-  if ((LEVELS as readonly string[]).includes(x.level)) { if (!ok(x.level_quote)) drop("level"); else if (!LEVEL_WORDS[x.level].test(String(x.level_quote))) drop("level", "the quote does not say that level"); else e.level = x.level; }
+  if ((LEVELS as readonly string[]).includes(x.level)) { if (!ok(x.level_quote)) drop("level"); else if (!LEVEL_WORDS[x.level].test(String(x.level_quote))) drop("level", "the quote does not say that level"); else if (clean(x.level_quote, "level")) e.level = x.level; }
   for (const st of Array.isArray(x.sponsorship) ? x.sponsorship : []) {
     if (!["offered", "not_offered", "must_have_right"].includes(st?.status)) continue;
     const q = String(st?.quote ?? "");
     if (!ok(q)) { drop("sponsorship"); continue; }
     if (!SPONSOR_WORDS.test(q)) { drop("sponsorship", "the quote is not about sponsorship or the right to work"); continue; }
-    if (st.status === "offered" && NEGATIVE.test(q)) { drop("sponsorship", "the quote reads as a refusal, not an offer"); continue; }
-    if (st.status === "not_offered" && !NEGATIVE.test(q)) { drop("sponsorship", "the quote does not refuse sponsorship"); continue; }
-    if (st.status === "must_have_right" && !RIGHT.test(q)) { drop("sponsorship", "the quote does not ask for an existing right to work"); continue; }
+    const around = locate(sentAd, q)!;
+    // An OFFER must not be negated or qualified anywhere in its sentence (before it, inside it, or after it: "...only for existing staff"). A refusal must say no itself, and not be negated again before it. A required right to work must not be negated.
+    if (st.status === "offered" && !around.every((l) => !NEG_WORD.test(l.before) && !NEG_WORD.test(l.inside) && !QUALIFIER.test(l.after) && !QUALIFIER.test(l.before))) { drop("sponsorship", "the sentence around the quote negates or limits the offer"); continue; }
+    if (st.status === "not_offered" && !(NEG_WORD.test(q) && around.every((l) => !NEG_WORD.test(l.before)))) { drop("sponsorship", "the quote does not plainly refuse sponsorship"); continue; }
+    if (st.status === "must_have_right" && !(RIGHT.test(q) && around.every((l) => !NEG_WORD.test(l.before) && !NEG_WORD.test(l.inside)))) { drop("sponsorship", "the quote does not plainly ask for an existing right to work"); continue; }
     const scopeText = String(st?.scope ?? "all").trim();
     let scope: string[] | "all" = "all";
     if (scopeText && !/^(all|any|everywhere|none|)$/i.test(scopeText)) {
@@ -241,19 +280,24 @@ export function placeItem(r: PersonRules, e: Extracted): MatchItem | null {
     const own = cs.flatMap((c) => countryOf(c) ?? []), words = cs.filter((c) => !countryOf(c));
     placeEntries.push({ words, countries: own.length ? own : i === 0 && r.livingCountry ? [r.livingCountry] : [] });
   });
-  const cities = e.places.flatMap(comps).filter((x) => !countryOf(x));
+  // Each place the ad lists keeps its OWN country: "Cambridge, United States" and "London, United Kingdom" are two places, and a person in Cambridge, UK matches neither.
+  const jobPlaces = e.places.map((t) => { const cs = comps(t); return { words: cs.filter((c) => !countryOf(c)), countries: [...new Set(cs.flatMap((c) => countryOf(c) ?? []))] }; }).filter((x) => x.words.length);
   const shown = [...e.places, ...e.countries.map(countryName)].filter(Boolean).slice(0, 3).join(", ");
-  if (!cities.length && !e.countries.length) return { key: "place", result: "unknown", reason: "The ad doesn't say where the job is." };
+  if (!jobPlaces.length && !e.countries.length) return { key: "place", result: "unknown", reason: "The ad doesn't say where the job is." };
   const inCountry = e.countries.filter((c) => countryEntries.has(c));
   if (inCountry.length) return { key: "place", result: "met", reason: `The job is in ${shown || names(inCountry)}, a country you listed.` };
   let unsure = false;
-  for (const c of cities) for (const p of placeEntries) {
-    if (!p.words.some((x) => hasWord(c, x))) continue;
-    if (!p.countries.length || !e.countries.length) { if (p.countries.length && !e.countries.length) { unsure = true; continue; } return { key: "place", result: "met", reason: `The job is in ${shown}, a place you listed.` }; }
-    if (p.countries.some((x) => e.countries.includes(x))) return { key: "place", result: "met", reason: `The job is in ${shown}, a place you listed.` };
+  for (const L of jobPlaces) {
+    const Lc = L.countries.length ? L.countries : jobPlaces.length === 1 ? e.countries : []; // a place with no country of its own takes the ad's country only when the ad lists one place
+    for (const P of placeEntries) {
+      if (!L.words.some((c) => P.words.some((x) => hasWord(c, x)))) continue;
+      if (!P.countries.length) return { key: "place", result: "met", reason: `The job is in ${shown}, a place you listed.` };
+      if (!Lc.length) { unsure = true; continue; }
+      if (P.countries.some((x) => Lc.includes(x))) return { key: "place", result: "met", reason: `The job is in ${shown}, a place you listed.` };
+    }
   }
-  if (unsure) return { key: "place", result: "unknown", reason: `The ad names ${shown} but not the country, and you listed a place with the same name in a country.` };
-  if (!cities.length && placeEntries.some((p) => p.words.length)) return { key: "place", result: "unknown", reason: `The ad names only the country (${shown}), and you listed towns or cities.` };
+  if (unsure) return { key: "place", result: "unknown", reason: `The ad names ${shown} without saying which country each place is in, and you listed a place with the same name in a country.` };
+  if (!jobPlaces.length && placeEntries.some((p) => p.words.length)) return { key: "place", result: "unknown", reason: `The ad names only the country (${shown}), and you listed towns or cities.` };
   return { key: "place", result: "not_met", reason: `The job is in ${shown}, which is not one of your places.` };
 }
 
