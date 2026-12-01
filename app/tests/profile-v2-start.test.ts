@@ -20,7 +20,7 @@ try {
   ok("a v1 profile is backed up once at start, before anything can rewrite it (reason pre-migration, the backup holds the v1 document)", backups.length === 1 && bk?.reason === "pre-migration" && bk.payload.profile.profile_format === 1 && JSON.parse(bk.payload.profile.doc).schemaVersion === 1);
   const row = () => (core as any).db?.get?.("SELECT profile_format FROM profile WHERE id = 1");
   void row;
-  ok("reading it for the app gives the same sections (with the right to work as countries) and the stored document is still v1", !!core.profile.get() && JSON.stringify(Object.keys(core.profile.get()!).sort()) === JSON.stringify(Object.keys(priya).sort()) && core.profile.updatedAt() === "2026-03-01T10:00:00.000Z");
+  ok("reading it for the app gives the same sections (with the right to work as countries; the old focus types are gone) and the stored document is still v1", !!core.profile.get() && JSON.stringify(Object.keys(core.profile.get()!).sort()) === JSON.stringify(Object.keys(priya).filter((k) => k !== "focusTypes").sort()) && core.profile.updatedAt() === "2026-03-01T10:00:00.000Z");
   const saved = core.profile.save(core.profile.get()!);
   ok("the first save writes the current format (a new saved time) and a second app start would find a v2 profile with no further backup", saved.ok && core.profile.updatedAt() !== "2026-03-01T10:00:00.000Z");
   { const v = JSON.parse(JSON.stringify(core.profile.get()!)); v.roles[0].bullets[0].text = "See my portfolio at [link] for samples"; v.roles[0].bullets[0].status = "verified";
