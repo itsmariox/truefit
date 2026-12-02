@@ -34,7 +34,6 @@ body::before { content: ""; position: fixed; inset: 0 0 auto 0; height: var(--s-
 .field-hint { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .field-error { font-size: var(--font-size-sm); color: var(--color-text-error); }
 .field-row { display: flex; flex-direction: column; gap: var(--spacing-2); }
-  --material: color-mix(in srgb, var(--color-background-body) 42%, transparent); --material-2: color-mix(in srgb, var(--color-background-body) 38%, transparent); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .muted { color: var(--color-text-secondary); }
 .small { font-size: var(--font-size-sm); }
@@ -580,3 +579,4 @@ kbd { display: inline-block; margin: 0 2px; padding: 0 5px; border: 1px solid va
 .pay-row > * { min-width: 0; }
 .pay-row .pay-amount { flex: 1 1 160px; }
 .pay-row .pay-currency { flex: 1 1 220px; }
+.composer-foot .astryx-button, .composer-foot button { white-space: nowrap; }

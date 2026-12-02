@@ -1,10 +1,11 @@
 // New job (phase 4f, redesigned 2026-11-19): one big input for a pasted ad or a link. Creating a job asks nothing of Claude; the analysis is a separate press (here it follows at once). Duplicates are
 // offered back to the user instead of being analysed twice. New jobs start only here: a job page has no input for another ad.
+import { Card } from "@astryxdesign/core/Card";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { CvAppBridge, UiJobRow } from "../shared/contract.ts";
 import { DUPLICATE, NEW_JOB, NEW_JOB_NEW, REFUSED } from "./jobs-messages.ts";
 import { EASE, gsap, reducedMotion, useGSAP } from "./motion.ts";
-import { Banner, BrandMark, Icon, JobRowButton, WorkingRing } from "./ui.tsx";
+import { Banner, BrandMark, Button, Icon, JobRowButton, TextArea, WorkingRing } from "./ui.tsx";
 
 type Notice = { title: string; body: string; actions?: { id: string; label: string }[]; existing?: UiJobRow; retry?: boolean };
 export function useAdSubmit(bridge: CvAppBridge, onOpen: (id: string) => void) {
@@ -49,15 +50,14 @@ export function NewJob({ bridge, onOpen, recent = [] }: { bridge: CvAppBridge; o
       <h1 className="hero">{NEW_JOB.hero}</h1>
       <p className="hero-hint">{NEW_JOB.hint}</p>
       <form className="composer" onSubmit={(e) => { e.preventDefault(); void f.submit(); }}>
-        <label className="sr-only" htmlFor="ad-input">Job ad or link</label>
-        <textarea id="ad-input" className="composer-input" rows={3} placeholder={NEW_JOB.placeholder} value={f.text} onChange={(e) => f.setText(e.target.value)} onKeyDown={f.onKey} disabled={f.busy} />
+        <TextArea id="ad-input" ariaLabel="Job ad or link" rows={3} placeholder={NEW_JOB.placeholder} value={f.text} onChange={f.setText} onKeyDown={f.onKey} disabled={f.busy} />
         <div className="composer-foot">
           <span className="composer-keys muted small" aria-hidden="true"><kbd>⌘</kbd><kbd>Return</kbd> {NEW_JOB_NEW.keys}</span>
-          <button type="submit" className="send-pill" aria-label={NEW_JOB.send} disabled={f.busy}>{NEW_JOB.send}<span className="send-arrow"><Icon name="arrow" /></span></button>
+          <Button kind="primary" type="submit" aria-label={NEW_JOB.send} disabled={f.busy}>{NEW_JOB.send}<Icon name="arrow" /></Button>
         </div>
       </form>
       <ul className="trust">{NEW_JOB_NEW.trust.map((t, i) => <li key={t}><Icon name={i === 2 ? "lock" : "shield"} />{t}</li>)}</ul>
-      {f.busy && <section className="card working-card" aria-live="polite" data-testid="submitting"><WorkingRing size={48} /><div className="working-text"><p className="working-line"><strong>{NEW_JOB_NEW.sending}</strong></p><p className="muted small">{NEW_JOB_NEW.sendingHint}</p></div></section>}
+      {f.busy && <Card className="working-card" aria-live="polite" data-testid="submitting"><WorkingRing size={48} /><div className="working-text"><p className="working-line"><strong>{NEW_JOB_NEW.sending}</strong></p><p className="muted small">{NEW_JOB_NEW.sendingHint}</p></div></Card>}
       {f.messages}
       {last.length > 0 && (
         <section className="recent" aria-label={NEW_JOB_NEW.recent}>

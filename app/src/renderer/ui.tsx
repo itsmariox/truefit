@@ -186,8 +186,8 @@ export function Input({ id, value, onChange, type = "text", narrow, placeholder,
   const numeric = type === "number";
   return <TextInput id={id} label={ariaLabel ?? placeholder ?? ""} isLabelHidden value={String(value)} onChange={onChange} type={(numeric ? "text" : type) as "text"} inputMode={numeric ? "numeric" : undefined} width={narrow ? 96 : undefined} placeholder={placeholder} autoComplete={autoComplete} data-min={min} data-max={max} />;
 }
-export const TextArea = ({ id, value, onChange, rows = 3, ariaLabel, placeholder }: { id?: string; value: string; onChange: (v: string) => void; rows?: number; ariaLabel?: string; placeholder?: string }) =>
-  <ATextArea id={id} label={ariaLabel ?? placeholder ?? ""} isLabelHidden value={value} onChange={onChange} rows={rows} placeholder={placeholder} />;
+export const TextArea = ({ onKeyDown, disabled, ...p }: { id?: string; value: string; onChange: (v: string) => void; rows?: number; ariaLabel?: string; placeholder?: string; onKeyDown?: (e: ReactKeyboardEvent) => void; disabled?: boolean }) =>
+  <ATextArea id={p.id} label={p.ariaLabel ?? p.placeholder ?? ""} isLabelHidden value={p.value} onChange={p.onChange} rows={p.rows ?? 3} placeholder={p.placeholder} isDisabled={disabled} {...({ onKeyDown } as object)} />;
 
 // Light, dark or follow the Mac: three real radio buttons, each with a small drawn picture of the look. Used in Settings and in the first-run guide.
 const LookPicture = ({ tone }: { tone: "light" | "dark" }) => <span className={`lp look-${tone}`}><span className="lp-side" /><span className="lp-main"><span className="lp-bar" /><span className="lp-line" /><span className="lp-line lp-short" /><span className="lp-pill" /></span></span>;

@@ -2,6 +2,7 @@
 // plan), no key to paste and no box to tick; one short line under the button says who decides how plans may be used. When connected, ONE card shows the status with the same buttons for
 // both services: Test connection, Usage, Disconnect and Use a different account. The wording of states comes from the main process (the approved catalogue); this file only decides what
 // to show and which button does what. Reused by onboarding and by Settings > AI.
+import { Card } from "@astryxdesign/core/Card";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccessView, CvAppBridge, SignInProgress, UiMessage } from "../shared/contract.ts";
 import { Banner, Button, Field } from "./ui.tsx";
@@ -72,15 +73,15 @@ export function Connect({ bridge, initial, onView, embedded }: { bridge: CvAppBr
       )}
       {provider === "openai" && !signin && <p className="muted small" data-testid="beta-note"><strong>Beta.</strong> Connecting to ChatGPT is new and has not been tried with many accounts yet. If something doesn't work, tell us what happened, or switch to Claude.</p>}
       {switchTo && (
-        <section className="card" role="alertdialog" aria-labelledby="switch-title" data-testid="switch-confirm">
+        <Card role="alertdialog" aria-labelledby="switch-title" data-testid="switch-confirm">
           <h2 id="switch-title">Switch to {NAMES[switchTo]}?</h2>
           <p>This app will forget how it is connected to {name} and you will connect to {NAMES[switchTo]} instead. Your {name} sign-in stays where it is. A job that was started with {name} can only be carried on by {name}: to use {NAMES[switchTo]} for it, add the ad again as a new job.</p>
           <div className="row"><Button kind="primary" disabled={busy} onClick={() => void doSwitch(switchTo)}>Switch to {NAMES[switchTo]}</Button><Button disabled={busy} onClick={() => setSwitchTo(null)}>Stay with {name}</Button></div>
-        </section>
+        </Card>
       )}
       {problem && <p role="alert" className="problem" data-testid="problem">{problem}</p>}
       {signin ? (
-        <section className="card" aria-live="polite" data-testid="signin">
+        <Card aria-live="polite" data-testid="signin">
           <Banner message={signin.message} busy={busy} handled={(id) => id === "cancel"} onAction={(id) => void act(id)} />
           {signin.link && <div className="link-box"><span className="label">If the page didn't open, use this link</span><code data-testid="signin-link">{signin.link}</code><Button onClick={() => void bridge.invoke("app:openLink", { url: signin.link! })}>Open the link</Button></div>}
           {signin.awaitingCode && (
@@ -89,9 +90,9 @@ export function Connect({ bridge, initial, onView, embedded }: { bridge: CvAppBr
               <div className="row"><Button type="submit" disabled={busy || !code.trim()}>Submit code</Button></div>
             </form>
           )}
-        </section>
+        </Card>
       ) : view.connected ? (
-        <section className="card connection-card" data-testid="connection-card" aria-label={`${name} connection`}>
+        <Card className="connection-card" data-testid="connection-card" aria-label={`${name} connection`}>
           <div className="conn-status" data-testid="conn-status">
             <h2 className="conn-title">{provider === "openai" ? "Using ChatGPT plan" : "Using Claude plan"}</h2>
             <p>{view.message.body}</p>
@@ -105,7 +106,7 @@ export function Connect({ bridge, initial, onView, embedded }: { bridge: CvAppBr
           </div>
           <p className="muted small">{provider === "openai" ? "Disconnect removes the saved sign-in from this Mac. A different account forgets this one, so the next connect can use another." : "Disconnect only changes this app: your Claude login on this Mac is not signed out. A different account opens your browser to sign in again."}</p>
           <p className="muted small" data-testid="plan-line">{view.planLine}</p>
-        </section>
+        </Card>
       ) : (
         <>
           <Banner message={view.message} busy={busy} handled={(id) => HANDLED.has(id)} onAction={(id) => void act(id)} />

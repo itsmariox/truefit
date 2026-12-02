@@ -1,6 +1,7 @@
 // The Job screen: the three scores of a job (Skills fit, Can you take it, Job match) with what each rests on, or where the job is (waiting, running, paused, interrupted, refused, failed, skipped). There is no verdict label.
 // Every action for THIS job lives in ONE bar at the foot of the page and shows only what is valid in the job's state; new jobs start only on the New job page. The wording of a pause comes from the approved
 // access catalogue (through the main process); everything else is in jobs-messages.ts.
+import { Card } from "@astryxdesign/core/Card";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CvAppBridge, UiJobDetail } from "../shared/contract.ts";
 import { BUILD, CARD, JOB_NEW, SCORES, STATES, WAITING, stageOf } from "./jobs-messages.ts";
@@ -103,9 +104,9 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
       {!active && job.status === "needs_input" && job.build.state !== "needs_fact" && job.build.state !== "needs_layout" && note("needs_input")}
       {!active && job.status === "failed" && (
         f?.kind === "checker" ? (
-          <section className="card refused" data-testid="refused"><h2>{BUILD.refused.title}</h2><p>{BUILD.refused.why}</p>
+          <Card className="refused" data-testid="refused"><h2>{BUILD.refused.title}</h2><p>{BUILD.refused.why}</p>
             {f.problems.length > 0 && <><p className="refused-label">{BUILD.refused.claims}</p><ul className="rows refused-list" data-testid="refused-claims">{f.problems.slice(0, 5).map((p, i) => <li key={i}><span className="row-mark" aria-hidden="true"><Icon name="minus" /></span><span className="txt">{p}</span></li>)}</ul></>}
-            <p className="muted">{BUILD.refused.next}</p></section>
+            <p className="muted">{BUILD.refused.next}</p></Card>
         ) : f?.kind === "render" ? <Banner message={{ id: "job.render_failed", tone: "warn", ...BUILD.renderFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
         : f?.kind === "unreadable" ? <Banner message={{ id: "job.unreadable", tone: "warn", ...BUILD.unreadable, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
         : f?.kind === "provider" ? <Banner message={{ id: "job.provider_failed", tone: "warn", ...BUILD.providerFailed, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />
@@ -113,15 +114,15 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
         : note("failed")
       )}
       {!active && job.status === "skipped" && note("skipped")}
-      {!active && job.build.state === "needs_fact" && <section className="card" data-testid="needs-fact"><h2>{BUILD.fact.title}</h2><p className="pre">{job.build.question}</p></section>}
-      {!active && job.build.state === "needs_layout" && <section className="card" data-testid="needs-layout"><h2>{BUILD.layout.title}</h2><p>{BUILD.layout.why(capFirst(job.build.layoutWhy ?? "It runs to more than one page"))}</p></section>}
-      {!active && job.build.state === "built" && <section className="card built-card" data-testid="built"><div className="built-text"><h2>{BUILD.built.title}</h2><p className="muted small">{BUILD.built.versions(job.build.versions)}</p></div></section>}
+      {!active && job.build.state === "needs_fact" && <Card data-testid="needs-fact"><h2>{BUILD.fact.title}</h2><p className="pre">{job.build.question}</p></Card>}
+      {!active && job.build.state === "needs_layout" && <Card data-testid="needs-layout"><h2>{BUILD.layout.title}</h2><p>{BUILD.layout.why(capFirst(job.build.layoutWhy ?? "It runs to more than one page"))}</p></Card>}
+      {!active && job.build.state === "built" && <Card className="built-card" data-testid="built"><div className="built-text"><h2>{BUILD.built.title}</h2><p className="muted small">{BUILD.built.versions(job.build.versions)}</p></div></Card>}
       {job.reanalysing && !active && <Banner message={{ id: "job.updating", tone: "info", ...BUILD.updating, actions: [], details: "" }} handled={() => false} onAction={() => undefined} />}
       {v && !active && (
         <>
           <div className="reply">
             <div className="reply-head"><span className="reply-av" aria-hidden="true"><BrandMark size={16} /></span><strong>{JOB_NEW.claude}</strong></div>
-            <section className="card scores" data-testid="scores">
+            <Card className="scores" data-testid="scores">
               <h2 className="sr-only">{SCORES.title}</h2>
               <p className="scores-role">{job.title}</p>
               {[v.location, v.workMode, v.seniority, v.salary].some(Boolean) && <p className="meta scores-meta">{[v.location, v.workMode, v.seniority, v.salary].filter(Boolean).map((m, i) => <span key={i}>{m}</span>)}</p>}
@@ -149,18 +150,18 @@ export function JobDetail({ bridge, id, onOpenProfile }: { bridge: CvAppBridge; 
               </div>
               {v.legacy && <p className="muted small scores-note" data-testid="older-note">{SCORES.older}</p>}
               {headline && <div className="scores-why"><h2 className="why-label">{CARD.why}</h2><p className="pre">{headline}</p></div>}
-            </section>
+            </Card>
           </div>
           <p className="lead">{JOB_NEW.lead}</p>
-          {v.strengths.length > 0 && <section className="card evidence"><h2>{CARD.strengths}</h2><ul className="rows">{v.strengths.map((x, i) => <li key={i}><span className="row-mark good" aria-hidden="true"><Icon name="check" /></span><span className="txt">{x}</span></li>)}</ul></section>}
-          {v.gaps.length > 0 && <section className="card evidence"><h2>{CARD.gaps}</h2><ul className="rows">{v.gaps.map((g, i) => <li key={i}><span className="row-mark" aria-hidden="true"><Icon name="minus" /></span><div className="txt"><strong>{g.gap}</strong>{g.handle && <p className="handle"><span className="handle-label">{CARD.handle}</span>{g.handle}</p>}</div></li>)}</ul></section>}
-          {job.coach && <section className="card evidence" data-testid="coach-note"><h2>{CARD.note}</h2><p className="pre evidence-note">{coachBody}</p></section>}
+          {v.strengths.length > 0 && <Card className="evidence"><h2>{CARD.strengths}</h2><ul className="rows">{v.strengths.map((x, i) => <li key={i}><span className="row-mark good" aria-hidden="true"><Icon name="check" /></span><span className="txt">{x}</span></li>)}</ul></Card>}
+          {v.gaps.length > 0 && <Card className="evidence"><h2>{CARD.gaps}</h2><ul className="rows">{v.gaps.map((g, i) => <li key={i}><span className="row-mark" aria-hidden="true"><Icon name="minus" /></span><div className="txt"><strong>{g.gap}</strong>{g.handle && <p className="handle"><span className="handle-label">{CARD.handle}</span>{g.handle}</p>}</div></li>)}</ul></Card>}
+          {job.coach && <Card className="evidence" data-testid="coach-note"><h2>{CARD.note}</h2><p className="pre evidence-note">{coachBody}</p></Card>}
         </>
       )}
       {analysedState && !active && (
-        <section className="card evidence extras" data-testid="extras"><h2>{BUILD.extras.title}</h2><p className="muted small extras-hint">{extraText ? JOB_NEW.extrasHint : `${JOB_NEW.extrasHint} ${JOB_NEW.extrasPick}`}</p>
+        <Card className="evidence extras" data-testid="extras"><h2>{BUILD.extras.title}</h2><p className="muted small extras-hint">{extraText ? JOB_NEW.extrasHint : `${JOB_NEW.extrasHint} ${JOB_NEW.extrasPick}`}</p>
           {extraText && <ExtraItem key={extraText.kind} bridge={bridge} text={extraText.text} jobTitle={job.title} label={EXTRA_KINDS.find(([k]) => k === extraText.kind)![1]} />}
-        </section>
+        </Card>
       )}
     </article>
     <div className="action-bar" role="group" aria-label={CARD.actions} data-testid="action-bar" data-status={job.status}>
