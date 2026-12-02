@@ -6,7 +6,7 @@ import { PROFILE as T } from "./profile-messages.ts";
 import { Dna } from "./ProfileDna.tsx";
 import { Talk } from "./Talk.tsx";
 import { PROFILE } from "./profile-messages.ts";
-import { Banner, Button, ChipChoices, Checkbox, Field, Input, TagInput, TextAreaField } from "./ui.tsx";
+import { Banner, Button, Notice, ChipChoices, Checkbox, Field, Input, TagInput, TextAreaField } from "./ui.tsx";
 import { CountryPicker, CurrencyPicker } from "./Pickers.tsx";
 import { countryFromText, currencyForCountry } from "../../../engine/src/profile-countries.ts";
 
@@ -112,15 +112,15 @@ export function Profile({ bridge, onGate, autoImport }: { bridge: CvAppBridge; o
       <header className="page-head"><h1 className="page-title">{T.title}</h1><div className="page-actions"><span className="muted small profile-status" role="status">{status === "saving" ? T.saving : status === "saved" ? T.saved : ""}</span></div></header>
       <p className="muted">{T.intro}</p>
       {gate && !gate.ok && <Banner message={{ id: "profile.gate", tone: "info", title: T.gateTitle, body: gate.missing.join("; ") + ".", actions: [], details: "" }} handled={() => false} onAction={() => undefined} />}
-      {importNote && <div className="banner banner-info" role="status" data-testid="import-note"><div className="banner-text"><p>{importNote.text}</p>{importNote.check && <p><strong>{importNote.check}</strong></p>}<p className="muted small">{T.import.review}</p></div></div>}
+      {importNote && <Notice status="info" role="status" testid="import-note"><p>{importNote.text}</p>{importNote.check && <p><strong>{importNote.check}</strong></p>}<p className="muted small">{T.import.review}</p></Notice>}
       <div className="view-switch" role="group" aria-label={PROFILE.talk.views.label}>
         <Button kind={view === "talk" ? "primary" : "secondary"} onClick={() => setView("talk")} aria-pressed={view === "talk"} data-testid="view-talk">{PROFILE.talk.views.talk}</Button>
         <Button kind={view === "edit" ? "primary" : "secondary"} onClick={() => setView("edit")} aria-pressed={view === "edit"} data-testid="view-edit">{PROFILE.talk.views.edit}</Button>
       </div>
       <Dna p={p} edit={edit} overview={overview} onCard={(k, a) => void onCard(k, a)} importSlot={importSlot} view={view} goEdit={() => setView("edit")}
         talk={<Talk bridge={bridge} prepare={flush} onSaved={() => { void reloadStored(); refresh(); }} />} />
-      {errors.length > 0 && <div role="alert" className="banner banner-error" data-testid="errors"><div className="banner-text"><h2>{T.errorsTitle}</h2><ul className="plain">{errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div></div>}
-      {warnings.length > 0 && <div className="banner banner-warn" data-testid="warnings" role="status"><div className="banner-text"><ul className="plain">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></div></div>}
+      {errors.length > 0 && <Notice status="error" role="alert" testid="errors" title={T.errorsTitle}><ul className="plain">{errors.map((e, i) => <li key={i}>{e}</li>)}</ul></Notice>}
+      {warnings.length > 0 && <Notice status="warning" role="status" testid="warnings"><ul className="plain">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></Notice>}
       {problem && <p role="alert" className="problem" data-testid="problem">{problem}</p>}
     </div>
   );

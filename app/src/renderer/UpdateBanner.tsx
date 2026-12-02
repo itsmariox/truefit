@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import type { CvAppBridge, UiUpdate } from "../shared/contract.ts";
 import { UPDATE } from "./update-messages.ts";
-import { Button, Icon, SettingRow } from "./ui.tsx";
+import { Banner as ABanner } from "@astryxdesign/core/Banner";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Button, SettingRow } from "./ui.tsx";
 
 export function useUpdate(bridge: CvAppBridge): UiUpdate | null {
   const [u, setU] = useState<UiUpdate | null>(null);
@@ -21,10 +23,9 @@ export function UpdateBanner({ bridge }: { bridge: CvAppBridge }) {
   const u = useUpdate(bridge), [hidden, setHidden] = useState(false);
   if (!u || u.result !== "available" || !u.latest || hidden) return null;
   return (
-    <div className="update-bar" role="status" aria-label="Update" data-testid="update-banner">
-      <Icon name="info" />
-      <div className="update-text"><strong>{UPDATE.title(u.latest)}</strong><span>{UPDATE.body}</span></div>
-      <div className="row"><Button kind="primary" data-testid="update-download" onClick={() => void bridge.invoke("updates:open")}>{UPDATE.download}</Button><Button data-testid="update-later" onClick={() => setHidden(true)}>{UPDATE.later}</Button></div>
+    <div className="notice-slot" role="status" aria-label="Update" data-testid="update-banner">
+      <ABanner status="info" container="card" collapsible={false} title={UPDATE.title(u.latest)} description={UPDATE.body}
+        endContent={<HStack gap={2}><Button kind="primary" data-testid="update-download" onClick={() => void bridge.invoke("updates:open")}>{UPDATE.download}</Button><Button data-testid="update-later" onClick={() => setHidden(true)}>{UPDATE.later}</Button></HStack>} />
     </div>
   );
 }

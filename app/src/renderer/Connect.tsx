@@ -5,6 +5,8 @@
 import { Card } from "@astryxdesign/core/Card";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AccessView, CvAppBridge, SignInProgress, UiMessage } from "../shared/contract.ts";
+import { Banner as ABanner } from "@astryxdesign/core/Banner";
+import { HStack } from "@astryxdesign/core/HStack";
 import { Banner, Button, Field } from "./ui.tsx";
 import { serviceName, setService } from "./service.ts";
 
@@ -124,9 +126,9 @@ export function PlanNotice({ bridge, view, onView }: { bridge: CvAppBridge; view
   if (!view || !view.planNotice) return null;
   const close = async () => { await bridge.invoke("settings:set", { patch: { planNoticeDismissed: true } }); const r = await bridge.invoke("access:get"); if (r.ok) onView(r.data); };
   return (
-    <div className="plan-notice" role="status" data-testid="plan-notice">
-      <p><strong>You're using your ChatGPT plan.</strong> Eligible requests count towards it. <button type="button" className="linkbtn" onClick={() => void bridge.invoke("app:openLink", { url: USAGE_URL.openai })} data-testid="plan-notice-usage">Manage usage</button></p>
-      <Button onClick={() => void close()} data-testid="plan-notice-close">Got it</Button>
+    <div className="notice-slot" role="status" data-testid="plan-notice">
+      <ABanner status="info" collapsible={false} title={<><strong>You're using your ChatGPT plan.</strong> Eligible requests count towards it.</>}
+        endContent={<HStack gap={2}><Button kind="ghost" onClick={() => void bridge.invoke("app:openLink", { url: USAGE_URL.openai })} data-testid="plan-notice-usage">Manage usage</Button><Button onClick={() => void close()} data-testid="plan-notice-close">Got it</Button></HStack>} />
     </div>
   );
 }

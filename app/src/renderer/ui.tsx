@@ -133,6 +133,10 @@ export function Banner({ message, onAction, handled, busy }: { message: UiMessag
   );
 }
 
+// A page message that is not from the catalogue (a note or a list the page builds itself): the same Astryx banner, with its own content.
+export const Notice = ({ status, title, role, testid, children }: { status: "info" | "warning" | "error" | "success"; title?: ReactNode; role: "status" | "alert"; testid: string; children: ReactNode }) =>
+  <ABanner status={status} title={title ?? children} collapsible={false} role={role} data-testid={testid}>{title ? children : undefined}</ABanner>;
+
 // A text box with its label above and an optional hint or error below. The label is tied to the box, so the accessible name never changes.
 export function Field({ id, label, value, onChange, type = "text", hint, error, narrow, placeholder, autoComplete = "off", spellCheck, min, max, disabled, srOnlyLabel }: { id: string; label: string; value: string | number; onChange: (v: string) => void; type?: string; hint?: string; error?: string | null; narrow?: boolean; srOnlyLabel?: boolean; placeholder?: string; autoComplete?: string; spellCheck?: boolean; min?: number; max?: number; disabled?: boolean }) {
   const numeric = type === "number";

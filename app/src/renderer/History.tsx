@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CvAppBridge, UiHistory, UiSummary } from "../shared/contract.ts";
 import { HISTORY as T } from "./settings-messages.ts";
-import { Field, JobMark, SelectField, markOf } from "./ui.tsx";
+import { Button, Field, JobMark, SelectField, markOf } from "./ui.tsx";
 
 const PAGE = 200; // the main process sends 200 rows a page; "Show more" asks for the next page, with no upper limit
 export function History({ bridge, onOpen }: { bridge: CvAppBridge; onOpen: (id: string) => void }) {
@@ -38,7 +38,7 @@ export function History({ bridge, onOpen }: { bridge: CvAppBridge; onOpen: (id: 
         <li key={r.id}><button type="button" className="job-row" onClick={() => onOpen(r.id)} data-testid="history-row">
           <JobMark kind={markOf(r).kind} label={markOf(r).label} />
           <span className="job-text"><span className="job-title">{r.title}</span><span className="job-sub" aria-hidden="true"></span></span><span className="job-side" aria-hidden="true">{r.analysed && r.take !== "pending" && <span className="job-fit">{r.fit ?? "–"}</span>}<span className="job-sub">{markOf(r).label || r.status.charAt(0).toUpperCase() + r.status.slice(1)}</span></span></button></li>))}</ul>
-      {data && data.total > data.rows.length && <div className="row"><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void more()} data-testid="history-more">{T.more(data.rows.length, data.total)}</button></div>}
+      {data && data.total > data.rows.length && <div className="row"><Button disabled={busy} onClick={() => void more()} data-testid="history-more">{T.more(data.rows.length, data.total)}</Button></div>}
     </div>
   );
 }
