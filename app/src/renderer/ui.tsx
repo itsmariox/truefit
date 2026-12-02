@@ -117,9 +117,9 @@ export const Stack = ({ gap = 16, className, children }: { gap?: Gap; className?
 // Astryx takes a button's words in `label` (a string); the app's call sites pass them as children (sometimes several pieces: "Switch to ", "ChatGPT"). Anything that is not text (a small dot) rides along as the visible content.
 const textOf = (c: ReactNode): string => (typeof c === "string" || typeof c === "number" ? String(c) : Array.isArray(c) ? c.map(textOf).join("") : "");
 const hasNode = (c: ReactNode): boolean => (Array.isArray(c) ? c.some(hasNode) : c !== null && c !== undefined && c !== false && typeof c === "object");
-type ButtonProps = { kind?: "primary" | "secondary" | "danger" | "ghost"; children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; role?: "tab"; id?: string; className?: string; "data-testid"?: string; "aria-pressed"?: boolean; "aria-selected"?: boolean; "aria-label"?: string };
-export const Button = ({ kind = "secondary", children, disabled, ...p }: ButtonProps) =>
-  <AButton label={p["aria-label"] ?? textOf(children)} variant={kind === "danger" ? "destructive" : kind} isDisabled={disabled} {...({ disabled } as object)} {...p}>{hasNode(children) ? children : undefined}</AButton>;
+type ButtonProps = { endIcon?: ReactNode; kind?: "primary" | "secondary" | "danger" | "ghost"; children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; role?: "tab"; id?: string; className?: string; "data-testid"?: string; "aria-pressed"?: boolean; "aria-selected"?: boolean; "aria-label"?: string };
+export const Button = ({ kind = "secondary", children, disabled, endIcon, ...p }: ButtonProps) =>
+  <AButton label={p["aria-label"] ?? textOf(children)} variant={kind === "danger" ? "destructive" : kind} isDisabled={disabled} {...({ disabled, endContent: endIcon } as object)} {...p}>{hasNode(children) ? children : undefined}</AButton>;
 
 // A message from the approved catalogue: its tone (icon and colour, never colour alone), title, text, its buttons, and the technical details behind an expander.
 export function Banner({ message, onAction, handled, busy }: { message: UiMessage; onAction: (id: string) => void; handled: (id: string) => boolean; busy?: boolean }) {

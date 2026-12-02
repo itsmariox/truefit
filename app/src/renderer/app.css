@@ -1,7 +1,7 @@
 /* The app's own styles, on Astryx tokens (Neutral theme). Astryx paints the controls, cards, banners, buttons and the top and side navigation; this file only lays out what Astryx has no part for
    (the job page's scores, the rings and marks, the job rows, the profile editor's rows) and sets the window frame. Colours, spacing, radii and type all come from the theme's variables, so light, dark and the
    theme itself can change without touching this file. Raw pixels remain only for structural sizes (the window's column widths, drawn shapes). The CV's own colours (the accent swatches) are the printed page's, not the app's. */
-:root { --s-sidebar: 260px; --s-top-bar: 52px; --s-content-width: 680px; --s-composer-width: 640px; --ease: var(--ease-standard); }
+:root { --s-sidebar: 248px; --s-top-bar: 52px; --s-content-width: 680px; --s-composer-width: 640px; --ease: var(--ease-standard); }
 @media (max-width: 900px) { :root { --s-sidebar: 212px; } }
 
 /* ---------- base ---------- */
@@ -630,3 +630,9 @@ kbd { display: inline-block; margin: 0 2px; padding: 0 5px; border: 1px solid va
 .picker-quick .chip { height: 30px; }
 .picker-disabled { opacity: 0.55; pointer-events: none; }
 .set-nav-item { justify-content: flex-start; width: 100%; }
+.composer-foot button { flex: none; width: max-content; } .composer-foot button * { white-space: nowrap; }
+
+.pages-nav { width: 184px; } /* the pages list is narrow: the job list and the page need the room */
+.evidence, .extras, .refused, .built-card { display: flex; flex-direction: column; gap: var(--spacing-3); } .built-card { flex-direction: row; }
+.astryx-button { white-space: nowrap; } .astryx-button .icon { display: inline-block; vertical-align: -0.2em; margin-inline-end: var(--spacing-1); }
+.talk-tools { flex-wrap: nowrap; } .talk-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

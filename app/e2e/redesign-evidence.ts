@@ -4,7 +4,7 @@ import { _electron as electron } from "playwright-core";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,22 +12,22 @@ const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), ".."), bu
 const evidence = path.resolve(process.env.CVAPP_EVIDENCE_DIR ?? path.join(appDir, "..", ".evidence", "redesign")), readme = process.env.CVAPP_README_DIR ? path.resolve(process.env.CVAPP_README_DIR) : null; mkdirSync(evidence, { recursive: true });
 try { execFileSync("/usr/bin/security", ["find-generic-password", "-s", "CVAppPkg Safe Storage"], { stdio: "ignore" }); console.error("a leftover test Keychain item exists"); process.exit(2); } catch { /* none: good */ }
 const P = "https://github.com/itsmariox/truefit/releases/";
-const server = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify([{ tag_name: "v9.9.9", draft: false, prerelease: false, html_url: `${P}tag/v9.9.9`, assets: [{ name: "Truefit-mac-arm64.dmg", browser_download_url: `${P}download/v9.9.9/Truefit-mac-arm64.dmg` }] }])); });
+const server = http.createServer((_req, res) => { const rel = { tag_name: "v9.9.9", draft: false, prerelease: false, html_url: `${P}tag/v9.9.9`, assets: [{ name: "Truefit-mac-arm64.dmg", browser_download_url: `${P}download/v9.9.9/Truefit-mac-arm64.dmg` }] }; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(/\/latest/.test(_req.url ?? "") ? rel : [{ tag_name: "v9.9.9", draft: false, prerelease: false, html_url: `${P}tag/v9.9.9`, assets: [{ name: "Truefit-mac-arm64.dmg", browser_download_url: `${P}download/v9.9.9/Truefit-mac-arm64.dmg` }] }])); });
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r)); const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const data = mkdtempSync(path.join(os.tmpdir(), "cvapp-evid-")), claudeDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-evid-claude-")), cvDir = mkdtempSync(path.join(os.tmpdir(), "cvapp-evid-cv-")), cvFile = path.join(cvDir, "cv.txt");
 writeFileSync(cvFile, "Marketing Executive, Acme Retail, 2020 to now. Ran weekly email campaigns and reported in Google Analytics. Skills: email marketing, analytics, paid search. BA Marketing, 2019. ".repeat(3));
 const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppPkg", CVAPP_CLAUDE_CONFIG_DIR: claudeDir, CVAPP_FAKE_CLAUDE: "1", CVAPP_CLAUDE_BINARY: path.join(appDir, "e2e", "fake-claude-cli.sh"), CVAPP_CV_FILE: cvFile, CVAPP_TEST_PROFILE: path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json"), CVAPP_UPDATE_API: api } as Record<string, string>; delete env.ELECTRON_RUN_AS_NODE;
 const made: string[] = [];
-const app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
+let app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 });
 try {
-  const page = await app.firstWindow(); const sleep = (ms: number) => page.waitForTimeout(ms);
+  let page = await app.firstWindow(); const sleep = (ms: number) => page.waitForTimeout(ms);
   await page.setViewportSize({ width: 1180, height: 760 }).catch(() => undefined);
   const png = async (name: string) => { await page.mouse.move(2, 2); await sleep(500); await page.screenshot({ path: path.join(evidence, `${name}.png`) }); made.push(`${name}.png`); };
   const look = async (mode: "dark" | "light") => { await page.evaluate(async (t) => { await (window as any).cvapp.invoke("settings:set", { patch: { appearance: t } }); localStorage.setItem("truefit.appearance", t); }, mode); await page.reload(); await page.waitForSelector('[data-testid="onboarding"], [data-testid="main"]', { timeout: 60000 }); await sleep(900); };
   await page.waitForSelector('[data-testid="onboarding"]', { timeout: 60000 });
   const toConnect = async () => { while ((await page.locator('[data-step="2"]').count()) === 0) { if ((await page.locator('[data-step="0"]').count()) === 0 && (await page.locator('[data-step="1"]').count()) === 0) await page.click('button:has-text("Back")'); else await page.click('[data-testid="ob-next"]'); } };
   for (const mode of ["dark", "light"] as const) { await look(mode); await toConnect(); await sleep(600); await png(`onboarding-connect-${mode}`); }
-  await look("dark");
+  await look("dark"); await toConnect();
   await page.click('button:has-text("Connect Claude")'); await page.waitForSelector('[data-testid="ob-connected"]', { timeout: 60000 });
   await page.click('[data-testid="ob-next"]'); await page.click('[data-testid="ob-cv"]'); await page.click('[data-testid="cv-choose"]'); await page.waitForSelector('[data-testid="main"]', { timeout: 60000 });
   const invoke = (c: string, r?: unknown) => page.evaluate(async ([c, r]: [string, unknown]) => (await (window as any).cvapp.invoke(c, r)).data, [c, r] as [string, unknown]);
@@ -39,24 +39,34 @@ try {
     "Northwind Digital, Content Marketing Manager. You will run weekly email campaigns, write social posts and report on results in Google Analytics. Two years of marketing experience required. Leeds, UK, hybrid. Salary £34,000 to £38,000 per year. Mid level. ",
   ];
   for (const ad of ads) { const c = await invoke("jobs:create", { text: ad, force: true }); await invoke("jobs:analyse", { id: c.job.id }); await waitStatus(c.job.id, (d) => d.status === "analysed"); await sleep(1100); }
+  // The pretend Claude names every job "Test Company, Marketing Executive" and rates every skill "strong", so the jobs are given invented names and varied ratings on disk (what the app reads at start), then the app is started again.
+  await app.close(); const jobsDir = path.join(data, "data", "jobs"); const R = (priority: string, rating: string) => ({ text: "requirement", priority, rating, evidence_quote: "weekly reports", note: "" });
+  const plan = [["Harbourline Foods", "Head of Marketing", [R("must", "strong"), R("must", "moderate"), R("must", "weak"), R("nice", "strong")]], ["Fernbrook Studio", "Social Media Lead", [R("must", "moderate"), R("must", "weak"), R("must", "moderate"), R("nice", "missing")]], ["Kestrel Outdoor", "CRM Executive", [R("must", "strong"), R("must", "moderate"), R("must", "moderate"), R("nice", "weak")]], ["Northwind Digital", "Content Marketing Manager", [R("must", "strong"), R("must", "strong"), R("must", "moderate"), R("nice", "moderate")]]] as const;
+  const dirs = readdirSync(jobsDir).map((d) => ({ d, st: JSON.parse(readFileSync(path.join(jobsDir, d, "status.json"), "utf8")) })).sort((a, b) => a.st.created.localeCompare(b.st.created));
+  dirs.forEach(({ d, st }, i) => { const [company, role, reqs] = plan[i], W: Record<string, number> = { must: 3, nice: 1 }, C: Record<string, number> = { strong: 1, moderate: 0.6, weak: 0.25, missing: 0 };
+    const total = reqs.reduce((n, r) => n + W[r.priority], 0), got = reqs.reduce((n, r) => n + W[r.priority] * C[r.rating], 0);
+    const a = JSON.parse(readFileSync(path.join(jobsDir, d, "analysis.json"), "utf8")); const fit = Math.round((100 * got) / total); a.company = company; a.role = role; a.requirements = reqs; a.fit_percent = fit; if (a.scores?.fit) a.scores.fit.percent = fit; writeFileSync(path.join(jobsDir, d, "analysis.json"), JSON.stringify(a, null, 2));
+    writeFileSync(path.join(jobsDir, d, "status.json"), JSON.stringify({ ...st, company, role, fit: Math.round((100 * got) / total) }, null, 2)); });
+  app = await electron.launch({ executablePath: exe, args: [], env, timeout: 90000 }); page = await app.firstWindow(); await page.setViewportSize({ width: 1180, height: 760 }).catch(() => undefined); await page.waitForSelector('[data-testid="main"]', { timeout: 60000 }); await sleep(1500);
   const top = page.locator('aside[aria-label="Jobs"] [data-testid="job-row"]').first();
   const openTop = async () => { await page.click('button[aria-label="New job"]'); await top.click(); await page.waitForSelector('[data-testid="scores"]'); await sleep(1500); };
   const nav = async (name: string) => { await page.click(`button[aria-label="${name}"]`); await sleep(700); };
   const setNav = async (name: string) => { await page.click('button[aria-label="Settings"]'); await page.click(`.set-nav-item:has-text("${name}")`); await sleep(700); };
   // the update banner shows for a while at the top of the New job page, so it is taken first
   await page.click('button[aria-label="New job"]'); await page.waitForSelector('[data-testid="update-banner"]', { timeout: 30000 }).catch(() => undefined); await sleep(400);
-  const readmeShot = async (name: string, quality = 88) => { if (!readme) return; await page.setViewportSize({ width: 960, height: 667 }); await sleep(500); await page.mouse.move(2, 2); await page.screenshot({ path: path.join(readme, name), type: "jpeg", quality, scale: "device" }); await page.setViewportSize({ width: 1180, height: 760 }); await sleep(300); };
+  const readmeShot = async (name: string, quality = 88) => { if (!readme) return; await page.setViewportSize({ width: 1440, height: 1000 }); await sleep(500); await page.mouse.move(2, 2); await page.screenshot({ path: path.join(readme, name), type: "jpeg", quality, scale: "device" }); await page.setViewportSize({ width: 1180, height: 760 }); await sleep(300); };
   let extrasDone = false;
   for (const mode of ["dark", "light"] as const) {
     await look(mode);
     await page.click('button[aria-label="New job"]'); await page.waitForSelector('[data-testid="new-job-form"]'); await sleep(900);
-    await png(`new-job-${mode}`); await png(`update-banner-${mode}`);
+    await png(`new-job-${mode}`); await png(`update-banner-${mode}`); await page.click('[data-testid="update-later"]').catch(() => undefined); await sleep(400);
     await openTop(); await png(`job-page-scores-and-action-bar-${mode}`); await png(`sidebar-${mode}`);
     if (mode === "dark") await readmeShot("scores.jpg");
     if (!extrasDone) { await page.click('[data-testid="build"]'); await page.waitForSelector('[data-testid="built"]', { timeout: 90000 }); await page.click('[data-testid="extra-cover-note"]'); await page.waitForSelector('[data-testid="extra"]', { timeout: 60000 }); extrasDone = true; }
     else { await page.click('[data-testid="extra-cover-note"]'); await page.waitForSelector('[data-testid="extra"]'); }
     await sleep(900); await page.locator('[data-testid="extra"]').scrollIntoViewIfNeeded(); await png(`job-page-extras-${mode}`); if (mode === "dark") { await page.locator('[data-testid="extras"]').scrollIntoViewIfNeeded(); await readmeShot("extras.jpg"); }
-    await nav("My profile"); await page.click('[data-testid="view-talk"]'); await sleep(600); await png(`profile-talk-${mode}`); if (mode === "dark") await readmeShot("talk.jpg");
+    await nav("My profile"); await page.click('[data-testid="view-talk"]'); await sleep(600); await page.fill('[data-testid="talk-input"]', "At Acme I grew sign-ups by 40%."); await page.click('[data-testid="talk-send"]'); await page.waitForSelector('[data-testid="proposal-card"]', { timeout: 60000 }); await sleep(800); await page.locator('[data-testid="talk"]').scrollIntoViewIfNeeded(); await page.evaluate(() => { const m = document.querySelector(".main")!, t = document.querySelector('[data-testid="talk"]')!; m.scrollTo(0, m.scrollTop + t.getBoundingClientRect().top - 90); }); await sleep(500); await png(`profile-talk-${mode}`); if (mode === "dark") await readmeShot("talk.jpg");
+    if (mode === "light") await page.click('[data-testid="proposal-discard"]').catch(() => undefined);
     await page.click('[data-testid="view-edit"]'); await sleep(800); await png(`profile-see-and-edit-${mode}`); if (mode === "dark") await readmeShot("profile.jpg");
     for (const [label, file] of [["Hard facts", "hard-facts"], ["What I want", "what-i-want"]] as const) { await page.locator(`.dna-nav button:has-text("${label}")`).first().click(); await sleep(900); await png(`profile-${file}-${mode}`); }
     await setNav("AI"); await png(`settings-ai-${mode}`);

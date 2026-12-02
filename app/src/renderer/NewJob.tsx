@@ -53,7 +53,7 @@ export function NewJob({ bridge, onOpen, recent = [] }: { bridge: CvAppBridge; o
         <TextArea id="ad-input" ariaLabel="Job ad or link" rows={3} placeholder={NEW_JOB.placeholder} value={f.text} onChange={f.setText} onKeyDown={f.onKey} disabled={f.busy} />
         <div className="composer-foot">
           <span className="composer-keys muted small" aria-hidden="true"><kbd>⌘</kbd><kbd>Return</kbd> {NEW_JOB_NEW.keys}</span>
-          <Button kind="primary" type="submit" aria-label={NEW_JOB.send} disabled={f.busy}>{NEW_JOB.send}<Icon name="arrow" /></Button>
+          <Button kind="primary" type="submit" aria-label={NEW_JOB.send} disabled={f.busy} endIcon={<Icon name="arrow" />}>{NEW_JOB.send}</Button>
         </div>
       </form>
       <ul className="trust">{NEW_JOB_NEW.trust.map((t, i) => <li key={t}><Icon name={i === 2 ? "lock" : "shield"} />{t}</li>)}</ul>

@@ -86,12 +86,13 @@ try {
   await shot(page, "04-settings-your-cvs-previews"); await page.locator('[data-testid="choice-accent"]').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await shot(page, "04b-settings-your-cvs-colours"); await page.evaluate(() => document.querySelector(".main")!.scrollTo(0, 0)); await page.waitForTimeout(200);
   // layout can still be settling after a click, a scroll or a Mac wake: measure only once two samples 150 ms apart agree (up to 10 s)
   const measure = async () => { let prev = "", cur = ""; for (let i = 0; i < 70; i++) { const y = (await page.locator('[data-testid="choice-tone"] input').nth(0).boundingBox())!.y, h = await page.evaluate(() => document.querySelector(".main")!.scrollHeight); cur = `${y}|${h}`; if (cur === prev) break; prev = cur; await page.waitForTimeout(150); } const [y, h] = cur.split("|").map(Number); return { y, h }; };
+  await page.locator('[data-testid="choice-tone"]').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); // the group is in view first, so the click itself does not scroll the page
   const { y: y0, h: h0 } = await measure();
   await page.click('[data-testid="choice-tone"] label:nth-child(3)'); await page.waitForSelector('[data-testid="settings-msg"]');
   const { y: y1, h: h1 } = await measure();
   check('choosing a tone shows "Saved." WITHOUT moving anything: the choices and the page height stay put (within 1 px)', Math.abs(y1 - y0) <= 1 && Math.abs(h1 - h0) <= 1, `choice ${y0} -> ${y1}, page ${h0} -> ${h1}`);
   await page.click('.set-nav-item:has-text("Your data")'); await page.waitForSelector('button:has-text("Delete everything now")');
-  check('Your data: the boxes quote the exact phrases (Type "delete jobs", Type "delete everything") and both delete buttons are the shared danger button, the same height as the others', (await page.locator('input[placeholder=\'Type "delete jobs"\']').count()) === 1 && (await page.locator('input[placeholder=\'Type "delete everything"\']').count()) === 1 && (await page.locator('button.btn.btn-danger').count()) >= 2);
+  check('Your data: the boxes quote the exact phrases (Type "delete jobs", Type "delete everything") and both delete buttons are the shared danger button, the same height as the others', (await page.locator('input[placeholder=\'Type "delete jobs"\']').count()) === 1 && (await page.locator('input[placeholder=\'Type "delete everything"\']').count()) === 1 && (await page.locator('button[data-variant="destructive"]').count()) >= 2);
   await shot(page, "05-settings-your-data");
   const stored = async () => JSON.stringify((await page.evaluate(() => (window as any).cvapp.invoke("profile:get"))).data.profile);
   // ---- My profile: Talk and See and edit (real window, real main process, fake Claude) ----
