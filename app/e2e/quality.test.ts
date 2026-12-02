@@ -14,7 +14,7 @@ const env = { ...process.env, CVAPP_USER_DATA: data, CVAPP_APP_NAME: "CVAppQuali
 const app = await electron.launch({ executablePath: exe, args: [appDir], env, timeout: 60000 });
 const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
 try {
-  const page = await app.firstWindow(); await page.waitForSelector('[data-testid="onboarding"]', { timeout: 30000 });
+  const page = await app.firstWindow(); const policyLogs: string[] = []; page.on("console", (m) => { const t = m.text(); if (/Content Security Policy|Refused to/i.test(t) && !/frame-ancestors/.test(t)) policyLogs.push(t.slice(0, 160)); }); await page.waitForSelector('[data-testid="onboarding"]', { timeout: 30000 });
   await app.evaluate(({}, j) => { (globalThis as any).__cvappCore.profile.save(JSON.parse(j)); }, readFileSync(path.join(appDir, "..", "engine", "tests", "fixtures", "profile-priya.json"), "utf8"));
   const pages: [string, () => Promise<void>][] = [
     ["connect", async () => { await page.click('button[aria-label="New job"]'); }], ["history", async () => { await page.click('button[aria-label="History"]'); }],
@@ -31,9 +31,9 @@ const onboardingSteps: [string, () => Promise<void>][] = [
 let startChecked = false;
 async function runAll(pages: [string, () => Promise<void>][]) {
   if (!startChecked) { startChecked = true;
-  const startTheme = await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource); check("the app starts in LIGHT whatever macOS is set to (light is the default look; dark and 'match my Mac' are choices in Settings and the guide)", startTheme === "light"); }
+  const startTheme = await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource); check("the app starts in DARK whatever macOS is set to (dark is the default look; light and 'match my Mac' are choices in Settings and the guide)", startTheme === "dark"); }
   for (const theme of ["light", "dark"] as const) for (const [w, h] of [[1180, 760], [820, 560]] as const) {
-    await app.evaluate(({ BrowserWindow, nativeTheme }, a) => { nativeTheme.themeSource = a.t; const win = BrowserWindow.getAllWindows()[0]; win.setSize(a.w, a.h); }, { t: theme, w, h }); await page.emulateMedia({ colorScheme: theme }); await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await page.waitForTimeout(500); // the same attribute the page sets when the user chooses a look
+    await app.evaluate(({ BrowserWindow, nativeTheme }, a) => { nativeTheme.themeSource = a.t; const win = BrowserWindow.getAllWindows()[0]; win.setSize(a.w, a.h); }, { t: theme, w, h }); await page.emulateMedia({ colorScheme: theme }); await page.evaluate(async (t) => { await (window as any).cvapp.invoke("settings:set", { patch: { appearance: t } }); localStorage.setItem("truefit.appearance", t); }, theme); await page.reload(); await page.waitForSelector('[data-testid="main"], [data-testid="onboarding"]'); await page.waitForTimeout(500); // the look is chosen through the real setting (what Settings does), and the page starts from it
     const really = await page.evaluate((t) => window.matchMedia(`(prefers-color-scheme: ${t})`).matches, theme); check(`${theme} ${w}x${h}: the page really is in ${theme} mode`, really);
     for (const [name, go] of pages) {
       await go(); await page.mouse.move(2, 2); await page.waitForTimeout(350); // the pointer is moved off the last button pressed, so no hover colour is measured
@@ -58,6 +58,7 @@ async function runAll(pages: [string, () => Promise<void>][]) {
 await runAll(onboardingSteps);
 await finishGuideForTest(page); await page.waitForSelector('[data-testid="connect"]', { timeout: 30000 });
 await runAll(pages);
+  check("the page broke the content policy NOWHERE (no refused style, font, image or script, in light and dark, on every page)" + (policyLogs.length ? ": " + policyLogs.slice(0, 3).join(" | ") : ""), policyLogs.length === 0);
   void lum;
 } finally { await app.close().catch(() => undefined); rmSync(data, { recursive: true, force: true }); rmSync(claude, { recursive: true, force: true }); }
 console.log(failures === 0 ? "\nall quality checks passed" : `\n${failures} quality check(s) FAILED`); process.exit(failures === 0 ? 0 : 1);
