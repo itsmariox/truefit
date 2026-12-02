@@ -1,6 +1,8 @@
+import "./csp-style-shim.ts"; // before anything else touches a style
 import "./layers.css"; // first: declares the cascade-layer order
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
+import "./astryx-layer-rules.css";
 import { createRoot } from "react-dom/client";
 import type { ReactNode } from "react";
 import { Theme } from "@astryxdesign/core/theme";
