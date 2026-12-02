@@ -1,3 +1,0 @@
-/* The app's pre-Astryx rules, kept in a layer BELOW Astryx while screens move over (see layers.css). Each file leaves as its last screen moves. */
-@import "./tokens.css" layer(legacy);
-@import "./styles.css" layer(legacy);

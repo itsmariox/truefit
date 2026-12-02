@@ -3,7 +3,6 @@
 // Backspace on an empty box removes the last chip. The lists come from the engine (profile-countries.ts): names, ISO codes and native names ("ES", "España") all find a country.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { COUNTRIES, EU_EEA, countryName, currencyForCountry, findCountries, findCurrencies, isCountryCode, CURRENCIES } from "../../../engine/src/profile-countries.ts";
-import "./pickers.css";
 import { Icon } from "./ui.tsx";
 
 export type PickerWords = {

@@ -1,9 +1,22 @@
-// Small shared pieces of the design system "Quiet" (design/DESIGN.md). Real buttons and labelled inputs only; no inline styles (the page's content policy forbids them).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// Small shared pieces of the app's UI, built on the Astryx design system (Neutral theme). The primitives at the bottom wrap Astryx components; the drawn pieces (icons, rings, marks) are the app's own, painted with Astryx tokens (app.css). No inline styles but those React sets through the style object (the page's content policy forbids style attributes in markup).
+import { useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { UiJobRow, UiMessage } from "../shared/contract.ts";
 import { TAKE_MARK } from "./jobs-messages.ts";
 import { useCountUp } from "./motion.ts";
+import { Banner as ABanner } from "@astryxdesign/core/Banner";
+import { Button as AButton } from "@astryxdesign/core/Button";
+import { Card } from "@astryxdesign/core/Card";
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import { Heading } from "@astryxdesign/core/Heading";
+import { HStack } from "@astryxdesign/core/HStack";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Switch as ASwitch } from "@astryxdesign/core/Switch";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea as ATextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
 
 type IconName = "lock" | "close" | "bell" | "doc" | "power" | "send" | "chart" | "database" | "chat" | "search" | "chevron" | "compose" | "plus" | "clock" | "user" | "gear" | "check" | "warn" | "info" | "mic" | "arrow" | "shield" | "copy" | "minus" | "pencil" | "refresh" | "link" | "sun" | "contrast";
 const PATHS: Record<IconName, ReactNode> = {
@@ -29,26 +42,6 @@ const PATHS: Record<IconName, ReactNode> = {
   arrow: <path d="M12 19V6M6.5 11.5 12 6l5.5 5.5" />, check: <path d="m5 12.5 4.5 4.5L19 7.5" />, warn: <><path d="M12 4 3.5 19h17z" /><path d="M12 10v4M12 16.8v.2" /></>, info: <><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8v.2" /></>,
 };
 export function Icon({ name }: { name: IconName }) { return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">{PATHS[name]}</svg>; }
-
-export const Button = ({ kind = "secondary", ...p }: { kind?: "primary" | "secondary" | "danger"; children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; role?: "tab"; "data-testid"?: string; "aria-pressed"?: boolean; "aria-selected"?: boolean; "aria-label"?: string }) =>
-  <button type={p.type ?? "button"} aria-label={p["aria-label"]} role={p.role} className={`btn btn-${kind}`} onClick={p.onClick} disabled={p.disabled} data-testid={p["data-testid"]} aria-pressed={p["aria-pressed"]} aria-selected={p["aria-selected"]}>{p.children}</button>;
-
-// A message from the approved catalogue: icon and tone, title, text, its buttons, and the technical details behind an expander. Tone is shown by icon and word-free layout, never by colour alone.
-export function Banner({ message, onAction, handled, busy }: { message: UiMessage; onAction: (id: string) => void; handled: (id: string) => boolean; busy?: boolean }) {
-  const icon: IconName = message.tone === "ok" ? "check" : message.tone === "info" ? "info" : "warn";
-  const buttons = message.actions.filter((a) => handled(a.id));
-  return (
-    <section className={`banner banner-${message.tone}`} role={message.tone === "error" ? "alert" : "status"} data-testid="banner" data-message={message.id}>
-      <Icon name={icon} />
-      <div className="banner-text">
-        <h2>{message.title}</h2>
-        <p>{message.body}</p>
-        {buttons.length > 0 && <div className="row">{buttons.map((a, i) => <Button key={a.id} kind={i === 0 ? "primary" : "secondary"} disabled={busy} onClick={() => onAction(a.id)}>{a.label}</Button>)}</div>}
-        {message.details && <details className="details"><summary>Details</summary><pre>{message.details}</pre></details>}
-      </div>
-    </section>
-  );
-}
 
 // The Truefit mark: a fit ring with a tick. Drawn once, used in the sidebar, onboarding and the About section.
 export function BrandMark({ size = 20 }: { size?: number }) {
@@ -114,69 +107,49 @@ export function WorkingRing({ size = 40 }: { size?: number }) {
   );
 }
 
-// ---------- the primitives: every screen builds from these, and spacing comes from Stack (see styles.css) ----------
+
+// ---------- the primitives: every screen builds from these. They are thin wrappers over Astryx components (the app keeps its own prop names, so call sites stay small); spacing comes from Astryx's steps ----------
 type Gap = 4 | 8 | 12 | 16 | 24 | 32;
-const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
-export const Stack = ({ gap = 16, className, children }: { gap?: Gap; className?: string; children: ReactNode }) => <div className={cx("stack", `stack-${gap}`, className)}>{children}</div>;
+const STEP: Record<Gap, 1 | 2 | 3 | 4 | 6 | 8> = { 4: 1, 8: 2, 12: 3, 16: 4, 24: 6, 32: 8 };
+export const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(" ");
+export const Stack = ({ gap = 16, className, children }: { gap?: Gap; className?: string; children: ReactNode }) => <VStack gap={STEP[gap]} className={className}>{children}</VStack>;
+
+// Astryx takes a button's words in `label` (a string); the app's call sites pass them as children (sometimes several pieces: "Switch to ", "ChatGPT"). Anything that is not text (a small dot) rides along as the visible content.
+const textOf = (c: ReactNode): string => (typeof c === "string" || typeof c === "number" ? String(c) : Array.isArray(c) ? c.map(textOf).join("") : "");
+const hasNode = (c: ReactNode): boolean => (Array.isArray(c) ? c.some(hasNode) : c !== null && c !== undefined && c !== false && typeof c === "object");
+type ButtonProps = { kind?: "primary" | "secondary" | "danger" | "ghost"; children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit"; role?: "tab"; id?: string; className?: string; "data-testid"?: string; "aria-pressed"?: boolean; "aria-selected"?: boolean; "aria-label"?: string };
+export const Button = ({ kind = "secondary", children, disabled, ...p }: ButtonProps) =>
+  <AButton label={p["aria-label"] ?? textOf(children)} variant={kind === "danger" ? "destructive" : kind} isDisabled={disabled} {...({ disabled } as object)} {...p}>{hasNode(children) ? children : undefined}</AButton>;
+
+// A message from the approved catalogue: its tone (icon and colour, never colour alone), title, text, its buttons, and the technical details behind an expander.
+export function Banner({ message, onAction, handled, busy }: { message: UiMessage; onAction: (id: string) => void; handled: (id: string) => boolean; busy?: boolean }) {
+  const status = message.tone === "ok" ? "success" : message.tone === "info" ? "info" : message.tone === "error" ? "error" : "warning";
+  const buttons = message.actions.filter((a) => handled(a.id));
+  return (
+    <ABanner status={status} title={message.title} description={message.body} collapsible={false} role={message.tone === "error" ? "alert" : "status"} data-testid="banner" data-message={message.id}
+      endContent={buttons.length > 0 ? <HStack gap={2}>{buttons.map((a, i) => <Button key={a.id} kind={i === 0 ? "primary" : "secondary"} disabled={busy} onClick={() => onAction(a.id)}>{a.label}</Button>)}</HStack> : undefined}>
+      {message.details ? <details className="details"><summary>Details</summary><pre>{message.details}</pre></details> : undefined}
+    </ABanner>
+  );
+}
 
 // A text box with its label above and an optional hint or error below. The label is tied to the box, so the accessible name never changes.
 export function Field({ id, label, value, onChange, type = "text", hint, error, narrow, placeholder, autoComplete = "off", spellCheck, min, max, disabled, srOnlyLabel }: { id: string; label: string; value: string | number; onChange: (v: string) => void; type?: string; hint?: string; error?: string | null; narrow?: boolean; srOnlyLabel?: boolean; placeholder?: string; autoComplete?: string; spellCheck?: boolean; min?: number; max?: number; disabled?: boolean }) {
-  return <div className="field-row"><label className={srOnlyLabel ? "sr-only" : "label"} htmlFor={id}>{label}</label><input id={id} className={cx("field", narrow && "narrow")} type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} spellCheck={spellCheck} min={min} max={max} disabled={disabled} onChange={(e) => onChange(e.target.value)} />{hint && <span className="field-hint">{hint}</span>}{error && <span className="field-error" role="alert">{error}</span>}</div>;
+  const numeric = type === "number";
+  return <TextInput id={id} label={label} isLabelHidden={srOnlyLabel} value={String(value)} onChange={onChange} type={(numeric ? "text" : type) as "text"} inputMode={numeric ? "numeric" : undefined} description={hint} status={error ? { type: "error", message: error } : undefined}
+    width={narrow ? 120 : undefined} placeholder={placeholder} autoComplete={autoComplete} hasSpellCheck={spellCheck} isDisabled={disabled} data-min={min} data-max={max} />;
 }
 export function TextAreaField({ id, label, value, onChange, rows = 3, placeholder, hint, srOnlyLabel, disabled }: { id: string; label: string; value: string; onChange: (v: string) => void; rows?: number; placeholder?: string; hint?: string; srOnlyLabel?: boolean; disabled?: boolean }) {
-  return <div className="field-row"><label className={srOnlyLabel ? "sr-only" : "label"} htmlFor={id}>{label}</label><textarea id={id} className="field small-area" rows={rows} placeholder={placeholder} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />{hint && <span className="field-hint">{hint}</span>}</div>;
+  return <ATextArea id={id} label={label} isLabelHidden={srOnlyLabel} value={value} onChange={onChange} rows={rows} placeholder={placeholder} description={hint} isDisabled={disabled} />;
 }
-// A custom drop-down (the WAI-ARIA select-only combobox): a button that shows the choice and a listbox that opens under it (or above, when there is no room below). The native menu is never used, so it matches the app in light and dark.
+// A drop-down (Astryx Selector: a combobox button and a listbox under it). The native menu is never used, so it matches the app in light and dark.
 export function Select({ id, value, onChange, options, label }: { id: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; label?: string }) {
-  const [open, setOpen] = useState(false), [active, setActive] = useState(0), [up, setUp] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null), list = useRef<HTMLUListElement>(null), wrap = useRef<HTMLSpanElement>(null), typed = useRef({ text: "", at: 0 });
-  const chosen = Math.max(0, options.findIndex((o) => o.value === value));
-  const show = (i: number) => { setActive(i); setOpen(true); };
-  const pick = (i: number) => { setOpen(false); btn.current?.focus(); if (options[i] && options[i].value !== value) onChange(options[i].value); };
-  useLayoutEffect(() => {
-    if (!open || !btn.current || !list.current) return;
-    const r = btn.current.getBoundingClientRect(), h = list.current.offsetHeight + 8;
-    setUp(window.innerHeight - r.bottom < h && r.top > window.innerHeight - r.bottom);
-  }, [open]);
-  useEffect(() => { if (open) (list.current?.children[active] as HTMLElement | undefined)?.scrollIntoView?.({ block: "nearest" }); }, [open, active]);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", away); return () => document.removeEventListener("mousedown", away);
-  }, [open]);
-  const key = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
-    const n = options.length; if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const go = (i: number) => { e.preventDefault(); if (open) setActive(i); else show(i); };
-    if (e.key === "ArrowDown") go(open ? Math.min(n - 1, active + 1) : chosen);
-    else if (e.key === "ArrowUp") go(open ? Math.max(0, active - 1) : chosen);
-    else if (e.key === "Home") go(0);
-    else if (e.key === "End") go(n - 1);
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (open) pick(active); else show(chosen); }
-    else if (e.key === "Escape") { if (open) { e.preventDefault(); setOpen(false); } }
-    else if (e.key === "Tab") { if (open) setOpen(false); }
-    else if (e.key.length === 1) { // type-ahead: letters typed in quick succession build one word
-      const now = Date.now(), t = typed.current; t.text = now - t.at > 700 ? e.key.toLowerCase() : t.text + e.key.toLowerCase(); t.at = now;
-      const from = t.text.length === 1 ? (open ? active : chosen) + 1 : open ? active : chosen;
-      const i = [...options.keys()].map((k) => (from + k) % n).find((k) => options[k].label.toLowerCase().startsWith(t.text));
-      if (i !== undefined) go(i);
-    }
-  };
-  return (
-    <span className="select" ref={wrap}>
-      <button ref={btn} type="button" id={id} className="field select-btn" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-label={label} aria-activedescendant={open ? `${id}-o${active}` : undefined} onKeyDown={key} onClick={() => (open ? setOpen(false) : show(chosen))} onBlur={(e) => { if (open && !wrap.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
-        <span className="select-value">{options[chosen]?.label ?? ""}</span><Icon name="chevron" />
-      </button>
-      <ul ref={list} id={`${id}-list`} role="listbox" aria-label={label} className={cx("select-pop", up && "select-up")} hidden={!open}>
-        {options.map((o, i) => <li key={o.value} id={`${id}-o${i}`} role="option" aria-selected={i === chosen} className={cx("select-opt", i === active && "select-active")} onMouseEnter={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(i)}><span>{o.label}</span>{i === chosen && <Icon name="check" />}</li>)}
-      </ul>
-    </span>
-  );
+  return <Selector id={id} label={label ?? ""} isLabelHidden value={value} options={options} onChange={(v) => { if (v !== null && v !== value) onChange(v); }} />;
 }
 export function SelectField({ id, label, value, onChange, options, srOnlyLabel }: { id: string; label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; srOnlyLabel?: boolean }) {
-  return <div className="field-row"><label className={srOnlyLabel ? "sr-only" : "label"} htmlFor={id}>{label}</label><Select id={id} value={value} onChange={onChange} options={options} /></div>;
+  return <Selector id={id} label={label} isLabelHidden={srOnlyLabel} value={value} options={options} onChange={(v) => { if (v !== null && v !== value) onChange(v); }} />;
 }
-export const Checkbox = ({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) =>
-  <label className="check" htmlFor={id}><input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span>{label}</span></label>;
+export const Checkbox = ({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) => <CheckboxInput id={id} label={label} value={checked} onChange={onChange} />;
 // A list of short values typed into one box: Enter or a comma turns the text into a chip, Backspace in an empty box removes the last chip, and each chip has its own remove button.
 // The box keeps its raw text while you type, so commas and spaces are never stripped; a pasted "a, b" becomes two chips; leaving the box adds whatever is left.
 export function TagInput({ id, label, values, onChange, placeholder, hint, listLabel, removeLabel }: { id: string; label: string; values: string[]; onChange: (v: string[]) => void; placeholder?: string; hint?: string; listLabel: string; removeLabel: (value: string) => string }) {
@@ -188,35 +161,33 @@ export function TagInput({ id, label, values, onChange, placeholder, hint, listL
     if (e.key === "Enter") { e.preventDefault(); if (text.trim()) { add([text]); setText(""); } }
     else if (e.key === "Backspace" && text === "" && values.length) onChange(values.slice(0, -1));
   };
-  return <div className="field-row"><label className="label" htmlFor={id}>{label}</label>
-    <div className="tagin">
-      {values.length > 0 && <ul className="tag-list" aria-label={listLabel}>{values.map((v) => <li key={v} className="tag"><span>{v}</span><button type="button" className="chip-x" aria-label={removeLabel(v)} onClick={() => onChange(values.filter((x) => x !== v))}><Icon name="close" /></button></li>)}</ul>}
-      <input id={id} className="tagin-input" type="text" value={text} placeholder={values.length ? undefined : placeholder} autoComplete="off" onChange={(e) => typed(e.target.value)} onKeyDown={key} onBlur={() => { if (text.trim()) { add([text]); setText(""); } }} />
-    </div>
-    {hint && <span className="field-hint">{hint}</span>}</div>;
+  return <VStack gap={2}>
+    {values.length > 0 && <ul className="tag-list" aria-label={listLabel}>{values.map((v) => <li key={v}><Text type="supporting" color="primary">{v}</Text><IconButton label={removeLabel(v)} variant="ghost" size="sm" icon={<Icon name="close" />} onClick={() => onChange(values.filter((x) => x !== v))} /></li>)}</ul>}
+    <TextInput id={id} label={label} value={text} onChange={typed} onKeyDown={key} placeholder={values.length ? undefined : placeholder} description={hint} autoComplete="off" onBlur={() => { if (text.trim()) { add([text]); setText(""); } }} />
+  </VStack>;
 }
 // A set of options to switch on and off, shown as a row of chips. Each chip is a real checkbox inside a labelled group, so keyboard and screen-reader use is the same as for any checkbox.
 export function ChipChoices({ legend, options, selected, onChange, idPrefix }: { legend: string; options: { value: string; label: string }[]; selected: string[]; onChange: (v: string[]) => void; idPrefix: string }) {
   return <fieldset className="chip-choices"><legend className="label">{legend}</legend>
-    <div className="chip-choices-row">{options.map((o) => <label key={o.value} className="opt" htmlFor={`${idPrefix}-${o.value}`}><input id={`${idPrefix}-${o.value}`} type="checkbox" className="sr-only" checked={selected.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...selected, o.value] : selected.filter((x) => x !== o.value))} /><span>{o.label}</span></label>)}</div>
+    <HStack gap={2} wrap="wrap">{options.map((o) => <label key={o.value} className="opt" htmlFor={`${idPrefix}-${o.value}`}><input id={`${idPrefix}-${o.value}`} type="checkbox" className="sr-only" checked={selected.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...selected, o.value] : selected.filter((x) => x !== o.value))} /><span>{o.label}</span></label>)}</HStack>
   </fieldset>;
 }
 // A yes/no setting as a toggle switch (still a real checkbox underneath, with the switch role).
-export const Switch = ({ id, label, checked, onChange }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void }) =>
-  <label className="check set-row" htmlFor={id}><span className="set-text"><span className="set-title">{label}</span></span><input id={id} type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} /></label>;
-// A grey rounded surface: a `<section className="card">` for a block of content, and `SettingsCard` (rows with hairlines between them) for settings.
-export const SettingsCard = ({ children }: { children: ReactNode }) => <div className="set-card">{children}</div>;
-// One setting: its name and a note on the left, its control on the right.
+export const Switch = ({ label, checked, onChange }: { id?: string; label: string; checked: boolean; onChange: (v: boolean) => void }) =>
+  <ASwitch label={label} value={checked} onChange={onChange} labelPosition="start" labelSpacing="spread" />;
+// A surface for settings: rows with a hairline between them (SettingsCard), each row one setting with its name and a note on the left and its control on the right.
+export const SettingsCard = ({ children }: { children: ReactNode }) => <Card padding={0} className="set-card">{children}</Card>;
 export const SettingRow = ({ id, title, note, stack, children }: { id?: string; title: string; note?: string; stack?: boolean; children: ReactNode }) => (
-  <div className={cx("set-row", stack && "set-stack")}><div className="set-text">{id ? <label className="set-title" htmlFor={id}>{title}</label> : <h3 className="set-title">{title}</h3>}{note && <span className="muted small">{note}</span>}</div><div className="set-control">{children}</div></div>
+  <div className={cx("set-row", stack && "set-stack")}><VStack gap={0.5} className="set-text">{id ? <Text as="label" type="label" id={`${id}-name`}>{title}</Text> : <Heading level={3}>{title}</Heading>}{note && <Text type="supporting">{note}</Text>}</VStack><div className="set-control">{children}</div></div>
 );
 
 // The bare controls, for places where the label already sits somewhere else (a settings row, a month and year pair, a typed-phrase box): they only draw the box.
 export function Input({ id, value, onChange, type = "text", narrow, placeholder, min, max, ariaLabel, autoComplete = "off" }: { id?: string; value: string | number; onChange: (v: string) => void; type?: string; narrow?: boolean; placeholder?: string; min?: number; max?: number; ariaLabel?: string; autoComplete?: string }) {
-  return <input id={id} className={cx("field", narrow && "narrow")} type={type} value={value} placeholder={placeholder} min={min} max={max} aria-label={ariaLabel} autoComplete={autoComplete} onChange={(e) => onChange(e.target.value)} />;
+  const numeric = type === "number";
+  return <TextInput id={id} label={ariaLabel ?? placeholder ?? ""} isLabelHidden value={String(value)} onChange={onChange} type={(numeric ? "text" : type) as "text"} inputMode={numeric ? "numeric" : undefined} width={narrow ? 96 : undefined} placeholder={placeholder} autoComplete={autoComplete} data-min={min} data-max={max} />;
 }
 export const TextArea = ({ id, value, onChange, rows = 3, ariaLabel, placeholder }: { id?: string; value: string; onChange: (v: string) => void; rows?: number; ariaLabel?: string; placeholder?: string }) =>
-  <textarea id={id} className="field small-area" rows={rows} value={value} placeholder={placeholder} aria-label={ariaLabel} onChange={(e) => onChange(e.target.value)} />;
+  <ATextArea id={id} label={ariaLabel ?? placeholder ?? ""} isLabelHidden value={value} onChange={onChange} rows={rows} placeholder={placeholder} />;
 
 // Light, dark or follow the Mac: three real radio buttons, each with a small drawn picture of the look. Used in Settings and in the first-run guide.
 const LookPicture = ({ tone }: { tone: "light" | "dark" }) => <span className={`lp look-${tone}`}><span className="lp-side" /><span className="lp-main"><span className="lp-bar" /><span className="lp-line" /><span className="lp-line lp-short" /><span className="lp-pill" /></span></span>;
@@ -226,7 +197,7 @@ export function AppearancePicker({ value, onChange, legend, labels }: { value: s
       {(["light", "dark", "system"] as const).map((k) => (
         <label key={k} className="look-tile"><input type="radio" name="appearance" value={k} checked={value === k} onChange={() => onChange(k)} />
           <span className={`look-frame${k === "system" ? " look-system" : ""}`} aria-hidden="true">{k === "system" ? <><LookPicture tone="light" /><span className="lp-half"><LookPicture tone="dark" /></span></> : <LookPicture tone={k} />}</span>
-          <span className="look-name">{labels[k]}</span></label>
+          <Text type="label" className="look-name">{labels[k]}</Text></label>
       ))}
     </fieldset>
   );
@@ -238,12 +209,12 @@ export function ChoiceCards({ legend, name, value, onChange, options, columns }:
     <fieldset className="choice-cards" data-testid={`choice-${name}`} style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}><legend className="sr-only">{legend}</legend>
       {options.map((o) => (
         <label key={o.value} className="choice-card"><input type="radio" name={name} value={o.value} checked={value === o.value} onChange={() => onChange(o.value)} />
-          <span className="choice-frame"><span className="choice-name">{o.label}</span><span className="choice-preview">{o.preview}</span></span></label>
+          <span className="choice-frame"><Text type="label" className="choice-name">{o.label}</Text><span className="choice-preview">{o.preview}</span></span></label>
       ))}
     </fieldset>
   );
 }
-// The top of a CV in one accent colour (always on white, like the printed page, in light and dark): the name, a rule and a section heading.
+// The top of a CV in one accent colour (always on white, like the printed page, in light and dark): the name, a rule and a section heading. The CV is a printed page, not part of the app's look, so its colours stay its own.
 export const CvSwatch = ({ hex }: { hex: string }) => (
   <span className="cv-swatch" aria-hidden="true" style={{ ["--accent" as string]: hex }}><b>Priya Shah</b><span className="cv-rule" /><span className="cv-head">EXPERIENCE</span><span className="cv-line" /><span className="cv-line short" /></span>
 );

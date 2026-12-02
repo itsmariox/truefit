@@ -7,7 +7,7 @@ import { Theme } from "@astryxdesign/core/theme";
 import type { CvAppBridge } from "../shared/contract.ts";
 import { themes, defaultThemeSlug } from "../astryx-themes.ts";
 import { App } from "./App.tsx";
-import "./legacy.css";
+import "./app.css";
 import { initAppearance, useAppearance } from "./theme.ts";
 
 declare global { interface Window { cvapp: CvAppBridge } }

@@ -27,7 +27,7 @@ const text = () => document.body.textContent ?? "";
 // The drop-downs are custom (button + listbox): open one by its label and click an option by its words.
 const openProfile = async (bridge: CvAppBridge, view: "talk" | "edit" = "talk") => { render(<App bridge={bridge} />); fireEvent.click(await screen.findByRole("button", { name: "My profile" })); await screen.findByTestId("profile"); if (view === "edit") fireEvent.click(screen.getByTestId("view-edit")); };
 const spyOn = (bridge: CvAppBridge, fn: (ch: string, req: any) => void | Promise<unknown>): CvAppBridge => ({ on: bridge.on, invoke: ((ch: string, req: any) => { const r = fn(ch, req); return r instanceof Promise ? r.then((x) => x ?? (bridge.invoke as any)(ch, req)) : (bridge.invoke as any)(ch, req); }) as never });
-const choose = (label: string, option: string) => { fireEvent.click(screen.getByLabelText(label)); fireEvent.click(screen.getByRole("option", { name: option })); };
+const choose = (label: string, option: string) => { fireEvent.click(screen.getByRole("combobox", { name: label })); fireEvent.click(screen.getByRole("option", { name: option })); }; // Astryx's listbox carries the same name as its button, so the button is found by its role
 
 describe("start-up", () => {
   it("shows a quiet 'Starting' line first and does not crash when the bridge never answers", () => {
@@ -93,7 +93,8 @@ describe("the frame", () => {
   it("every button has a name and there is no inline style anywhere (the page's content policy forbids it)", async () => {
     render(<App bridge={createMockBridge("fresh")} />); await screen.findByTestId("connect");
     for (const b of screen.getAllByRole("button")) expect((b.textContent ?? "").trim() || b.getAttribute("aria-label")).toBeTruthy();
-    expect(document.querySelectorAll("[style]").length).toBe(0);
+    // No style attribute in the app's own markup. What Astryx's runtime sets through the style object (its hidden text-size probe, StyleX's --x- custom properties) is applied through the browser's style API, which the content policy allows: the real window proves it (e2e/quality.test.ts records any policy violation).
+    expect([...document.querySelectorAll("[style]")].filter((e) => !e.hasAttribute("data-astryx-text-size-probe") && !/^(\s*--[\w-]+\s*:[^;]+;?)+\s*$/.test(e.getAttribute("style") ?? "")).map((e) => e.outerHTML.slice(0, 80))).toEqual([]);
   });
 });
 
@@ -246,7 +247,7 @@ describe("My profile", () => {
     for (const t of ["Never say"]) { expect(within(nav).queryByRole("button", { name: t })).toBeNull(); expect(screen.queryByRole("heading", { name: t })).toBeNull(); }
     expect(text()).not.toContain("never asks for your date of birth");
     expect(screen.queryAllByRole("tab").length).toBe(0);
-    expect(screen.queryByTestId("save")).toBeNull(); expect(screen.queryByTestId("undo")).toBeNull(); expect(screen.getByRole("status", { name: "" }).textContent).toBe("");
+    expect(screen.queryByTestId("save")).toBeNull(); expect(screen.queryByTestId("undo")).toBeNull(); expect(document.querySelector(".profile-status")!.textContent).toBe(""); // (every Astryx button has its own empty live region, so this one is found by its class)
     fireEvent.change(screen.getByLabelText("City"), { target: { value: "York" } }); await waitFor(() => expect(screen.getByText(PROFILE.saved)).toBeTruthy(), { timeout: 4000 });
   });
   it("a name left empty is refused with the plain message, and a filled one saves", async () => {
@@ -723,7 +724,7 @@ describe("first-run guide", () => {
     await screen.findByTestId("ob-working"); await screen.findByTestId("main", undefined, { timeout: 5000 }); expect(screen.queryByTestId("onboarding")).toBeNull(); expect(screen.queryByTestId("profile")).toBeNull(); unmount();
     render(<App bridge={bridge} />); await screen.findByTestId("main"); expect(screen.queryByTestId("onboarding")).toBeNull();
   }, 20000);
-  const type = (label: string, value: string) => { const el = screen.getByLabelText(label); if (el.getAttribute("role") === "combobox") { fireEvent.click(el); fireEvent.click(screen.getAllByRole("option")[Number(value)]); } else fireEvent.change(el, { target: { value } }); }, next = () => fireEvent.click(screen.getByTestId("wiz-next")), step = () => screen.getByTestId("wizard").getAttribute("data-step");
+  const type = (label: string, value: string) => { const el = screen.getAllByLabelText(label).find((e) => e.getAttribute("role") !== "listbox")!; /* Astryx's listbox shares its button's name */ if (el.getAttribute("role") === "combobox") { fireEvent.click(el); fireEvent.click(screen.getAllByRole("option")[Number(value)]); } else fireEvent.change(el, { target: { value } }); }, next = () => fireEvent.click(screen.getByTestId("wiz-next")), step = () => screen.getByTestId("wizard").getAttribute("data-step");
   const openWizard = async (bridge = createMockBridge("onboarding")) => { render(<App bridge={bridge} />); await toLastStep(); fireEvent.click(await screen.findByTestId("ob-scratch")); await screen.findByTestId("wizard"); return bridge; };
   it("Start from scratch walks one requirement per screen; Next stays off until each is met; at the end the profile is saved, meets the start gate and you land on Home", async () => {
     const bridge = await openWizard(); expect(step()).toBe("you"); const nx = () => screen.getByTestId("wiz-next") as HTMLButtonElement; expect(nx().disabled).toBe(true);
@@ -767,12 +768,12 @@ describe("light and dark", () => {
     document.documentElement.removeAttribute("data-theme");
     render(<App bridge={createMockBridge("jobs")} />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" })); fireEvent.click(await screen.findByRole("button", { name: "Appearance" }));
-    const light = await screen.findByRole("radio", { name: "Light" }) as HTMLInputElement; expect(light.checked).toBe(true);
-    for (const n of ["Dark", "Match my Mac"]) expect(screen.getByRole("radio", { name: n })).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
-    expect(document.documentElement.dataset.theme).toBe("dark"); await waitFor(() => expect((screen.getByRole("radio", { name: "Dark" }) as HTMLInputElement).checked).toBe(true));
+    const dark = await screen.findByRole("radio", { name: "Dark" }) as HTMLInputElement; expect(dark.checked).toBe(true); // dark is the default look (owner decision 2026-12-02)
+    for (const n of ["Light", "Match my Mac"]) expect(screen.getByRole("radio", { name: n })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Light" }));
+    expect(document.documentElement.dataset.theme).toBe("light"); await waitFor(() => expect((screen.getByRole("radio", { name: "Light" }) as HTMLInputElement).checked).toBe(true));
     fireEvent.click(screen.getByRole("radio", { name: "Match my Mac" })); expect(document.documentElement.dataset.theme).toBeUndefined();
-    fireEvent.click(screen.getByRole("radio", { name: "Light" })); expect(document.documentElement.dataset.theme).toBe("light");
+    fireEvent.click(screen.getByRole("radio", { name: "Dark" })); expect(document.documentElement.dataset.theme).toBe("dark");
   });
   it("the first-run guide asks light or dark on its first step, and the choice is applied at once", async () => {
     document.documentElement.removeAttribute("data-theme");
