@@ -78,4 +78,14 @@ const kinds = (cs: ReturnType<typeof reviewCards>) => cs.map((c) => c.key.split(
   ok("locked check: Accept clears the whole list and the card; nothing in the locked block changes", ok2.ok && ok2.profile.review.unchecked === undefined && JSON.stringify(ok2.profile.locked) === JSON.stringify(r.profile.locked) && !reviewCards(ok2.profile, NOW).some((x) => x.kind === "locked-check"));
   ok("locked check: a second import of the SAME CV (fields already filled) adds nothing to the list", mergeImportV2((ok2 as { profile: Profile2 }).profile, { roles: [], skills: [], education: [] }, CV, { label: "again", now: T }).profile.review.unchecked === undefined);
 }
+{ // singular and plural wording of the "waiting for a look" cards
+  const wording = (nSkills: number, nEdu: number, nRoles: number, nStories: number) => {
+    const roles = Array.from({ length: Math.max(nRoles, nStories) }, (_, i) => { const r = role(`w${i}`, `Role${i}`, `Firm${i}`, [2010 + i * 3, 1], [2012 + i * 3, 12], three("a")); if (i < nRoles) r.meta = m("review"); if (i < nStories) r.story = { text: "A short story", meta: m("review") } as Role2["story"]; return r; });
+    const p = base(roles); p.facts.skills = Array.from({ length: nSkills }, (_, i) => ({ name: `Skill${i}`, meta: m("review") })); p.facts.education = Array.from({ length: nEdu }, (_, i) => ({ id: `e${i}`, text: `Course ${i}`, meta: m("review") }));
+    return reviewCards(p, NOW).filter((c) => c.key.startsWith("needs-review:")).map((c) => c.message).join(" | ");
+  };
+  const one = wording(1, 1, 1, 1), many = wording(2, 2, 2, 2);
+  ok("wording: with one of each kind it says 1 skill, 1 education line, 1 role, 1 story (never '1 skills' or '1 education lines')", /1 skill waiting/.test(one) && /1 education line waiting/.test(one) && /1 role waiting/.test(one) && /1 story waiting/.test(one) && !/1 skills|1 education lines|1 roles|1 stories/.test(one));
+  ok("wording: with two of each kind it says 2 skills, 2 education lines, 2 roles, 2 stories", /2 skills waiting/.test(many) && /2 education lines waiting/.test(many) && /2 roles waiting/.test(many) && /2 stories waiting/.test(many));
+}
 console.log(failures === 0 ? "\nall profile-review tests passed" : `\n${failures} profile-review test(s) FAILED`); void kinds; void NOW; process.exit(failures === 0 ? 0 : 1);

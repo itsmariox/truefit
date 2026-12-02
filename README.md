@@ -82,12 +82,12 @@ One thing worth knowing: when you paste a job ad, the first part of it (up to 3,
 
 ## Tested, not promised
 
-Measured on 2026-11-20 by running the project's own test commands (`npm test` in `engine/`, `npm run check` in `app/`) on an Apple silicon Mac:
+Measured on 2026-12-02 by running the project's own test commands (`npm test` in `engine/`, `npm run check` in `app/`) on an Apple silicon Mac:
 
 | Suite | Test files | Result |
 |---|---|---|
-| Engine (`engine/`) | 52 | 1,052 checks passed, 0 failed |
-| App (`app/`) | 26 (24 plain scripts and 2 Vitest files) | 323 checks and 102 Vitest tests passed, 0 failed; type check and lint clean |
+| Engine (`engine/`) | 61 | 1,536 checks passed, 0 failed |
+| App (`app/`) | 32 (27 plain scripts and 5 Vitest files) | 426 checks and 140 Vitest tests passed, 0 failed; type check and lint clean |
 
 These are the project's own tests, written by the project's authors. They show the code does what the authors intended. They are not an independent audit, and they say nothing about how well the AI service you choose will behave. Tests that need a screen (the real Electron window and the packaged app) are run by hand before a release and are not in these numbers.
 
