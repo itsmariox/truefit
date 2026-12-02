@@ -10,6 +10,7 @@ Captured from the packaged test app (pretend Claude, synthetic profile, invented
 - sidebar-dark.png
 - job-page-extras-dark.png
 - profile-talk-dark.png
+- profile-talk-820px-dark.png
 - profile-see-and-edit-dark.png
 - profile-hard-facts-dark.png
 - profile-what-i-want-dark.png
@@ -24,6 +25,7 @@ Captured from the packaged test app (pretend Claude, synthetic profile, invented
 - sidebar-light.png
 - job-page-extras-light.png
 - profile-talk-light.png
+- profile-talk-820px-light.png
 - profile-see-and-edit-light.png
 - profile-hard-facts-light.png
 - profile-what-i-want-light.png

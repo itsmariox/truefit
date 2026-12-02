@@ -166,8 +166,8 @@ export function TagInput({ id, label, values, onChange, placeholder, hint, listL
     else if (e.key === "Backspace" && text === "" && values.length) onChange(values.slice(0, -1));
   };
   return <VStack gap={2}>
-    {values.length > 0 && <ul className="tag-list" aria-label={listLabel}>{values.map((v) => <li key={v}><Text type="supporting" color="primary">{v}</Text><IconButton label={removeLabel(v)} variant="ghost" size="sm" icon={<Icon name="close" />} onClick={() => onChange(values.filter((x) => x !== v))} /></li>)}</ul>}
     <TextInput id={id} label={label} value={text} onChange={typed} onKeyDown={key} placeholder={values.length ? undefined : placeholder} description={hint} autoComplete="off" onBlur={() => { if (text.trim()) { add([text]); setText(""); } }} />
+    {values.length > 0 && <ul className="tag-list-below" aria-label={listLabel}>{values.map((v) => <li key={v}><Text type="supporting" color="primary">{v}</Text><IconButton label={removeLabel(v)} variant="ghost" size="sm" icon={<Icon name="close" />} onClick={() => onChange(values.filter((x) => x !== v))} /></li>)}</ul>}
   </VStack>;
 }
 // A set of options to switch on and off, shown as a row of chips. Each chip is a real checkbox inside a labelled group, so keyboard and screen-reader use is the same as for any checkbox.
@@ -188,7 +188,7 @@ export const SettingRow = ({ id, title, note, stack, children }: { id?: string; 
 // The bare controls, for places where the label already sits somewhere else (a settings row, a month and year pair, a typed-phrase box): they only draw the box.
 export function Input({ id, value, onChange, type = "text", narrow, placeholder, min, max, ariaLabel, autoComplete = "off" }: { id?: string; value: string | number; onChange: (v: string) => void; type?: string; narrow?: boolean; placeholder?: string; min?: number; max?: number; ariaLabel?: string; autoComplete?: string }) {
   const numeric = type === "number";
-  return <TextInput id={id} label={ariaLabel ?? placeholder ?? ""} isLabelHidden value={String(value)} onChange={onChange} type={(numeric ? "text" : type) as "text"} inputMode={numeric ? "numeric" : undefined} width={narrow ? 96 : undefined} placeholder={placeholder} autoComplete={autoComplete} data-min={min} data-max={max} />;
+  return <TextInput id={id} label={ariaLabel ?? placeholder ?? ""} isLabelHidden value={String(value)} onChange={onChange} type={(numeric ? "text" : type) as "text"} inputMode={numeric ? "numeric" : undefined} width={narrow ? 96 : "100%"} placeholder={placeholder} autoComplete={autoComplete} data-min={min} data-max={max} />;
 }
 export const TextArea = ({ onKeyDown, disabled, ...p }: { id?: string; value: string; onChange: (v: string) => void; rows?: number; ariaLabel?: string; placeholder?: string; onKeyDown?: (e: ReactKeyboardEvent) => void; disabled?: boolean }) =>
   <ATextArea id={p.id} label={p.ariaLabel ?? p.placeholder ?? ""} isLabelHidden value={p.value} onChange={p.onChange} rows={p.rows ?? 3} placeholder={p.placeholder} isDisabled={disabled} {...({ onKeyDown } as object)} />;

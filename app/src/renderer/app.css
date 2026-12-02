@@ -72,7 +72,7 @@ kbd { display: inline-block; margin: 0 2px; padding: 0 5px; border: 1px solid va
 .vm-spin { transform-origin: 12px 12px; animation: spin 900ms linear infinite; }
 .profile, .job, .newjob, .connect { width: 100%; max-width: var(--s-content-width); margin: 0 auto; }
 .profile, .connect { display: flex; flex-direction: column; gap: var(--spacing-4); }
-.page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-4); position: sticky; top: calc(var(--spacing-2) * -1); z-index: 2; margin: calc(var(--spacing-2) * -1) 0 0; padding: var(--spacing-4) 0 var(--spacing-3); margin-bottom: var(--spacing-2); background: var(--color-background-body); }
+.page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-4); position: static; margin: calc(var(--spacing-2) * -1) 0 0; padding: var(--spacing-4) 0 var(--spacing-3); margin-bottom: var(--spacing-2); background: var(--color-background-body); }
 .page-head .page-title { margin: 0; }
 .page-actions { display: flex; align-items: center; gap: var(--spacing-3); }
 .section-title { font-size: var(--font-size-lg); font-weight: 600; }
@@ -635,4 +635,11 @@ kbd { display: inline-block; margin: 0 2px; padding: 0 5px; border: 1px solid va
 .pages-nav { width: 184px; } /* the pages list is narrow: the job list and the page need the room */
 .evidence, .extras, .refused, .built-card { display: flex; flex-direction: column; gap: var(--spacing-3); } .built-card { flex-direction: row; }
 .astryx-button { white-space: nowrap; } .astryx-button .icon { display: inline-block; vertical-align: -0.2em; margin-inline-end: var(--spacing-1); }
-.talk-tools { flex-wrap: nowrap; } .talk-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-tools > button, .talk-tools > .astryx-button { flex: none; } .talk-hint { flex: 1 1 14rem; min-width: 0; white-space: normal; }
+.tag-list-below { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); } .tag-list-below > li { display: inline-flex; align-items: center; gap: var(--spacing-1); padding-inline-start: var(--spacing-3); border: 1px solid var(--color-border); border-radius: var(--radius-full); }
+.set-stack .set-control, .phrase-row { width: 100%; } .set-stack .set-control > *, .phrase-row > * { flex: 1 1 auto; min-width: 0; } .phrase-row > button { flex: none; }
+.ob-main:has(.ob-card[data-step="2"]) .ob-foot, .ob-main:has(.ob-card[data-step="3"]) .ob-foot { max-width: 720px; }
+.astryx-button, .astryx-button * { text-overflow: clip !important; } .astryx-button { flex: none; max-width: none; } .astryx-button > span { overflow: visible; }
+.job-title { overflow-wrap: break-word; }
+@media (max-width: 900px) { .pages-nav { width: 148px; } :root { --s-sidebar: 232px; } }
+.set-stack .set-control > .astryx-button, .phrase-row > .astryx-button, .astryx-button[data-variant="destructive"] { width: max-content; min-width: max-content; flex: none; } .astryx-button > span:first-child, .astryx-button > span:first-child > span { overflow: visible; max-width: none; }
