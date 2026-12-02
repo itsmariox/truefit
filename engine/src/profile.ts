@@ -212,7 +212,7 @@ export function profileToPersona(p: Profile, now = new Date()): ProfilePersona {
   const lines: string[] = ["## Roles"];
   for (const r of roles) {
     lines.push(`${r.title}, ${r.company}, ${fmt(r.start)} - ${fmt(r.end)}, ${r.location}`);
-    for (const b of r.bullets.filter((x) => x.status === "verified")) lines.push(`- [${b.id}] ${r.ownVenture || b.tags.includes("venture-only") ? "[venture-only] " : ""}${clean(b.text)}`); // the id sits outside the text, which stays verbatim
+    for (const b of r.bullets.filter((x) => x.status === "verified")) lines.push(`- [${b.id}] [${(r.ownVenture && !b.tags.includes("venture-only") ? [...b.tags, "venture-only"] : b.tags).join(", ")}] ${clean(b.text)}`); // the id and tags sit outside the text, which stays verbatim
   }
   lines.push("", "## Skills", verifiedSkills.map((s) => s.name).join("; "));
   const edu = p.education.filter((x) => x.status === "verified");
