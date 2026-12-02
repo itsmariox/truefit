@@ -40,7 +40,11 @@ It runs on your Mac with the AI service you choose, and asks before your profile
 
 **A one-page CV from facts you confirmed.** Written only from your verified profile, then checked twice before you see it.
 
-<img alt="Your profile: verified facts and the ones waiting for a look" src=".github/assets/profile.jpg">
+<img alt="My profile, Talk: you say or type a fact, and Truefit shows the exact change to save" src=".github/assets/talk.jpg">
+
+**Talk to build your profile.** Type or speak, or attach several CVs. Truefit shows every change it suggests, and nothing is saved until you press Save.
+
+<img alt="My profile, See and edit: verified facts and the ones waiting for a look" src=".github/assets/profile.jpg">
 
 **Your profile is the only source.** Only facts you tick as true are ever shown to the AI service. Anything unsure waits for your look.
 

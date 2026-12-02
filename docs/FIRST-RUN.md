@@ -11,4 +11,8 @@ From then on it opens normally. If the app says it is damaged, open **Terminal**
 
 Only do this for a copy you got from the person or place you trust.
 
-When you first connect your Claude subscription, your browser opens so you can approve it. If you use an API key instead, paste it on the same screen; it is checked with one tiny request and stored encrypted. To use OpenAI instead, choose OpenAI on the same screen: "Continue with ChatGPT" opens your browser to approve using your ChatGPT plan, or paste an OpenAI API key.
+When you first connect, choose Claude or ChatGPT and press **Connect**. Your browser opens so you can approve using your own plan. There are no API keys: Truefit only works with a Claude plan or a ChatGPT plan. "Continue with ChatGPT" is the button for a ChatGPT plan.
+
+## Updating
+
+When a new version is out, Truefit shows **Update available** at the top of the window. Download the new disk image, drag **Truefit** into **Applications** and choose **Replace**. macOS will ask you to approve it again (**Open Anyway**, as above), because each build is unsigned. Your profile, jobs and settings stay. macOS may ask permission to use Truefit's saved sign-in; if you refuse, you may need to connect again.
