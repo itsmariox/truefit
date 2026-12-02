@@ -1,6 +1,7 @@
 // CV import (phase 5b): what is sent to Claude, and what is done with the answer. Pure functions, no AI, no files.
-// PRIVACY: the CV text is sent to Claude, but first every email address, phone number and LinkedIn link is replaced (`maskForImport`); the name is NOT removed (it is part of the CV text and is
-// not needed or used by the import, and the Importer is told to leave it out). Nothing from the answer is trusted: every item becomes a DRAFT, text must appear in the CV, limits are enforced.
+// PRIVACY: the CV text is sent to Claude, but first `maskForImport` / `maskCvFull` replace email addresses (also written out, like "name [at] site.com"), phone numbers, LinkedIn, GitHub and other
+// personal profile links, personal websites, the recognisable name (the likely name line at the top and labelled name fields) and every value on the privacy list (the saved name and other hard facts).
+// This is pattern-based: a detail the patterns do not recognise (an unlabelled name, an unusual address) may still be sent. Nothing from the answer is trusted: every item becomes a DRAFT, text must appear in the CV, limits are enforced.
 import { cleanText } from "./profile.ts";
 
 export const IMPORT_LIMITS = { chars: 60_000, roles: 30, bulletsPerRole: 14, bulletChars: 400, skills: 60, education: 12, field: 120 };
