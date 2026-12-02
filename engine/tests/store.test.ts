@@ -64,7 +64,7 @@ ok("a second fixture profile (no focus types, different shape) saves and loads i
 // ---------- settings ----------
 {
   const g = getSettings(db);
-  ok("a new database gives every setting its default (friendly tone, Oxford accent, light appearance, start at login off, Telegram off and unpaired)", JSON.stringify(g.settings) === JSON.stringify(defaultSettings()) && g.repaired.length === 0 && g.settings.tone === "friendly" && g.settings.accent === "oxford" && g.settings.appearance === "light" && g.settings.startAtLogin === false && g.settings["telegram.chatId"] === null);
+  ok("a new database gives every setting its default (friendly tone, Oxford accent, dark appearance, start at login off, Telegram off and unpaired)", JSON.stringify(g.settings) === JSON.stringify(defaultSettings()) && g.repaired.length === 0 && g.settings.tone === "friendly" && g.settings.accent === "oxford" && g.settings.appearance === "dark" && g.settings.startAtLogin === false && g.settings["telegram.chatId"] === null);
   const r = setSettings(db, { tone: "concise", accent: "plum", "startAtLogin": true, "telegram.enabled": true, "telegram.chatId": 123456789 }, T0);
   db.close(); db = openDb(file);
   const g2 = getSettings(db).settings;

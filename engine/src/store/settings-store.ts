@@ -8,7 +8,7 @@ const oneOf = (xs: readonly string[], d: string): Rule => ({ default: d, ok: (v)
 export const SETTINGS = {
   tone: oneOf(TONES, "friendly"),
   accent: oneOf(Object.keys(ACCENTS), "oxford"),
-  appearance: oneOf(["light", "dark", "system"], "light"),                                          // how the app window looks: light (the default), dark, or follow the Mac
+  appearance: oneOf(["light", "dark", "system"], "dark"),                                         // how the app window looks: dark (the default), light, or follow the Mac
   "openai.planNoticeDismissed": { default: false, ok: (v) => typeof v === "boolean" } as Rule,    // the one-time "You're using your ChatGPT plan" notice was closed (this Mac only: openai.* is never exported)
   "onboarding.done": { default: false, ok: (v) => typeof v === "boolean" } as Rule,                       // the first-run guide was finished or skipped
   startAtLogin: { default: false, ok: (v) => typeof v === "boolean" } as Rule,

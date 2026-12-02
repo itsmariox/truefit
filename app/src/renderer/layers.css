@@ -1,0 +1,2 @@
+/* The cascade-layer order, declared once and imported first (main.tsx): Astryx's reset, then the app's own leftover rules, then Astryx's components and theme. */
+@layer reset, legacy, astryx-base, astryx-theme;

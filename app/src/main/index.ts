@@ -35,7 +35,7 @@ let win: BrowserWindow | null = null, tray: Tray | null = null;
 
 // Tests only (ignored in a packaged app): a different app name gives a different Keychain item ("<name> Safe Storage"), so a test never touches the real one.
 app.setName(OVERRIDES && process.env.CVAPP_APP_NAME ? process.env.CVAPP_APP_NAME : APP_NAME);
-nativeTheme.themeSource = "light"; // light until the stored choice is known (the "appearance" setting, owner's decision 2026-11-20: light by default, dark or follow the Mac on request); applied again when the core is ready and whenever it changes
+nativeTheme.themeSource = "dark"; // dark until the stored choice is known (the "appearance" setting; owner decision 2026-12-02 with the Astryx redesign: dark by default, light or follow the Mac on request); applied again when the core is ready and whenever it changes
 const setAppearance = (v: string) => { if (v === "light" || v === "dark" || v === "system") nativeTheme.themeSource = v; };
 if (OVERRIDES && process.env.CVAPP_USER_DATA) app.setPath("userData", process.env.CVAPP_USER_DATA); // tests only: ignored in a packaged app
 const log = (line: string) => { if (!app.isPackaged) console.log(`[main] ${line}`); }; // never logs ad text, keys or paths; nothing is written to disk
